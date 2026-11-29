@@ -169,6 +169,131 @@ const parseEditedNumber = (raw: string): number | null => {
   return isNaN(num) ? null : num;
 };
 
+const formatBh01Amount = (val: number): string => {
+  const rounded = Math.round(val * 100) / 100 || 0;
+  return rounded.toLocaleString('vi-VN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+};
+
+interface Bh01PaymentSummary {
+  count: number;
+  tongChiBv: number;
+  tongChiBh: number;
+  bnttRaw: number;
+  bncct: number;
+  bntt: number;
+  bhtt: number;
+  nguonKhac: number;
+}
+
+const computeBh01PaymentSummary = (rows: TemplateRow[]): Bh01PaymentSummary =>
+  rows.reduce<Bh01PaymentSummary>(
+    (acc, row) => {
+      const chiBv =
+        row.T_TONGCHI_BV !== null && row.T_TONGCHI_BV !== undefined
+          ? row.T_TONGCHI_BV
+          : (row.T_TONGCHI_BH ?? 0);
+      const chiBh = row.T_TONGCHI_BH ?? 0;
+      const bnttRaw = row.T_BNTT ?? 0;
+      const bncct = row.T_BNCCT ?? 0;
+      const bhtt = row.T_BHTT ?? 0;
+      const nguonKhac = row.T_NGUONKHAC ?? 0;
+      acc.count += 1;
+      acc.tongChiBv += Number.isFinite(chiBv) ? chiBv : 0;
+      acc.tongChiBh += Number.isFinite(chiBh) ? chiBh : 0;
+      acc.bnttRaw += Number.isFinite(bnttRaw) ? bnttRaw : 0;
+      acc.bncct += Number.isFinite(bncct) ? bncct : 0;
+      acc.bntt += (Number.isFinite(bnttRaw) ? bnttRaw : 0) + (Number.isFinite(bncct) ? bncct : 0);
+      acc.bhtt += Number.isFinite(bhtt) ? bhtt : 0;
+      acc.nguonKhac += Number.isFinite(nguonKhac) ? nguonKhac : 0;
+      return acc;
+    },
+    { count: 0, tongChiBv: 0, tongChiBh: 0, bnttRaw: 0, bncct: 0, bntt: 0, bhtt: 0, nguonKhac: 0 }
+  );
+
+const Bh01PaymentSummaryBox = ({
+  summary,
+  totalCount,
+  accent,
+  title,
+}: {
+  summary: Bh01PaymentSummary;
+  totalCount: number;
+  accent: 'blue' | 'violet';
+  title?: string;
+}) => {
+  const boxCls =
+    accent === 'blue'
+      ? 'bg-blue-50/50 border-blue-200/80'
+      : 'bg-violet-50/50 border-violet-200/80';
+  const countCls = accent === 'blue' ? 'text-blue-700' : 'text-violet-700';
+
+  return (
+    <div className={cn('mb-2.5 px-3 py-2 rounded-2xl border text-xs', boxCls)}>
+      {title && (
+        <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+          {title}
+        </div>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+            Tổng HS chọn:
+          </span>
+          <span
+            className={cn(
+              'bg-white border border-slate-300 rounded px-2 py-0.5 font-extrabold tabular-nums text-xs text-right min-w-[116px]',
+              countCls
+            )}
+          >
+            {summary.count.toLocaleString('vi-VN')}
+            {summary.count !== totalCount && (
+              <span className="text-[10px] font-semibold text-slate-400">
+                /{totalCount.toLocaleString('vi-VN')}
+              </span>
+            )}
+          </span>
+        </div>
+        <div
+          className="flex items-center justify-between gap-2"
+          title={`Tổng BN thanh toán = T_BNTT (${formatBh01Amount(summary.bnttRaw)}) + T_BNCCT (${formatBh01Amount(summary.bncct)}) | Nguồn khác: ${formatBh01Amount(summary.nguonKhac)}`}
+        >
+          <span className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+            Tổng BNTT:
+          </span>
+          <span className="bg-white border border-slate-300 rounded px-2 py-0.5 font-extrabold tabular-nums text-xs text-amber-700 text-right min-w-[116px]">
+            {formatBh01Amount(summary.bntt)}
+          </span>
+        </div>
+        <div
+          className="flex items-center justify-between gap-2"
+          title={`Tổng chi BV (T_TONGCHI_BV): ${formatBh01Amount(summary.tongChiBv)} | Tổng chi BH (T_TONGCHI_BH): ${formatBh01Amount(summary.tongChiBh)}`}
+        >
+          <span className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+            Tổng chi:
+          </span>
+          <span className="bg-white border border-slate-300 rounded px-2 py-0.5 font-extrabold tabular-nums text-xs text-slate-900 text-right min-w-[116px]">
+            {formatBh01Amount(summary.tongChiBv)}
+          </span>
+        </div>
+        <div
+          className="flex items-center justify-between gap-2"
+          title={`Tổng BHYT thanh toán (T_BHTT): ${formatBh01Amount(summary.bhtt)}`}
+        >
+          <span className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+            Tổng BHTT:
+          </span>
+          <span className="bg-white border border-slate-300 rounded px-2 py-0.5 font-extrabold tabular-nums text-xs text-emerald-700 text-right min-w-[116px]">
+            {formatBh01Amount(summary.bhtt)}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const NumericEditableCell = ({
   value,
   onChange,
@@ -766,12 +891,14 @@ export default function App() {
     const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
     const safePage = Math.min(Math.max(1, page), totalPages);
     const start = (safePage - 1) * pageSize;
+    const paymentSummary = computeBh01PaymentSummary(sorted.map(item => item.row));
 
     return {
       items: sorted.slice(start, start + pageSize),
       totalFiltered,
       safePage,
       totalPages,
+      paymentSummary,
     };
   };
 
@@ -782,6 +909,14 @@ export default function App() {
   const hisDisplayMeta = useMemo(
     () => buildDisplayMeta(hisConverted, hisSearch, hisSort, hisPage, hisPageSize),
     [hisConverted, hisSearch, hisSort, hisPage, hisPageSize]
+  );
+  const bhxhTotalPayment = useMemo(
+    () => computeBh01PaymentSummary(bhxhConverted),
+    [bhxhConverted]
+  );
+  const hisTotalPayment = useMemo(
+    () => computeBh01PaymentSummary(hisConverted),
+    [hisConverted]
   );
 
   const [bhxhFiles, setBhxhFiles] = useState<LoadedFileInfo[]>([]);
@@ -1978,6 +2113,11 @@ export default function App() {
 
                 {bhxhConverted.length > 0 && (
                   <div className="mt-1 flex-1 flex flex-col min-h-[360px]">
+                    <Bh01PaymentSummaryBox
+                      summary={bhxhDisplayMeta.paymentSummary}
+                      totalCount={bhxhConverted.length}
+                      accent="blue"
+                    />
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-[11px] font-black text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
@@ -2159,6 +2299,11 @@ export default function App() {
 
                 {hisConverted.length > 0 && (
                   <div className="mt-1 flex-1 flex flex-col min-h-[360px]">
+                    <Bh01PaymentSummaryBox
+                      summary={hisDisplayMeta.paymentSummary}
+                      totalCount={hisConverted.length}
+                      accent="violet"
+                    />
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-[11px] font-black text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
@@ -2369,6 +2514,56 @@ export default function App() {
                   </div>
                 ))}
               </div>
+
+              {/* Payment Summary Comparison (BHXH vs HIS) */}
+              {(bhxhConverted.length > 0 || hisConverted.length > 0) && (() => {
+                const diffChi = bhxhTotalPayment.tongChiBv - hisTotalPayment.tongChiBv;
+                const diffBntt = bhxhTotalPayment.bntt - hisTotalPayment.bntt;
+                const diffBhtt = bhxhTotalPayment.bhtt - hisTotalPayment.bhtt;
+                const hasDiff =
+                  Math.abs(diffChi) > 0.01 || Math.abs(diffBntt) > 0.01 || Math.abs(diffBhtt) > 0.01;
+                return (
+                  <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                        Tổng hợp thanh toán BHXH vs HIS
+                      </span>
+                      {hasDiff ? (
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg tabular-nums">
+                          <span>Chênh lệch (BHXH - HIS):</span>
+                          {Math.abs(diffChi) > 0.01 && (
+                            <span>Tổng chi: {diffChi > 0 ? '+' : ''}{formatBh01Amount(diffChi)}</span>
+                          )}
+                          {Math.abs(diffBntt) > 0.01 && (
+                            <span>BNTT: {diffBntt > 0 ? '+' : ''}{formatBh01Amount(diffBntt)}</span>
+                          )}
+                          {Math.abs(diffBhtt) > 0.01 && (
+                            <span>BHTT: {diffBhtt > 0 ? '+' : ''}{formatBh01Amount(diffBhtt)}</span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                          Tổng chi / BNTT / BHTT khớp 100%
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 [&>*]:mb-0">
+                      <Bh01PaymentSummaryBox
+                        summary={bhxhTotalPayment}
+                        totalCount={bhxhConverted.length}
+                        accent="blue"
+                        title="Bên BHXH (Cổng)"
+                      />
+                      <Bh01PaymentSummaryBox
+                        summary={hisTotalPayment}
+                        totalCount={hisConverted.length}
+                        accent="violet"
+                        title="Bên HIS (Bệnh viện)"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Toolbar */}
               <div className="flex flex-col md:flex-row items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
