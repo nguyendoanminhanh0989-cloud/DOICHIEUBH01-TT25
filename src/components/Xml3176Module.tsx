@@ -3725,94 +3725,99 @@ export default function Xml3176Module() {
 
       {/* MODAL KÝ SỐ XML 3176 (CHO TỪNG HỒ SƠ, CÁC HỒ SƠ ĐÃ TÍCH CHỌN, HOẶC TẤT CẢ) */}
       {showSignModal && doc && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden">
-            <div className="px-5 py-4 bg-gradient-to-r from-emerald-600 to-teal-700 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <ShieldCheck className="w-6 h-6" />
-                <div>
-                  <h3 className="text-base font-bold">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-700 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ShieldCheck className="w-5 h-5 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold truncate">
                     Ký Số Hồ Sơ XML 3176 / 3556 (Chuẩn &lt;GIAMDINHHS&gt; — &lt;CHUKYDONVI&gt;)
                   </h3>
-                  <p className="text-xs text-emerald-100">
+                  <p className="text-[11px] text-emerald-100 truncate">
                     Ký trên nội dung XML mới nhất đã được chỉnh sửa • Chuẩn xuất đang chọn: QĐ {exportStandard}
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setShowSignModal(false)}
-                className="p-1.5 rounded-lg hover:bg-white/20 text-white cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-white/20 text-white cursor-pointer shrink-0"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
-              {/* Chọn phạm vi & chuẩn XML ký số */}
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
-                  <span className="text-xs font-bold uppercase text-slate-600">
-                    Chuẩn XML đầu ra để ký số:
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleChangeExportStandard('3176')}
-                      className={`px-3 py-1 rounded-lg text-xs font-extrabold border cursor-pointer ${
-                        exportStandard === '3176'
-                          ? 'bg-blue-600 text-white border-blue-600'
-                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                      }`}
-                    >
-                      Chuẩn QĐ 3176/QĐ-BYT
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleChangeExportStandard('3556')}
-                      className={`px-3 py-1 rounded-lg text-xs font-extrabold border cursor-pointer ${
-                        exportStandard === '3556'
-                          ? 'bg-violet-600 text-white border-violet-600'
-                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                      }`}
-                    >
-                      Chuẩn QĐ 3556/QĐ-BYT (18/11/2026)
-                    </button>
+            <div className="p-3.5 sm:p-4 space-y-2.5 overflow-y-auto flex-1 min-h-0">
+              {/* Chọn chuẩn XML & phạm vi hồ sơ cần ký số */}
+              <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1.5">
+                      Chuẩn XML đầu ra để ký số
+                    </label>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleChangeExportStandard('3176')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border cursor-pointer ${
+                          exportStandard === '3176'
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        Chuẩn QĐ 3176/QĐ-BYT
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleChangeExportStandard('3556')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border cursor-pointer ${
+                          exportStandard === '3556'
+                            ? 'bg-violet-600 text-white border-violet-600'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        Chuẩn QĐ 3556/QĐ-BYT (18/11/2026)
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <label className="block text-xs font-bold uppercase text-slate-500">
-                  1. Phạm vi hồ sơ cần ký số
-                </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={() => setSignTargetScope('SELECTED')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                      signTargetScope === 'SELECTED'
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-slate-700 border-slate-300'
-                    }`}
-                  >
-                    Các hồ sơ đã tích chọn ({selectedHosoIndices.size} HS)
-                  </button>
-                  <button
-                    onClick={() => setSignTargetScope('ALL')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                      signTargetScope === 'ALL'
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-slate-700 border-slate-300'
-                    }`}
-                  >
-                    Tất cả hồ sơ ({doc.hosoFiles.length} HS)
-                  </button>
-                  {typeof signTargetScope === 'number' && (
-                    <span className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white">
-                      Ký riêng Hồ sơ #{signTargetScope + 1} (
-                      {doc.tables.XML1.find(r => r.hosoIndex === signTargetScope)?.fields.MA_LK || ''})
-                    </span>
-                  )}
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1.5">
+                      1. Phạm vi hồ sơ cần ký số
+                    </label>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        onClick={() => setSignTargetScope('SELECTED')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          signTargetScope === 'SELECTED'
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        Hồ sơ đã tích chọn ({selectedHosoIndices.size} HS)
+                      </button>
+                      <button
+                        onClick={() => setSignTargetScope('ALL')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          signTargetScope === 'ALL'
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        Tất cả ({doc.hosoFiles.length} HS)
+                      </button>
+                      {typeof signTargetScope === 'number' && (
+                        <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 text-white">
+                          Hồ sơ #{signTargetScope + 1} (
+                          {doc.tables.XML1.find(r => r.hosoIndex === signTargetScope)?.fields.MA_LK || ''})
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
                 {typeof signTargetScope !== 'number' && getTargetHosoIndices(signTargetScope).length > 1 && (
-                  <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center gap-3 text-xs">
+                  <div className="pt-2 mt-2 border-t border-slate-200 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
                     <span className="font-semibold text-slate-600">Kiểu đóng gói chữ ký:</span>
                     <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-slate-800">
                       <input
@@ -3840,58 +3845,58 @@ export default function Xml3176Module() {
 
               {/* Chọn phương thức ký số */}
               <div>
-                <label className="block text-xs font-bold uppercase text-slate-500 mb-2">
+                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1.5">
                   2. Chọn phương thức ký số
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     onClick={() => setSignMethod('SMARTCA_TOTP')}
-                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                       signMethod === 'SMARTCA_TOTP'
                         ? 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/30'
                         : 'border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    <div className="flex items-center gap-2 font-bold text-xs text-slate-900">
-                      <KeyRound className="w-4 h-4 text-emerald-600" />
+                    <div className="flex items-center gap-1.5 font-bold text-xs text-slate-900">
+                      <KeyRound className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       VNPT SmartCA (TOTP v2)
                     </div>
-                    <p className="text-[11px] text-slate-500 mt-1">
+                    <p className="text-[10.5px] leading-snug text-slate-500 mt-1">
                       Ký tự động bằng Password + Khóa Secret/OTP
                     </p>
                   </button>
 
                   <button
                     onClick={() => setSignMethod('SMARTCA_APP')}
-                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                       signMethod === 'SMARTCA_APP'
                         ? 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/30'
                         : 'border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    <div className="flex items-center gap-2 font-bold text-xs text-slate-900">
-                      <Smartphone className="w-4 h-4 text-blue-600" />
+                    <div className="flex items-center gap-1.5 font-bold text-xs text-slate-900">
+                      <Smartphone className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                       VNPT SmartCA (App v1)
                     </div>
-                    <p className="text-[11px] text-slate-500 mt-1">
+                    <p className="text-[10.5px] leading-snug text-slate-500 mt-1">
                       Xác nhận ký trên ứng dụng VNPT SmartCA điện thoại
                     </p>
                   </button>
 
                   <button
                     onClick={() => setSignMethod('USB_TOKEN')}
-                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                       signMethod === 'USB_TOKEN'
                         ? 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/30'
                         : 'border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    <div className="flex items-center gap-2 font-bold text-xs text-slate-900">
-                      <Usb className="w-4 h-4 text-indigo-600" />
-                      USB Token (Tích hợp Chay_Ky_So_USB_Token)
+                    <div className="flex items-center gap-1.5 font-bold text-xs text-slate-900">
+                      <Usb className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                      USB Token (Ký số cục bộ)
                     </div>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      Nhận diện mọi dòng Token (Viettel, VNPT, Bkav, FPT...) → Mở phần mềm Token → Nhập MK lấy CKS & Ký
+                    <p className="text-[10.5px] leading-snug text-slate-500 mt-1">
+                      Hỗ trợ Viettel, VNPT, Bkav, FPT... → Nhập PIN lấy CKS &amp; Ký
                     </p>
                   </button>
                 </div>
@@ -3899,11 +3904,11 @@ export default function Xml3176Module() {
 
               {/* Thông tin cấu hình hiện tại */}
               {signMethod === 'USB_TOKEN' ? (
-                <div className="p-3.5 rounded-xl bg-blue-50/50 border border-blue-200 space-y-2.5">
+                <div className="p-2.5 rounded-xl bg-blue-50/50 border border-blue-200 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                       <span
-                        className={`w-2.5 h-2.5 rounded-full ${
+                        className={`w-2 h-2 rounded-full shrink-0 ${
                           localSigner?.unlocked
                             ? 'bg-emerald-500 animate-pulse'
                             : localSigner?.hasToken
@@ -3946,13 +3951,13 @@ export default function Xml3176Module() {
                   {/* Chọn USB Token nếu cắm nhiều Token */}
                   {localSigner && localSigner.certificates.length > 1 && (
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
                         Chọn thiết bị USB Token cần sử dụng ({localSigner.certificates.length} Token đang cắm):
                       </label>
                       <select
                         value={selectedTokenSerial}
                         onChange={e => setSelectedTokenSerial(e.target.value)}
-                        className="w-full px-3 py-1.5 text-xs font-bold bg-white border border-blue-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className="w-full px-2.5 py-1 text-xs font-bold bg-white border border-blue-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                       >
                         {localSigner.certificates.map(c => (
                           <option key={c.serial} value={c.serial}>
@@ -3965,36 +3970,35 @@ export default function Xml3176Module() {
 
                   {/* Hiển thị thông tin CKS của USB Token sau khi đã mở ứng dụng & nhập mật khẩu */}
                   {localSigner?.unlocked && localSigner.unlockedCert ? (
-                    <div className="text-xs text-slate-700 bg-emerald-50/90 border border-emerald-300 rounded-lg p-3 space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-emerald-900 flex items-center gap-1.5">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                          Thông tin Chứng thư số (Lấy trực tiếp từ {localSigner.unlockedCert.tokenBrand}):
+                    <div className="text-[11px] text-slate-700 bg-emerald-50/90 border border-emerald-300 rounded-lg p-2.5 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-xs text-emerald-900 flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          Chứng thư số ({localSigner.unlockedCert.tokenBrand})
                         </span>
                         <button
                           type="button"
                           onClick={handleUnlockUsbToken3176}
                           disabled={isUnlockingToken}
-                          className="px-2 py-0.5 rounded bg-white border border-emerald-300 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                          className="px-2 py-0.5 rounded bg-white border border-emerald-300 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer shrink-0"
                         >
                           Đổi Token / Nhập lại MK
                         </button>
                       </div>
-                      <div>
-                        • <b>Đơn vị / Chủ CKS:</b>{' '}
-                        <span className="font-bold text-slate-900">{localSigner.unlockedCert.commonName}</span>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span>
+                          • <b>Đơn vị / Chủ CKS:</b>{' '}
+                          <span className="font-bold text-slate-900">{localSigner.unlockedCert.commonName}</span>
+                        </span>
                         {localSigner.unlockedCert.mst && (
-                          <span className="ml-2 px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[10px]">
+                          <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[10px]">
                             MST: {localSigner.unlockedCert.mst}
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-600 break-all">
-                        • <b>Subject:</b> {localSigner.unlockedCert.subject}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
                         <span>
-                          • <b>Serial Token:</b>{' '}
+                          • <b>Serial:</b>{' '}
                           <span className="font-mono font-bold text-indigo-700">{localSigner.unlockedCert.serial}</span>
                         </span>
                         {localSigner.unlockedCert.issuerName && (
@@ -4010,18 +4014,24 @@ export default function Xml3176Module() {
                           </span>
                         )}
                       </div>
+                      <div
+                        className="text-slate-600 truncate"
+                        title={localSigner.unlockedCert.subject}
+                      >
+                        • <b>Subject:</b> {localSigner.unlockedCert.subject}
+                      </div>
                     </div>
                   ) : (
-                    <div className="text-xs bg-white border border-blue-200 rounded-lg p-3 space-y-2.5">
-                      <div className="text-slate-700 leading-relaxed">
-                        🔌 <b>Cơ chế hoạt động:</b> Khi cắm USB Token vào máy tính, hệ thống tự động nhận diện loại Token (<b>Viettel-CA, VNPT-CA, BKAV-CA, FPT-CA, CA2, EasyCA, NewCA, SmartSign...</b>), mở ứng dụng ký số của Token đó và hiện bảng nhập mật khẩu (PIN) để lấy thông tin Chứng thư số (CKS) từ đúng USB Token đang cắm.
+                    <div className="text-[11px] bg-white border border-blue-200 rounded-lg p-2.5 space-y-2">
+                      <div className="text-slate-700 leading-snug">
+                        🔌 <b>Cơ chế hoạt động:</b> Tự nhận diện Token (<b>Viettel-CA, VNPT-CA, BKAV-CA, FPT-CA, CA2, EasyCA, NewCA...</b>), mở ứng dụng ký số và hiện bảng nhập mật khẩu (PIN) để lấy Chứng thư số.
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={handleUnlockUsbToken3176}
                           disabled={isUnlockingToken}
-                          className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold shadow-xs cursor-pointer"
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold shadow-xs cursor-pointer"
                         >
                           <KeyRound className="w-3.5 h-3.5" />
                           {isUnlockingToken
@@ -4029,14 +4039,14 @@ export default function Xml3176Module() {
                             : 'Mở ứng dụng Token & Nhập mật khẩu lấy CKS'}
                         </button>
                         <span className="text-[11px] text-slate-500">
-                          (Hoặc bấm thẳng <b>"Thực hiện Ký số"</b> bên dưới, hệ thống sẽ tự hiện bảng nhập mật khẩu Token)
+                          (Hoặc bấm thẳng <b>"Thực hiện Ký số"</b> bên dưới)
                         </span>
                       </div>
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                   {smartCaProfiles.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-slate-200">
                       <label className="text-xs font-extrabold text-slate-800 whitespace-nowrap">
@@ -4051,7 +4061,7 @@ export default function Xml3176Module() {
                           setSmartCaCfg(getSmartCAConfig());
                           setSignStatusMsg(null);
                         }}
-                        className="flex-1 min-w-[200px] px-2.5 py-1.5 bg-white border border-blue-300 rounded-lg text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                        className="flex-1 min-w-[200px] px-2.5 py-1 bg-white border border-blue-300 rounded-lg text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                       >
                         {smartCaProfiles.map(p => (
                           <option key={p.id} value={p.id}>
@@ -4062,7 +4072,7 @@ export default function Xml3176Module() {
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-700">
                       Cấu hình VNPT SmartCA đang chọn:
                     </span>
@@ -4071,18 +4081,18 @@ export default function Xml3176Module() {
                         setShowSignModal(false);
                         setShowConfigModal(true);
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer"
                     >
                       Mở Cấu hình SmartCA
                     </button>
                   </div>
                   {smartCaCfg.clientId && smartCaCfg.userId ? (
-                    <div className="text-xs text-slate-700 space-y-1">
+                    <div className="text-[11px] text-slate-700 space-y-0.5">
                       <div>
                         • <b>User ID:</b> <span className="font-mono">{smartCaCfg.userId}</span> •{' '}
                         <b>Serial:</b> <span className="font-mono">{smartCaCfg.serialNumber || 'Tự động lấy'}</span>
                       </div>
-                      <div>
+                      <div className="truncate" title={smartCaCfg.certSubject || ''}>
                         • <b>Chứng thư số:</b>{' '}
                         {smartCaCfg.certSubject ? (
                           <span className="text-emerald-700 font-semibold">{smartCaCfg.certSubject}</span>
@@ -4092,13 +4102,13 @@ export default function Xml3176Module() {
                       </div>
                     </div>
                   ) : (
-                    <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
+                    <div className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg p-2">
                       Bạn chưa nhập Client ID / User ID VNPT SmartCA. Vui lòng bấm <b>"Mở Cấu hình SmartCA"</b> để thiết lập!
                     </div>
                   )}
 
                   {/* Chỉ khi ký SmartCA mới hiển thị công cụ đổi IP về Việt Nam */}
-                  <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                     {localSigner?.proxyRunning ? (
                       <span className="text-emerald-700 font-bold flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5" />
@@ -4130,26 +4140,27 @@ export default function Xml3176Module() {
               )}
 
               {/* Ký & Gửi hồ sơ lên Cổng BHXH qua API (guiHoSoXmlQD3176) */}
-              <div className="p-3.5 rounded-xl bg-sky-50/60 border border-sky-200 space-y-2">
+              <div className="p-2.5 rounded-xl bg-sky-50/60 border border-sky-200 space-y-1.5">
                 <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-sky-900">
                   <input
                     type="checkbox"
                     checked={sendToGateway}
                     onChange={e => setSendToGateway(e.target.checked)}
-                    className="accent-sky-600 w-4 h-4"
+                    className="accent-sky-600 w-4 h-4 shrink-0"
                   />
-                  3. Ký xong tự động GỬI từng hồ sơ lên Cổng BHXH (API guiHoSoXmlQD3176 • Chuẩn 3176 / 3556 • loaiHoSo=130)
+                  <span>3. Ký xong tự động GỬI từng hồ sơ lên Cổng BHXH (API guiHoSoXmlQD3176 • Chuẩn 3176/3556 • loaiHoSo=130)</span>
                 </label>
                 {sendToGateway && (() => {
                   const o = getOrgConfig();
                   const okCfg = !!(o.ma_cskcb && o.bhxh_account?.username && o.bhxh_account?.password);
                   return (
-                    <div className="text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2 pl-6">
                       <span>
                         Tài khoản Cổng: <b className="font-mono">{o.bhxh_account?.username || '(chưa nhập)'}</b> • Mã CSKCB:{' '}
                         <b className="font-mono">{o.ma_cskcb || '—'}</b> • Mã tỉnh:{' '}
                         <b className="font-mono">{(o.ma_cskcb || '').substring(0, 2) || '—'}</b>{' '}
                         {okCfg ? '✅' : '⚠️ Chưa đủ thông tin'}
+                        <span className="text-slate-500"> (Ký &amp; gửi tách riêng từng hồ sơ)</span>
                       </span>
                       <button
                         type="button"
@@ -4158,30 +4169,25 @@ export default function Xml3176Module() {
                           setGatewayConfigTab(true);
                           setShowConfigModal(true);
                         }}
-                        className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold cursor-pointer shrink-0"
                       >
                         Cấu hình tài khoản Cổng
                       </button>
                     </div>
                   );
                 })()}
-                {sendToGateway && (
-                  <p className="text-[11px] text-slate-500">
-                    Mỗi file XML là một hồ sơ KCB nên hệ thống sẽ ký và gửi tách riêng từng hồ sơ đã chọn.
-                  </p>
-                )}
               </div>
 
               {gatewayResults.length > 0 && (
                 <div className="rounded-xl border border-slate-200 overflow-hidden">
-                  <div className="px-3 py-1.5 bg-slate-100 text-[11px] font-bold text-slate-700">
+                  <div className="px-3 py-1 bg-slate-100 text-[11px] font-bold text-slate-700">
                     Kết quả gửi Cổng BHXH
                   </div>
-                  <div className="max-h-40 overflow-auto divide-y divide-slate-100">
+                  <div className="max-h-28 overflow-auto divide-y divide-slate-100">
                     {gatewayResults.map((r, idx) => (
                       <div
                         key={idx}
-                        className={`px-3 py-1.5 text-[11px] ${r.ok ? 'text-emerald-800 bg-emerald-50/50' : 'text-red-700 bg-red-50/50'}`}
+                        className={`px-3 py-1 text-[11px] ${r.ok ? 'text-emerald-800 bg-emerald-50/50' : 'text-red-700 bg-red-50/50'}`}
                       >
                         <b>{r.ok ? '✅' : '❌'} {r.label}</b>
                         {r.maGD ? <> • Mã GD: <span className="font-mono">{r.maGD}</span></> : null}
@@ -4195,7 +4201,7 @@ export default function Xml3176Module() {
 
               {signStatusMsg && (
                 <div
-                  className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+                  className={`p-2.5 rounded-xl border text-[11.5px] font-bold flex items-center gap-2 ${
                     signStatusMsg.ok
                       ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
                       : 'bg-red-50 border-red-300 text-red-700'
@@ -4211,10 +4217,10 @@ export default function Xml3176Module() {
               )}
             </div>
 
-            <div className="px-5 py-3.5 bg-slate-100 border-t border-slate-200 flex items-center justify-between">
+            <div className="shrink-0 px-4 py-2.5 bg-slate-100 border-t border-slate-200 flex items-center justify-between">
               <button
                 onClick={() => setShowSignModal(false)}
-                className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
+                className="px-4 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
               >
                 Đóng
               </button>
@@ -4222,7 +4228,7 @@ export default function Xml3176Module() {
                 <button
                   onClick={executeSignXml3176}
                   disabled={isSigning}
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 cursor-pointer"
+                  className="px-5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 cursor-pointer"
                 >
                   <ShieldCheck className="w-4 h-4" />
                   {isSigning
