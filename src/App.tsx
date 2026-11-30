@@ -419,27 +419,27 @@ const TableHeaders21 = ({
 
   return (
     <>
-      <Header title="STT" columnKey="STT" align="center" widthClass={compact ? 'w-[30px]' : 'w-[38px]'} />
-      <Header title="MA_LK" columnKey="MA_LK" widthClass={compact ? 'w-[56px] max-w-[64px]' : 'w-[86px]'} />
-      <Header title="HO_TEN" columnKey="HO_TEN" widthClass={compact ? 'w-[130px] max-w-[145px]' : 'w-[152px]'} />
-      <Header title="N.SINH" columnKey="NGAY_SINH" widthClass={compact ? 'w-[58px]' : 'w-[66px]'} tooltip="NGAY_SINH" />
-      <Header title="GT" columnKey="GIOI_TINH" align="center" widthClass={compact ? 'w-[28px]' : 'w-[40px]'} tooltip="GIOI_TINH" />
-      <Header title="MA_THE_BHYT" columnKey="MA_THE_BHYT" widthClass={compact ? 'w-[104px]' : 'w-[118px]'} />
-      <Header title="MÃ BỆNH" columnKey="MA_BENH_CHINH" widthClass={compact ? 'w-[46px]' : 'w-[58px]'} tooltip="MA_BENH_CHINH" />
-      <Header title="NGAY_VAO" columnKey="NGAY_VAO" widthClass={compact ? 'w-[78px]' : 'w-[88px]'} />
-      <Header title="VAO_NT" columnKey="NGAY_VAO_NOI_TRU" widthClass={compact ? 'w-[78px]' : 'w-[88px]'} tooltip="NGAY_VAO_NOI_TRU" />
-      <Header title="NGAY_RA" columnKey="NGAY_RA" widthClass={compact ? 'w-[78px]' : 'w-[88px]'} />
-      <Header title="N_ĐT" columnKey="SO_NGAY_DTRI" align="center" widthClass={compact ? 'w-[32px]' : 'w-[44px]'} tooltip="SO_NGAY_DTRI" />
-      <Header title="LOẠI" columnKey="MA_LOAI_KCB" align="center" widthClass={compact ? 'w-[32px]' : 'w-[42px]'} tooltip="MA_LOAI_KCB" />
-      <Header title="T_CHI_BV" columnKey="T_TONGCHI_BV" align="right" widthClass={compact ? 'w-[64px]' : 'w-[78px]'} tooltip="T_TONGCHI_BV" />
-      <Header title="T_CHI_BH" columnKey="T_TONGCHI_BH" align="right" widthClass={compact ? 'w-[64px]' : 'w-[78px]'} tooltip="T_TONGCHI_BH" />
-      <Header title="T_BHTT" columnKey="T_BHTT" align="right" widthClass={compact ? 'w-[64px]' : 'w-[78px]'} />
-      <Header title="T_BNCCT" columnKey="T_BNCCT" align="right" widthClass={compact ? 'w-[54px]' : 'w-[72px]'} />
-      <Header title="T_BNTT" columnKey="T_BNTT" align="right" widthClass={compact ? 'w-[54px]' : 'w-[72px]'} />
-      <Header title="N.KHÁC" columnKey="T_NGUONKHAC" align="right" widthClass={compact ? 'w-[46px]' : 'w-[64px]'} tooltip="T_NGUONKHAC" />
-      <Header title="CSKCB" columnKey="MA_CSKCB" align="center" widthClass={compact ? 'w-[44px]' : 'w-[52px]'} tooltip="MA_CSKCB" />
-      <Header title="NĂM" columnKey="NAM_QT" align="center" widthClass={compact ? 'w-[36px]' : 'w-[44px]'} tooltip="NAM_QT" />
-      <Header title="THÁNG" columnKey="THANG_QT" align="center" widthClass={compact ? 'w-[36px]' : 'w-[44px]'} tooltip="THANG_QT" />
+      <Header title="STT" columnKey="STT" align="center" widthClass={compact ? 'w-[32px]' : 'w-[38px]'} />
+      <Header title="MA_LK" columnKey="MA_LK" widthClass={compact ? 'w-[68px]' : 'w-[86px]'} />
+      <Header title="HO_TEN" columnKey="HO_TEN" widthClass={compact ? 'min-w-[120px]' : 'w-[152px]'} />
+      <Header title="N.SINH" columnKey="NGAY_SINH" widthClass={compact ? 'w-[60px]' : 'w-[66px]'} tooltip="NGAY_SINH" />
+      <Header title="GT" columnKey="GIOI_TINH" align="center" widthClass={compact ? 'w-[30px]' : 'w-[40px]'} tooltip="GIOI_TINH" />
+      <Header title="MA_THE_BHYT" columnKey="MA_THE_BHYT" widthClass={compact ? 'w-[108px]' : 'w-[118px]'} />
+      <Header title="MÃ BỆNH" columnKey="MA_BENH_CHINH" widthClass={compact ? 'w-[48px]' : 'w-[58px]'} tooltip="MA_BENH_CHINH" />
+      <Header title="NGAY_VAO" columnKey="NGAY_VAO" widthClass={compact ? 'w-[80px]' : 'w-[88px]'} />
+      <Header title="VAO_NT" columnKey="NGAY_VAO_NOI_TRU" widthClass={compact ? 'w-[80px]' : 'w-[88px]'} tooltip="NGAY_VAO_NOI_TRU" />
+      <Header title="NGAY_RA" columnKey="NGAY_RA" widthClass={compact ? 'w-[80px]' : 'w-[88px]'} />
+      <Header title="N_ĐT" columnKey="SO_NGAY_DTRI" align="center" widthClass={compact ? 'w-[34px]' : 'w-[44px]'} tooltip="SO_NGAY_DTRI" />
+      <Header title="LOẠI" columnKey="MA_LOAI_KCB" align="center" widthClass={compact ? 'w-[34px]' : 'w-[42px]'} tooltip="MA_LOAI_KCB" />
+      <Header title="T_CHI_BV" columnKey="T_TONGCHI_BV" align="right" widthClass={compact ? 'w-[68px]' : 'w-[78px]'} tooltip="T_TONGCHI_BV" />
+      <Header title="T_CHI_BH" columnKey="T_TONGCHI_BH" align="right" widthClass={compact ? 'w-[68px]' : 'w-[78px]'} tooltip="T_TONGCHI_BH" />
+      <Header title="T_BHTT" columnKey="T_BHTT" align="right" widthClass={compact ? 'w-[68px]' : 'w-[78px]'} />
+      <Header title="T_BNCCT" columnKey="T_BNCCT" align="right" widthClass={compact ? 'w-[58px]' : 'w-[72px]'} />
+      <Header title="T_BNTT" columnKey="T_BNTT" align="right" widthClass={compact ? 'w-[58px]' : 'w-[72px]'} />
+      <Header title="N.KHÁC" columnKey="T_NGUONKHAC" align="right" widthClass={compact ? 'w-[48px]' : 'w-[64px]'} tooltip="T_NGUONKHAC" />
+      <Header title="CSKCB" columnKey="MA_CSKCB" align="center" widthClass={compact ? 'w-[46px]' : 'w-[52px]'} tooltip="MA_CSKCB" />
+      <Header title="NĂM" columnKey="NAM_QT" align="center" widthClass={compact ? 'w-[38px]' : 'w-[44px]'} tooltip="NAM_QT" />
+      <Header title="THÁNG" columnKey="THANG_QT" align="center" widthClass={compact ? 'w-[38px]' : 'w-[44px]'} tooltip="THANG_QT" />
     </>
   );
 };
@@ -459,27 +459,27 @@ const TableRow21 = ({
       : 'px-1.5 py-1 whitespace-nowrap';
     return (
       <>
-        <td className={cn(tdBase, 'font-mono text-center', compact ? 'w-[30px]' : 'w-[38px]')}>{row.STT}</td>
-        <td className={cn(tdBase, 'font-mono text-slate-500 truncate', compact ? 'w-[56px] max-w-[64px]' : 'max-w-[86px]')} title={row.MA_LK || ''}>{row.MA_LK}</td>
-        <td className={cn(tdBase, 'font-bold', compact ? 'w-[130px] max-w-[145px]' : 'w-[152px]')} title={row.HO_TEN || ''}>{row.HO_TEN}</td>
-        <td className={cn(tdBase, 'font-mono', compact ? 'w-[58px]' : 'w-[66px]')}>{row.NGAY_SINH}</td>
-        <td className={cn(tdBase, 'text-center', compact ? 'w-[28px]' : 'w-[40px]')}>{row.GIOI_TINH}</td>
-        <td className={cn(tdBase, 'font-mono', compact ? 'w-[104px]' : 'w-[118px]')}>{row.MA_THE_BHYT}</td>
-        <td className={cn(tdBase, 'font-mono', compact ? 'w-[46px]' : 'w-[58px]')}>{row.MA_BENH_CHINH}</td>
-        <td className={cn(tdBase, 'font-mono', compact ? 'w-[78px]' : 'w-[88px]')}>{row.NGAY_VAO}</td>
-        <td className={cn(tdBase, 'font-mono', compact ? 'w-[78px]' : 'w-[88px]')}>{row.NGAY_VAO_NOI_TRU}</td>
-        <td className={cn(tdBase, 'font-mono', compact ? 'w-[78px]' : 'w-[88px]')}>{row.NGAY_RA}</td>
-        <td className={cn(tdBase, 'text-center', compact ? 'w-[32px]' : 'w-[44px]')}>{row.SO_NGAY_DTRI}</td>
-        <td className={cn(tdBase, 'text-center', compact ? 'w-[32px]' : 'w-[42px]')}>{row.MA_LOAI_KCB}</td>
-        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[64px]' : 'w-[78px]')}>{row.T_TONGCHI_BV !== null ? roundBh01Money(row.T_TONGCHI_BV).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className={cn(tdBase, 'text-right tabular-nums font-bold text-indigo-600', compact ? 'w-[64px]' : 'w-[78px]')}>{row.T_TONGCHI_BH !== null ? roundBh01Money(row.T_TONGCHI_BH).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className={cn(tdBase, 'text-right tabular-nums font-bold text-emerald-600', compact ? 'w-[64px]' : 'w-[78px]')}>{row.T_BHTT !== null ? roundBh01Money(row.T_BHTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[54px]' : 'w-[72px]')}>{row.T_BNCCT !== null ? roundBh01Money(row.T_BNCCT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[54px]' : 'w-[72px]')}>{row.T_BNTT !== null ? roundBh01Money(row.T_BNTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[46px]' : 'w-[64px]')}>{row.T_NGUONKHAC !== null ? roundBh01Money(row.T_NGUONKHAC).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className={cn(tdBase, 'text-center font-mono', compact ? 'w-[44px]' : 'w-[52px]')}>{row.MA_CSKCB}</td>
-        <td className={cn(tdBase, 'text-center', compact ? 'w-[36px]' : 'w-[44px]')}>{row.NAM_QT}</td>
-        <td className={cn(tdBase, 'text-center', compact ? 'w-[36px]' : 'w-[44px]')}>{row.THANG_QT}</td>
+        <td className={cn(tdBase, 'font-mono text-center', compact ? 'w-[32px]' : 'w-[38px]')}>{row.STT}</td>
+        <td className={cn(tdBase, 'font-mono text-slate-500 truncate', compact ? 'w-[68px]' : 'max-w-[86px]')} title={row.MA_LK || ''}>{row.MA_LK}</td>
+        <td className={cn(tdBase, 'font-bold', compact ? 'min-w-[120px]' : 'w-[152px]')} title={row.HO_TEN || ''}>{row.HO_TEN}</td>
+        <td className={cn(tdBase, 'font-mono', compact ? 'w-[60px]' : 'w-[66px]')}>{row.NGAY_SINH}</td>
+        <td className={cn(tdBase, 'text-center', compact ? 'w-[30px]' : 'w-[40px]')}>{row.GIOI_TINH}</td>
+        <td className={cn(tdBase, 'font-mono', compact ? 'w-[108px]' : 'w-[118px]')}>{row.MA_THE_BHYT}</td>
+        <td className={cn(tdBase, 'font-mono', compact ? 'w-[48px]' : 'w-[58px]')}>{row.MA_BENH_CHINH}</td>
+        <td className={cn(tdBase, 'font-mono', compact ? 'w-[80px]' : 'w-[88px]')}>{row.NGAY_VAO}</td>
+        <td className={cn(tdBase, 'font-mono', compact ? 'w-[80px]' : 'w-[88px]')}>{row.NGAY_VAO_NOI_TRU}</td>
+        <td className={cn(tdBase, 'font-mono', compact ? 'w-[80px]' : 'w-[88px]')}>{row.NGAY_RA}</td>
+        <td className={cn(tdBase, 'text-center', compact ? 'w-[34px]' : 'w-[44px]')}>{row.SO_NGAY_DTRI}</td>
+        <td className={cn(tdBase, 'text-center', compact ? 'w-[34px]' : 'w-[42px]')}>{row.MA_LOAI_KCB}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[68px]' : 'w-[78px]')}>{row.T_TONGCHI_BV !== null ? roundBh01Money(row.T_TONGCHI_BV).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums font-bold text-indigo-600', compact ? 'w-[68px]' : 'w-[78px]')}>{row.T_TONGCHI_BH !== null ? roundBh01Money(row.T_TONGCHI_BH).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums font-bold text-emerald-600', compact ? 'w-[68px]' : 'w-[78px]')}>{row.T_BHTT !== null ? roundBh01Money(row.T_BHTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[58px]' : 'w-[72px]')}>{row.T_BNCCT !== null ? roundBh01Money(row.T_BNCCT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[58px]' : 'w-[72px]')}>{row.T_BNTT !== null ? roundBh01Money(row.T_BNTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[48px]' : 'w-[64px]')}>{row.T_NGUONKHAC !== null ? roundBh01Money(row.T_NGUONKHAC).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className={cn(tdBase, 'text-center font-mono', compact ? 'w-[46px]' : 'w-[52px]')}>{row.MA_CSKCB}</td>
+        <td className={cn(tdBase, 'text-center', compact ? 'w-[38px]' : 'w-[44px]')}>{row.NAM_QT}</td>
+        <td className={cn(tdBase, 'text-center', compact ? 'w-[38px]' : 'w-[44px]')}>{row.THANG_QT}</td>
       </>
     );
   }
@@ -3039,18 +3039,18 @@ export default function App() {
               {/* Data Table */}
               <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-auto text-[10px] text-left border-collapse">
+                  <table className="w-full min-w-full text-[10px] text-left border-collapse">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200">
                         <th
                           title="Trạng thái đối chiếu & Nút sửa"
-                          className="w-[90px] px-1.5 py-1.5 font-bold text-slate-600 uppercase text-[9.5px] sticky left-0 bg-slate-50 z-20 whitespace-nowrap"
+                          className="w-[92px] px-1.5 py-1.5 font-bold text-slate-600 uppercase text-[9.5px] sticky left-0 bg-slate-50 z-20 whitespace-nowrap"
                         >
                           Trạng thái
                         </th>
                         <th
                           title="Chi tiết đối chiếu (Dòng 1: HIS | Dòng 2: BHXH)"
-                          className="w-[82px] max-w-[160px] px-1.5 py-1.5 font-bold text-slate-600 uppercase text-[9.5px] whitespace-nowrap"
+                          className="min-w-[100px] px-1.5 py-1.5 font-bold text-slate-600 uppercase text-[9.5px] whitespace-nowrap"
                         >
                           Chi tiết
                         </th>
@@ -3073,7 +3073,7 @@ export default function App() {
                         return (
                           <React.Fragment key={resultsDisplayMeta.start + i}>
                             <tr className="hover:bg-slate-50/50 transition-colors bg-white">
-                              <td className="w-[90px] whitespace-nowrap px-1.5 py-1 sticky left-0 bg-white z-10 shadow-[1px_0_0_0_#f1f5f9]">
+                              <td className="w-[92px] whitespace-nowrap px-1.5 py-1 sticky left-0 bg-white z-10 shadow-[1px_0_0_0_#f1f5f9]">
                                 <div className="flex items-center gap-1">
                                   <span
                                     title={statusFullLabel}
@@ -3112,7 +3112,7 @@ export default function App() {
                                   )}
                                 </div>
                               </td>
-                              <td className="w-[82px] max-w-[160px] px-1.5 py-1 text-[10px] leading-tight align-middle">
+                              <td className="min-w-[100px] px-1.5 py-1 text-[10px] leading-tight align-middle">
                                 {res.type === 'MATCH' ? (
                                   <span className="text-emerald-700 font-medium italic">
                                     {res.details.join(', ')}
@@ -3143,10 +3143,10 @@ export default function App() {
                             {/* Nếu là sai lệch, in thêm dòng thứ 2 cho rõ */}
                             {res.type === 'DISCREPANCY' && res.hisItem && res.bhxhItem && (
                               <tr className="bg-red-50/30 hover:bg-red-50/50 transition-colors">
-                                <td className="px-1.5 py-1 sticky left-0 bg-red-50/30 z-10 shadow-[1px_0_0_0_#f1f5f9] text-[9.5px] text-slate-400 italic text-right border-t border-dashed border-red-100 whitespace-nowrap">
+                                <td className="w-[92px] px-1.5 py-1 sticky left-0 bg-red-50/30 z-10 shadow-[1px_0_0_0_#f1f5f9] text-[9.5px] text-slate-400 italic text-right border-t border-dashed border-red-100 whitespace-nowrap">
                                   Dòng BHXH ↳
                                 </td>
-                                <td className="px-1.5 py-1 text-[9.5px] text-slate-400 italic border-t border-dashed border-red-100 whitespace-nowrap">
+                                <td className="min-w-[100px] px-1.5 py-1 text-[9.5px] text-slate-400 italic border-t border-dashed border-red-100 whitespace-nowrap">
                                   Đối chiếu BHXH
                                 </td>
                                 <TableRow21 row={res.bhxhItem} compact />
