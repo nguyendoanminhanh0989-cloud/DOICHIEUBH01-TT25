@@ -309,16 +309,17 @@ const NumericEditableCell = ({
   const [isFocused, setIsFocused] = useState(false);
   const [draft, setDraft] = useState('');
 
+  const formattedDisplay =
+    value !== null && value !== undefined
+      ? roundBh01Money(value).toLocaleString('vi-VN', { maximumFractionDigits: 0 })
+      : '';
+
   return (
     <input
       type="text"
-      value={
-        isFocused
-          ? draft
-          : value !== null && value !== undefined
-            ? roundBh01Money(value).toLocaleString('vi-VN', { maximumFractionDigits: 0 })
-            : ''
-      }
+      size={1}
+      value={isFocused ? draft : formattedDisplay}
+      title={formattedDisplay}
       placeholder="-"
       onFocus={() => {
         setIsFocused(true);
@@ -346,7 +347,7 @@ const NumericEditableCell = ({
         }
       }}
       className={cn(
-        'w-full min-w-[82px] text-right bg-transparent focus:bg-amber-50 focus:outline-none focus:ring-1 focus:ring-indigo-500 rounded px-1 py-0.5 tabular-nums',
+        'w-[74px] text-right bg-transparent focus:bg-amber-50 focus:outline-none focus:ring-1 focus:ring-indigo-500 rounded px-1 py-0.5 tabular-nums',
         className
       )}
     />
@@ -368,15 +369,37 @@ export interface LoadedFileInfo {
 export type SortConfig = { key: keyof TemplateRow, dir: 'asc' | 'desc' } | null;
 
 const TableHeaders21 = ({ sortConfig, onSort }: { sortConfig?: SortConfig, onSort?: (key: keyof TemplateRow) => void }) => {
-  const Header = ({ title, columnKey, align = 'left' }: { title: string, columnKey: keyof TemplateRow, align?: 'left'|'right' }) => (
-    <th 
-      className={`px-3 py-2 font-bold text-slate-600 whitespace-nowrap cursor-pointer hover:bg-slate-200 transition-colors ${align === 'right' ? 'text-right' : ''}`}
+  const Header = ({
+    title,
+    columnKey,
+    align = 'left',
+    widthClass = '',
+    tooltip,
+  }: {
+    title: string;
+    columnKey: keyof TemplateRow;
+    align?: 'left' | 'right' | 'center';
+    widthClass?: string;
+    tooltip?: string;
+  }) => (
+    <th
+      title={tooltip || String(columnKey)}
+      className={cn(
+        'px-1.5 py-1.5 font-bold text-slate-600 whitespace-nowrap cursor-pointer hover:bg-slate-200 transition-colors text-[10px]',
+        align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left',
+        widthClass
+      )}
       onClick={() => onSort && onSort(columnKey)}
     >
-      <div className={`flex items-center gap-1 ${align === 'right' ? 'justify-end' : ''}`}>
+      <div
+        className={cn(
+          'flex items-center gap-0.5',
+          align === 'right' ? 'justify-end' : align === 'center' ? 'justify-center' : ''
+        )}
+      >
         {title}
         {sortConfig?.key === columnKey && (
-          <span className="text-[10px] text-indigo-500">
+          <span className="text-[9px] text-indigo-500">
             {sortConfig.dir === 'asc' ? '▲' : '▼'}
           </span>
         )}
@@ -386,27 +409,27 @@ const TableHeaders21 = ({ sortConfig, onSort }: { sortConfig?: SortConfig, onSor
 
   return (
     <>
-      <Header title="STT" columnKey="STT" />
-      <Header title="MA_LK" columnKey="MA_LK" />
-      <Header title="HO_TEN" columnKey="HO_TEN" />
-      <Header title="NGAY_SINH" columnKey="NGAY_SINH" />
-      <Header title="GIOI_TINH" columnKey="GIOI_TINH" />
-      <Header title="MA_THE_BHYT" columnKey="MA_THE_BHYT" />
-      <Header title="MA_BENH_CHINH" columnKey="MA_BENH_CHINH" />
-      <Header title="NGAY_VAO" columnKey="NGAY_VAO" />
-      <Header title="NGAY_VAO_NT" columnKey="NGAY_VAO_NOI_TRU" />
-      <Header title="NGAY_RA" columnKey="NGAY_RA" />
-      <Header title="NGAY_DTRI" columnKey="SO_NGAY_DTRI" />
-      <Header title="LOAI_KCB" columnKey="MA_LOAI_KCB" />
-      <Header title="T_TONGCHI_BV" columnKey="T_TONGCHI_BV" align="right" />
-      <Header title="T_TONGCHI_BH" columnKey="T_TONGCHI_BH" align="right" />
-      <Header title="T_BHTT" columnKey="T_BHTT" align="right" />
-      <Header title="T_BNCCT" columnKey="T_BNCCT" align="right" />
-      <Header title="T_BNTT" columnKey="T_BNTT" align="right" />
-      <Header title="T_NGUONKHAC" columnKey="T_NGUONKHAC" align="right" />
-      <Header title="MA_CSKCB" columnKey="MA_CSKCB" />
-      <Header title="NAM_QT" columnKey="NAM_QT" />
-      <Header title="THANG_QT" columnKey="THANG_QT" />
+      <Header title="STT" columnKey="STT" align="center" widthClass="w-[38px]" />
+      <Header title="MA_LK" columnKey="MA_LK" widthClass="w-[86px]" />
+      <Header title="HO_TEN" columnKey="HO_TEN" widthClass="w-[152px]" />
+      <Header title="N.SINH" columnKey="NGAY_SINH" widthClass="w-[66px]" tooltip="NGAY_SINH" />
+      <Header title="GT" columnKey="GIOI_TINH" align="center" widthClass="w-[40px]" tooltip="GIOI_TINH" />
+      <Header title="MA_THE_BHYT" columnKey="MA_THE_BHYT" widthClass="w-[118px]" />
+      <Header title="MÃ BỆNH" columnKey="MA_BENH_CHINH" widthClass="w-[58px]" tooltip="MA_BENH_CHINH" />
+      <Header title="NGAY_VAO" columnKey="NGAY_VAO" widthClass="w-[88px]" />
+      <Header title="VAO_NT" columnKey="NGAY_VAO_NOI_TRU" widthClass="w-[88px]" tooltip="NGAY_VAO_NOI_TRU" />
+      <Header title="NGAY_RA" columnKey="NGAY_RA" widthClass="w-[88px]" />
+      <Header title="N_ĐT" columnKey="SO_NGAY_DTRI" align="center" widthClass="w-[44px]" tooltip="SO_NGAY_DTRI" />
+      <Header title="LOẠI" columnKey="MA_LOAI_KCB" align="center" widthClass="w-[42px]" tooltip="MA_LOAI_KCB" />
+      <Header title="T_CHI_BV" columnKey="T_TONGCHI_BV" align="right" widthClass="w-[78px]" tooltip="T_TONGCHI_BV" />
+      <Header title="T_CHI_BH" columnKey="T_TONGCHI_BH" align="right" widthClass="w-[78px]" tooltip="T_TONGCHI_BH" />
+      <Header title="T_BHTT" columnKey="T_BHTT" align="right" widthClass="w-[78px]" />
+      <Header title="T_BNCCT" columnKey="T_BNCCT" align="right" widthClass="w-[72px]" />
+      <Header title="T_BNTT" columnKey="T_BNTT" align="right" widthClass="w-[72px]" />
+      <Header title="N.KHÁC" columnKey="T_NGUONKHAC" align="right" widthClass="w-[64px]" tooltip="T_NGUONKHAC" />
+      <Header title="CSKCB" columnKey="MA_CSKCB" align="center" widthClass="w-[52px]" tooltip="MA_CSKCB" />
+      <Header title="NĂM" columnKey="NAM_QT" align="center" widthClass="w-[44px]" tooltip="NAM_QT" />
+      <Header title="THÁNG" columnKey="THANG_QT" align="center" widthClass="w-[44px]" tooltip="THANG_QT" />
     </>
   );
 };
@@ -421,98 +444,98 @@ const TableRow21 = ({
   if (!onEdit) {
     return (
       <>
-        <td className="px-3 py-1.5 whitespace-nowrap font-mono">{row.STT}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap font-mono text-slate-500">{row.MA_LK}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap font-bold min-w-[150px]">{row.HO_TEN}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap">{row.NGAY_SINH}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap">{row.GIOI_TINH}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap font-mono">{row.MA_THE_BHYT}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap">{row.MA_BENH_CHINH}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap font-mono">{row.NGAY_VAO}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap font-mono">{row.NGAY_VAO_NOI_TRU}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap font-mono">{row.NGAY_RA}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap">{row.SO_NGAY_DTRI}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap">{row.MA_LOAI_KCB}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap text-right">{row.T_TONGCHI_BV !== null ? roundBh01Money(row.T_TONGCHI_BV).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap text-right font-bold text-indigo-600">{row.T_TONGCHI_BH !== null ? roundBh01Money(row.T_TONGCHI_BH).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap text-right font-bold text-emerald-600">{row.T_BHTT !== null ? roundBh01Money(row.T_BHTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap text-right">{row.T_BNCCT !== null ? roundBh01Money(row.T_BNCCT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap text-right">{row.T_BNTT !== null ? roundBh01Money(row.T_BNTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap text-right">{row.T_NGUONKHAC !== null ? roundBh01Money(row.T_NGUONKHAC).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap">{row.MA_CSKCB}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap">{row.NAM_QT}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap">{row.THANG_QT}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap font-mono text-center w-[38px]">{row.STT}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap font-mono text-slate-500 max-w-[86px] truncate" title={row.MA_LK || ''}>{row.MA_LK}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap font-bold w-[152px]" title={row.HO_TEN || ''}>{row.HO_TEN}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap font-mono w-[66px]">{row.NGAY_SINH}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap text-center w-[40px]">{row.GIOI_TINH}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap font-mono w-[118px]">{row.MA_THE_BHYT}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap font-mono w-[58px]">{row.MA_BENH_CHINH}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap font-mono w-[88px]">{row.NGAY_VAO}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap font-mono w-[88px]">{row.NGAY_VAO_NOI_TRU}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap font-mono w-[88px]">{row.NGAY_RA}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap text-center w-[44px]">{row.SO_NGAY_DTRI}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap text-center w-[42px]">{row.MA_LOAI_KCB}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap text-right tabular-nums w-[78px]">{row.T_TONGCHI_BV !== null ? roundBh01Money(row.T_TONGCHI_BV).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap text-right tabular-nums font-bold text-indigo-600 w-[78px]">{row.T_TONGCHI_BH !== null ? roundBh01Money(row.T_TONGCHI_BH).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap text-right tabular-nums font-bold text-emerald-600 w-[78px]">{row.T_BHTT !== null ? roundBh01Money(row.T_BHTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap text-right tabular-nums w-[72px]">{row.T_BNCCT !== null ? roundBh01Money(row.T_BNCCT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap text-right tabular-nums w-[72px]">{row.T_BNTT !== null ? roundBh01Money(row.T_BNTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap text-right tabular-nums w-[64px]">{row.T_NGUONKHAC !== null ? roundBh01Money(row.T_NGUONKHAC).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap text-center font-mono w-[52px]">{row.MA_CSKCB}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap text-center w-[44px]">{row.NAM_QT}</td>
+        <td className="px-1.5 py-1 whitespace-nowrap text-center w-[44px]">{row.THANG_QT}</td>
       </>
     );
   }
 
   const strInputClass =
-    'w-full bg-transparent focus:bg-amber-50 focus:outline-none focus:ring-1 focus:ring-indigo-500 rounded px-1 py-0.5 text-[10.5px]';
+    'bg-transparent focus:bg-amber-50 focus:outline-none focus:ring-1 focus:ring-indigo-500 rounded px-1 py-0.5 text-[10.5px]';
 
   return (
     <>
-      <td className="px-1 py-0.5 whitespace-nowrap font-mono">
-        <input type="text" value={row.STT ?? ''} onChange={e => onEdit('STT', e.target.value)} className={cn(strInputClass, 'min-w-[44px] font-mono')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap font-mono">
+        <input type="text" size={1} value={row.STT ?? ''} title={row.STT ?? ''} onChange={e => onEdit('STT', e.target.value)} className={cn(strInputClass, 'w-[38px] text-center font-mono')} />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap font-mono text-slate-600">
-        <input type="text" value={row.MA_LK ?? ''} onChange={e => onEdit('MA_LK', e.target.value)} className={cn(strInputClass, 'min-w-[95px] font-mono text-slate-600')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap font-mono text-slate-600">
+        <input type="text" size={1} value={row.MA_LK ?? ''} title={row.MA_LK ?? ''} onChange={e => onEdit('MA_LK', e.target.value)} className={cn(strInputClass, 'w-[86px] font-mono text-slate-600')} />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <input type="text" value={row.HO_TEN ?? ''} onChange={e => onEdit('HO_TEN', e.target.value)} className={cn(strInputClass, 'min-w-[155px] font-bold text-slate-900')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <input type="text" size={1} value={row.HO_TEN ?? ''} title={row.HO_TEN ?? ''} onChange={e => onEdit('HO_TEN', e.target.value)} className={cn(strInputClass, 'w-[152px] font-bold text-slate-900')} />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <input type="text" value={row.NGAY_SINH ?? ''} onChange={e => onEdit('NGAY_SINH', e.target.value)} className={cn(strInputClass, 'min-w-[78px] font-mono')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <input type="text" size={1} value={row.NGAY_SINH ?? ''} title={row.NGAY_SINH ?? ''} onChange={e => onEdit('NGAY_SINH', e.target.value)} className={cn(strInputClass, 'w-[66px] font-mono')} />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <input type="text" value={row.GIOI_TINH ?? ''} onChange={e => onEdit('GIOI_TINH', e.target.value)} className={cn(strInputClass, 'min-w-[44px] text-center')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <input type="text" size={1} value={row.GIOI_TINH ?? ''} title={row.GIOI_TINH ?? ''} onChange={e => onEdit('GIOI_TINH', e.target.value)} className={cn(strInputClass, 'w-[40px] text-center')} />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <input type="text" value={row.MA_THE_BHYT ?? ''} onChange={e => onEdit('MA_THE_BHYT', e.target.value)} className={cn(strInputClass, 'min-w-[130px] font-mono')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <input type="text" size={1} value={row.MA_THE_BHYT ?? ''} title={row.MA_THE_BHYT ?? ''} onChange={e => onEdit('MA_THE_BHYT', e.target.value)} className={cn(strInputClass, 'w-[118px] font-mono')} />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <input type="text" value={row.MA_BENH_CHINH ?? ''} onChange={e => onEdit('MA_BENH_CHINH', e.target.value)} className={cn(strInputClass, 'min-w-[78px] font-mono')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <input type="text" size={1} value={row.MA_BENH_CHINH ?? ''} title={row.MA_BENH_CHINH ?? ''} onChange={e => onEdit('MA_BENH_CHINH', e.target.value)} className={cn(strInputClass, 'w-[58px] font-mono')} />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <input type="text" value={row.NGAY_VAO ?? ''} onChange={e => onEdit('NGAY_VAO', e.target.value)} className={cn(strInputClass, 'min-w-[105px] font-mono')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <input type="text" size={1} value={row.NGAY_VAO ?? ''} title={row.NGAY_VAO ?? ''} onChange={e => onEdit('NGAY_VAO', e.target.value)} className={cn(strInputClass, 'w-[88px] font-mono')} />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <input type="text" value={row.NGAY_VAO_NOI_TRU ?? ''} onChange={e => onEdit('NGAY_VAO_NOI_TRU', e.target.value)} className={cn(strInputClass, 'min-w-[105px] font-mono')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <input type="text" size={1} value={row.NGAY_VAO_NOI_TRU ?? ''} title={row.NGAY_VAO_NOI_TRU ?? ''} onChange={e => onEdit('NGAY_VAO_NOI_TRU', e.target.value)} className={cn(strInputClass, 'w-[88px] font-mono')} />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <input type="text" value={row.NGAY_RA ?? ''} onChange={e => onEdit('NGAY_RA', e.target.value)} className={cn(strInputClass, 'min-w-[105px] font-mono')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <input type="text" size={1} value={row.NGAY_RA ?? ''} title={row.NGAY_RA ?? ''} onChange={e => onEdit('NGAY_RA', e.target.value)} className={cn(strInputClass, 'w-[88px] font-mono')} />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <input type="text" value={row.SO_NGAY_DTRI ?? ''} onChange={e => onEdit('SO_NGAY_DTRI', e.target.value)} className={cn(strInputClass, 'min-w-[48px] text-center')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <input type="text" size={1} value={row.SO_NGAY_DTRI ?? ''} title={row.SO_NGAY_DTRI ?? ''} onChange={e => onEdit('SO_NGAY_DTRI', e.target.value)} className={cn(strInputClass, 'w-[44px] text-center')} />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <input type="text" value={row.MA_LOAI_KCB ?? ''} onChange={e => onEdit('MA_LOAI_KCB', e.target.value)} className={cn(strInputClass, 'min-w-[48px] text-center')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <input type="text" size={1} value={row.MA_LOAI_KCB ?? ''} title={row.MA_LOAI_KCB ?? ''} onChange={e => onEdit('MA_LOAI_KCB', e.target.value)} className={cn(strInputClass, 'w-[42px] text-center')} />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <NumericEditableCell value={row.T_TONGCHI_BV} onChange={v => onEdit('T_TONGCHI_BV', v)} className="text-[10.5px]" />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <NumericEditableCell value={row.T_TONGCHI_BV} onChange={v => onEdit('T_TONGCHI_BV', v)} className="w-[78px] text-[10.5px]" />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <NumericEditableCell value={row.T_TONGCHI_BH} onChange={v => onEdit('T_TONGCHI_BH', v)} className="text-[10.5px] font-bold text-indigo-600" />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <NumericEditableCell value={row.T_TONGCHI_BH} onChange={v => onEdit('T_TONGCHI_BH', v)} className="w-[78px] text-[10.5px] font-bold text-indigo-600" />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <NumericEditableCell value={row.T_BHTT} onChange={v => onEdit('T_BHTT', v)} className="text-[10.5px] font-bold text-emerald-600" />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <NumericEditableCell value={row.T_BHTT} onChange={v => onEdit('T_BHTT', v)} className="w-[78px] text-[10.5px] font-bold text-emerald-600" />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <NumericEditableCell value={row.T_BNCCT} onChange={v => onEdit('T_BNCCT', v)} className="text-[10.5px]" />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <NumericEditableCell value={row.T_BNCCT} onChange={v => onEdit('T_BNCCT', v)} className="w-[72px] text-[10.5px]" />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <NumericEditableCell value={row.T_BNTT} onChange={v => onEdit('T_BNTT', v)} className="text-[10.5px]" />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <NumericEditableCell value={row.T_BNTT} onChange={v => onEdit('T_BNTT', v)} className="w-[72px] text-[10.5px]" />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <NumericEditableCell value={row.T_NGUONKHAC} onChange={v => onEdit('T_NGUONKHAC', v)} className="text-[10.5px]" />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <NumericEditableCell value={row.T_NGUONKHAC} onChange={v => onEdit('T_NGUONKHAC', v)} className="w-[64px] text-[10.5px]" />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <input type="text" value={row.MA_CSKCB ?? ''} onChange={e => onEdit('MA_CSKCB', e.target.value)} className={cn(strInputClass, 'min-w-[78px] font-mono')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <input type="text" size={1} value={row.MA_CSKCB ?? ''} title={row.MA_CSKCB ?? ''} onChange={e => onEdit('MA_CSKCB', e.target.value)} className={cn(strInputClass, 'w-[52px] text-center font-mono')} />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <input type="text" value={row.NAM_QT ?? ''} onChange={e => onEdit('NAM_QT', e.target.value)} className={cn(strInputClass, 'min-w-[48px] text-center')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <input type="text" size={1} value={row.NAM_QT ?? ''} title={row.NAM_QT ?? ''} onChange={e => onEdit('NAM_QT', e.target.value)} className={cn(strInputClass, 'w-[44px] text-center')} />
       </td>
-      <td className="px-1 py-0.5 whitespace-nowrap">
-        <input type="text" value={row.THANG_QT ?? ''} onChange={e => onEdit('THANG_QT', e.target.value)} className={cn(strInputClass, 'min-w-[48px] text-center')} />
+      <td className="px-0.5 py-0.5 whitespace-nowrap">
+        <input type="text" size={1} value={row.THANG_QT ?? ''} title={row.THANG_QT ?? ''} onChange={e => onEdit('THANG_QT', e.target.value)} className={cn(strInputClass, 'w-[44px] text-center')} />
       </td>
     </>
   );
