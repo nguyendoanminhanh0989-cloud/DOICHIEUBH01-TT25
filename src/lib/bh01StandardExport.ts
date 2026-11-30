@@ -279,8 +279,8 @@ export async function exportStandardBh01Workbook(dataset: Bh01StandardDataset, f
   const statusLabel: Record<Bh01AuditStatus, string> = {
     MATCH: 'Khớp dữ liệu',
     ADJUSTED_FROM_BHXH: 'Đã sửa sai lệch theo BHXH',
-    MISSING_BHXH_KEEP_HIS: 'Thiếu bên BHXH (lấy từ HIS)',
-    MISSING_HIS_ONLY: 'Chỉ có bên BHXH (thiếu HIS)',
+    MISSING_BHXH_KEEP_HIS: 'BHXH thiếu (lấy từ HIS)',
+    MISSING_HIS_ONLY: 'HIS thiếu (bên BHXH dư)',
   };
 
   const allAuditItems = [

@@ -45,6 +45,7 @@ import {
   extractBirthYear,
   normalizeLoaiKcb,
 } from './lib/data-utils';
+import { getRowTongChi, matchBh01Records } from './lib/bh01Matcher';
 import {
   buildStandardBh01Dataset,
   exportStandardBh01Workbook,
@@ -742,6 +743,7 @@ export default function App() {
     setHisFiles([]);
     setResults([]);
     setSummary(null);
+    setMatchKeyInfo(null);
     setActiveTab('upload');
     setFilterType('ALL');
     setBhxhSearch('');
@@ -791,6 +793,10 @@ export default function App() {
   
   const [results, setResults] = useState<ComparisonResult[]>([]);
   const [summary, setSummary] = useState<AuditSummary | null>(null);
+  const [matchKeyInfo, setMatchKeyInfo] = useState<{
+    activeKeyLabels: string[];
+    omittedKeyReasons: string[];
+  } | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [activeTab, setActiveTab] = useState<'upload' | 'mapping' | 'results'>('upload');
   const [filterType, setFilterType] = useState<string>('ALL');
@@ -1036,7 +1042,12 @@ export default function App() {
     }
     if (
       normAll.includes('tổng hợp') &&
-      (cur === 'sai lệch' || cur === 'thiếu bhxh' || cur === 'thiếu his' || cur === 'trùng khớp')
+      (cur === 'sai lệch' ||
+        cur === 'thiếu bhxh' ||
+        cur === 'thiếu his' ||
+        cur === 'bhxh thiếu (chỉ có his)' ||
+        cur === 'his thiếu (bhxh dư)' ||
+        cur === 'trùng khớp')
     ) {
       return true;
     }
@@ -1300,160 +1311,17 @@ export default function App() {
     setActiveTab('results');
 
     setTimeout(() => {
-      // ĐỐI CHIẾU 2 BƯỚC CHẶT CHẼ:
-      // Bước 1: Ghép cặp hồ sơ theo Mã loại KCB (không ghép chéo Ngoại trú 01 <-> Nội trú 03) để xác định Thiếu BHXH / Thiếu HIS
-      //   - Có MA_LK: ưu tiên ghép theo MA_LK + MA_LOAI_KCB (+ Tổng chi)
-      //   - Không có MA_LK: ghép theo Tên + Năm sinh + Ngày ra + Mã loại KCB + Tổng chi phí
-      // Bước 2: Trên các cặp đã ghép đúng loại KCB, đối chiếu chi tiết từng cột (lệch cột nào, lệch bao nhiêu)
-      const pairedBhxhForHis = new Map<number, number>();
-      const usedBhxhIndices = new Set<number>();
-
-      const getRowTongChi = (row: TemplateRow): number =>
-        row.T_TONGCHI_BV !== null && row.T_TONGCHI_BV !== undefined
-          ? row.T_TONGCHI_BV
-          : (row.T_TONGCHI_BH ?? 0);
-
-      const getRowMeta = (row: TemplateRow) => {
-        const maLk = (row.MA_LK || '').trim().toUpperCase();
-        const hoTen = normalizeNameForKey(row.HO_TEN);
-        const namSinh = extractBirthYear(row.NGAY_SINH);
-        const ngayRaFull = (row.NGAY_RA || row.NGAY_VAO || '').replace(/\D/g, '');
-        const ngayRaDay = ngayRaFull.substring(0, 8);
-        const ngayVaoDay = (row.NGAY_VAO || '').replace(/\D/g, '').substring(0, 8);
-        const loaiKcb = normalizeLoaiKcb(row.MA_LOAI_KCB);
-        const tongChi = Math.round(getRowTongChi(row));
-        const maThe = (row.MA_THE_BHYT || '').trim().toUpperCase();
-        return {
-          maLk,
-          hoTen,
-          namSinh,
-          ngayRaFull,
-          ngayRaDay,
-          ngayVaoDay,
-          loaiKcb,
-          tongChi,
-          maThe,
-        };
-      };
-
-      const hisMetas = hisConverted.map(getRowMeta);
-      const bhxhMetas = bhxhConverted.map(getRowMeta);
-
-      const pickBestCandidate = (
-        hIdx: number,
-        bucket: number[],
-        filterFn?: (bIdx: number) => boolean
-      ): number | undefined => {
-        const hMeta = hisMetas[hIdx];
-        const hChi = getRowTongChi(hisConverted[hIdx]);
-        let bestPos = -1;
-        let bestScore: [number, number, number] | null = null;
-
-        for (let i = 0; i < bucket.length; i++) {
-          const bIdx = bucket[i];
-          if (usedBhxhIndices.has(bIdx)) continue;
-          if (filterFn && !filterFn(bIdx)) continue;
-          const bMeta = bhxhMetas[bIdx];
-          const bChi = getRowTongChi(bhxhConverted[bIdx]);
-          const score: [number, number, number] = [
-            hMeta.ngayRaFull && hMeta.ngayRaFull === bMeta.ngayRaFull ? 0 : 1,
-            hMeta.ngayVaoDay && hMeta.ngayVaoDay === bMeta.ngayVaoDay ? 0 : 1,
-            Math.abs(hChi - bChi),
-          ];
-          if (
-            !bestScore ||
-            score[0] < bestScore[0] ||
-            (score[0] === bestScore[0] && score[1] < bestScore[1]) ||
-            (score[0] === bestScore[0] && score[1] === bestScore[1] && score[2] < bestScore[2])
-          ) {
-            bestScore = score;
-            bestPos = i;
-          }
-        }
-
-        if (bestPos === -1) return undefined;
-        const [matchedBIdx] = bucket.splice(bestPos, 1);
-        return matchedBIdx;
-      };
-
-      const runPass = (
-        keyFn: (meta: ReturnType<typeof getRowMeta>) => string | null,
-        filterFn?: (hIdx: number, bIdx: number) => boolean
-      ) => {
-        const bhxhBuckets = new Map<string, number[]>();
-        bhxhMetas.forEach((bMeta, bIdx) => {
-          if (usedBhxhIndices.has(bIdx)) return;
-          const k = keyFn(bMeta);
-          if (!k) return;
-          const arr = bhxhBuckets.get(k);
-          if (arr) arr.push(bIdx);
-          else bhxhBuckets.set(k, [bIdx]);
-        });
-
-        hisMetas.forEach((hMeta, hIdx) => {
-          if (pairedBhxhForHis.has(hIdx)) return;
-          const k = keyFn(hMeta);
-          if (!k) return;
-          const bucket = bhxhBuckets.get(k);
-          if (!bucket || bucket.length === 0) return;
-          const matchedBIdx = pickBestCandidate(
-            hIdx,
-            bucket,
-            filterFn ? bIdx => filterFn(hIdx, bIdx) : undefined
-          );
-          if (matchedBIdx !== undefined) {
-            pairedBhxhForHis.set(hIdx, matchedBIdx);
-            usedBhxhIndices.add(matchedBIdx);
-          }
-        });
-      };
-
-      // Pass 1: MA_LK + Mã loại KCB + Tổng chi (khớp tuyệt đối khi có MA_LK)
-      runPass(m => (m.maLk ? `P1:${m.maLk}|${m.loaiKcb}|${m.tongChi}` : null));
-      // Pass 2: MA_LK + Mã loại KCB (cho phép lệch tiền/ngày nhưng không ghép nhầm 01 <-> 03)
-      runPass(m => (m.maLk ? `P2:${m.maLk}|${m.loaiKcb}` : null));
-      // Pass 3: Khóa chuẩn không MA_LK (phút): Họ tên + Năm sinh + Ngày ra (12 số) + Mã loại KCB + Tổng chi phí
-      runPass(m =>
-        m.hoTen && m.ngayRaFull
-          ? `P3:${m.hoTen}|${m.namSinh}|${m.ngayRaFull}|${m.loaiKcb}|${m.tongChi}`
-          : null
-      );
-      // Pass 4: Khóa chuẩn không MA_LK (ngày): Họ tên + Năm sinh + Ngày ra (8 số) + Mã loại KCB + Tổng chi phí
-      runPass(m =>
-        m.hoTen && m.ngayRaDay
-          ? `P4:${m.hoTen}|${m.namSinh}|${m.ngayRaDay}|${m.loaiKcb}|${m.tongChi}`
-          : null
-      );
-      // Pass 5: Cùng bệnh nhân + cùng ngày ra + cùng Mã loại KCB (cho phép lệch Tổng chi / giờ)
-      runPass(m =>
-        m.hoTen && m.ngayRaDay && m.loaiKcb
-          ? `P5:${m.hoTen}|${m.namSinh}|${m.ngayRaDay}|${m.loaiKcb}`
-          : null
-      );
-      // Pass 6: Cùng Mã thẻ BHYT + cùng ngày ra + cùng Mã loại KCB (khi lệch Họ tên / Năm sinh)
-      runPass(m =>
-        m.maThe && m.ngayRaDay && m.loaiKcb
-          ? `P6:${m.maThe}|${m.ngayRaDay}|${m.loaiKcb}`
-          : null
-      );
-      // Pass 7: Dự phòng an toàn chỉ khi ít nhất 1 bên trống Mã loại KCB (file thiếu cột MA_LOAI_KCB)
-      runPass(
-        m => (m.hoTen && m.ngayRaDay ? `P7A:${m.hoTen}|${m.namSinh}|${m.ngayRaDay}|${m.tongChi}` : null),
-        (hIdx, bIdx) => hisMetas[hIdx].loaiKcb === '' || bhxhMetas[bIdx].loaiKcb === ''
-      );
-      runPass(
-        m =>
-          m.hoTen && (m.ngayRaDay || m.ngayVaoDay)
-            ? `P7B:${m.hoTen}|${m.namSinh}|${m.ngayVaoDay}|${m.ngayRaDay}`
-            : null,
-        (hIdx, bIdx) => hisMetas[hIdx].loaiKcb === '' || bhxhMetas[bIdx].loaiKcb === ''
-      );
-      // Pass 8: Dự phòng 1-1 cùng MA_LK + Họ tên + Tổng chi (<= 10đ) nếu bị sửa nhầm Mã loại KCB trên đúng cùng 1 hồ sơ
-      runPass(
-        m => (m.maLk && m.hoTen ? `P8:${m.maLk}|${m.hoTen}` : null),
-        (hIdx, bIdx) =>
-          Math.abs(getRowTongChi(hisConverted[hIdx]) - getRowTongChi(bhxhConverted[bIdx])) <= 10
-      );
+      // Bước 1: Ghép cặp hồ sơ theo khóa LK tự tạo (Tên + Năm sinh + Ngày ra + Mã loại KCB + Tổng chi, tự trừ trường thiếu)
+      // rồi mới xét MA_LK khi cả 2 bên đều có, bảo đảm không ghép nhầm Ngoại trú (01) <-> Nội trú (03)
+      const {
+        pairedBhxhForHis,
+        usedBhxhIndices,
+        hisMetas,
+        bhxhMetas,
+        activeKeyLabels,
+        omittedKeyReasons,
+      } = matchBh01Records(hisConverted, bhxhConverted);
+      setMatchKeyInfo({ activeKeyLabels, omittedKeyReasons });
 
       // Chỉ mục Mã loại KCB theo (Họ tên + Năm sinh + Ngày ra) để giải thích rõ khi thiếu hồ sơ cùng ngày khác loại KCB
       const bhxhLoaiByPatientDay = new Map<string, Set<string>>();
@@ -1621,10 +1489,11 @@ export default function App() {
           const otherTypes = dayKey
             ? [...(bhxhLoaiByPatientDay.get(dayKey) || [])].filter(t => t !== m.loaiKcb)
             : [];
+          const baseMsg = `Bên BHXH thiếu hồ sơ này (chỉ có trên HIS) — ${hisRow.HO_TEN || '—'} | Thẻ: ${hisRow.MA_THE_BHYT || '—'} | Loại KCB: ${m.loaiKcb || '—'} | Ngày ra: ${formatDateForDisplay(hisRow.NGAY_RA || hisRow.NGAY_VAO)} | Tổng chi: ${getRowTongChi(hisRow).toLocaleString('vi-VN')}`;
           const msg =
             otherTypes.length > 0
-              ? `Không tìm thấy trong file BHXH (Loại KCB ${m.loaiKcb || 'trống'} — trên BHXH cùng ngày chỉ có Loại KCB: ${otherTypes.join(', ')})`
-              : 'Không tìm thấy trong file BHXH';
+              ? `${baseMsg} (Lưu ý: trên BHXH cùng ngày có Loại KCB: ${otherTypes.join(', ')})`
+              : baseMsg;
           missingBhxhResults.push({
             match: false,
             type: 'MISSING_BHXH',
@@ -1645,10 +1514,11 @@ export default function App() {
           const otherTypes = dayKey
             ? [...(hisLoaiByPatientDay.get(dayKey) || [])].filter(t => t !== m.loaiKcb)
             : [];
+          const baseMsg = `Bên HIS thiếu hồ sơ này (bên BHXH đang dư) — ${bhxhRow.HO_TEN || '—'} | Thẻ: ${bhxhRow.MA_THE_BHYT || '—'} | Loại KCB: ${m.loaiKcb || '—'} | Ngày ra: ${formatDateForDisplay(bhxhRow.NGAY_RA || bhxhRow.NGAY_VAO)} | Tổng chi: ${getRowTongChi(bhxhRow).toLocaleString('vi-VN')}`;
           const msg =
             otherTypes.length > 0
-              ? `Không tìm thấy trong file HIS (Loại KCB ${m.loaiKcb || 'trống'} — trên HIS cùng ngày chỉ có Loại KCB: ${otherTypes.join(', ')})`
-              : 'Không tìm thấy trong file HIS';
+              ? `${baseMsg} (Lưu ý: trên HIS cùng ngày có Loại KCB: ${otherTypes.join(', ')})`
+              : baseMsg;
           missingHisResults.push({
             match: false,
             type: 'MISSING_HIS',
@@ -1688,6 +1558,8 @@ export default function App() {
       
       sheet.columns = [
         { header: 'STT', key: 'STT', width: 10 },
+        { header: 'TRẠNG THÁI ĐỐI CHIẾU', key: 'TRANG_THAI', width: 28 },
+        { header: 'NGUỒN HỒ SƠ', key: 'NGUON_HOSO', width: 24 },
         { header: 'MA_LK', key: 'MA_LK', width: 20 },
         { header: 'HO_TEN', key: 'HO_TEN', width: 25 },
         { header: 'NGAY_SINH', key: 'NGAY_SINH', width: 15 },
@@ -1708,45 +1580,105 @@ export default function App() {
         { header: 'MA_CSKCB', key: 'MA_CSKCB', width: 15 },
         { header: 'NAM_QT', key: 'NAM_QT', width: 10 },
         { header: 'THANG_QT', key: 'THANG_QT', width: 10 },
-        { header: 'KẾT QUẢ ĐỐI CHIẾU', key: 'KET_QUA', width: 30 }
+        { header: 'KẾT QUẢ ĐỐI CHIẾU', key: 'KET_QUA', width: 42 }
       ];
 
+      const pushTemplateRow = (
+        item: TemplateRow,
+        idx: number,
+        trangThai: string,
+        nguonHoSo: string,
+        ketQua: string
+      ) => {
+        sheet.addRow({
+          STT: item.STT || idx + 1,
+          TRANG_THAI: trangThai,
+          NGUON_HOSO: nguonHoSo,
+          MA_LK: item.MA_LK,
+          HO_TEN: item.HO_TEN,
+          NGAY_SINH: item.NGAY_SINH,
+          GIOI_TINH: item.GIOI_TINH,
+          MA_THE_BHYT: item.MA_THE_BHYT,
+          MA_BENH_CHINH: item.MA_BENH_CHINH,
+          NGAY_VAO: item.NGAY_VAO,
+          NGAY_VAO_NOI_TRU: item.NGAY_VAO_NOI_TRU,
+          NGAY_RA: item.NGAY_RA,
+          SO_NGAY_DTRI: item.SO_NGAY_DTRI,
+          MA_LOAI_KCB: item.MA_LOAI_KCB,
+          T_TONGCHI_BV: item.T_TONGCHI_BV,
+          T_TONGCHI_BH: item.T_TONGCHI_BH,
+          T_BHTT: item.T_BHTT,
+          T_BNCCT: item.T_BNCCT,
+          T_BNTT: item.T_BNTT,
+          T_NGUONKHAC: item.T_NGUONKHAC,
+          MA_CSKCB: item.MA_CSKCB,
+          NAM_QT: item.NAM_QT,
+          THANG_QT: item.THANG_QT,
+          KET_QUA: ketQua,
+        });
+      };
+
       dataToExport.forEach((r, idx) => {
-        const item = r.hisItem || r.bhxhItem;
-        if (item) {
-          sheet.addRow({
-            STT: item.STT || idx + 1,
-            MA_LK: item.MA_LK,
-            HO_TEN: item.HO_TEN,
-            NGAY_SINH: item.NGAY_SINH,
-            GIOI_TINH: item.GIOI_TINH,
-            MA_THE_BHYT: item.MA_THE_BHYT,
-            MA_BENH_CHINH: item.MA_BENH_CHINH,
-            NGAY_VAO: item.NGAY_VAO,
-            NGAY_VAO_NOI_TRU: item.NGAY_VAO_NOI_TRU,
-            NGAY_RA: item.NGAY_RA,
-            SO_NGAY_DTRI: item.SO_NGAY_DTRI,
-            MA_LOAI_KCB: item.MA_LOAI_KCB,
-            T_TONGCHI_BV: item.T_TONGCHI_BV,
-            T_TONGCHI_BH: item.T_TONGCHI_BH,
-            T_BHTT: item.T_BHTT,
-            T_BNCCT: item.T_BNCCT,
-            T_BNTT: item.T_BNTT,
-            T_NGUONKHAC: item.T_NGUONKHAC,
-            MA_CSKCB: item.MA_CSKCB,
-            NAM_QT: item.NAM_QT,
-            THANG_QT: item.THANG_QT,
-            KET_QUA: r.type !== 'MATCH' ? r.details.join('; ') : 'Khớp'
-          });
+        if (r.type === 'MISSING_BHXH' && r.hisItem) {
+          pushTemplateRow(
+            r.hisItem,
+            idx,
+            'BHXH THIẾU (Chỉ có trên HIS)',
+            'Chỉ có ở HIS',
+            r.details.join('; ')
+          );
+        } else if (r.type === 'MISSING_HIS' && r.bhxhItem) {
+          pushTemplateRow(
+            r.bhxhItem,
+            idx,
+            'HIS THIẾU (Bên BHXH dư)',
+            'Chỉ có ở BHXH (BHXH dư)',
+            r.details.join('; ')
+          );
+        } else if (r.type === 'DISCREPANCY') {
+          if (r.hisItem) {
+            pushTemplateRow(
+              r.hisItem,
+              idx,
+              'SAI LỆCH DỮ LIỆU',
+              'HIS',
+              r.details.join('; ')
+            );
+          }
+          if (r.bhxhItem) {
+            pushTemplateRow(
+              r.bhxhItem,
+              idx,
+              'DÒNG ĐỐI CHIẾU BHXH',
+              'BHXH (Đối chiếu)',
+              'Đối chiếu với dòng HIS phía trên'
+            );
+          }
+        } else {
+          const item = r.hisItem || r.bhxhItem;
+          if (item) {
+            pushTemplateRow(
+              item,
+              idx,
+              r.type === 'MATCH' ? 'KHỚP 100%' : 'CẢNH BÁO',
+              'HIS & BHXH',
+              r.type !== 'MATCH' ? r.details.join('; ') : 'Khớp'
+            );
+          }
         }
       });
     };
 
+    const missingBhxhRows = results.filter(r => r.type === 'MISSING_BHXH');
+    const missingHisRows = results.filter(r => r.type === 'MISSING_HIS');
+    const discrepancyRows = results.filter(r => r.type === 'DISCREPANCY');
+    const matchRows = results.filter(r => r.type === 'MATCH');
+
     createSheet('Tổng hợp', results);
-    createSheet('Thiếu BHXH', results.filter(r => r.type === 'MISSING_BHXH'));
-    createSheet('Thiếu HIS', results.filter(r => r.type === 'MISSING_HIS'));
-    createSheet('Sai lệch', results.filter(r => r.type === 'DISCREPANCY'));
-    createSheet('Trùng khớp', results.filter(r => r.type === 'MATCH'));
+    if (missingBhxhRows.length > 0) createSheet('BHXH thiếu (chỉ có HIS)', missingBhxhRows);
+    if (missingHisRows.length > 0) createSheet('HIS thiếu (BHXH dư)', missingHisRows);
+    if (discrepancyRows.length > 0) createSheet('Sai lệch', discrepancyRows);
+    createSheet('Trùng khớp', matchRows);
 
     const buffer = await workbook.xlsx.writeBuffer();
     const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -2663,8 +2595,8 @@ export default function App() {
                   { label: 'Tổng HIS', value: summary.totalHIS, sub: 'dòng', icon: FileSpreadsheet, color: 'violet' },
                   { label: 'Trùng khớp', value: summary.totalMatch, sub: 'dòng', icon: CheckCircle2, color: 'emerald' },
                   { label: 'Sai lệch', value: summary.discrepancies, sub: 'lỗi', icon: ArrowRightLeft, color: 'blue' },
-                  { label: 'Thiếu BHXH', value: summary.missingBHXH, sub: 'dòng', icon: XCircle, color: 'rose' },
-                  { label: 'Thiếu HIS', value: summary.missingHIS, sub: 'dòng', icon: AlertCircle, color: 'amber' },
+                  { label: 'BHXH thiếu (chỉ có HIS)', value: summary.missingBHXH, sub: 'dòng', icon: XCircle, color: 'rose' },
+                  { label: 'HIS thiếu (BHXH dư)', value: summary.missingHIS, sub: 'dòng', icon: AlertCircle, color: 'amber' },
                 ].map((stat, i) => (
                   <div 
                     key={i} 
@@ -2750,7 +2682,11 @@ export default function App() {
                         </span>
                       ) : (
                         <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
-                          Có chênh số lượng
+                          {summary.totalBHXH > summary.totalHIS
+                            ? `Bên BHXH nhiều hơn HIS ${summary.totalBHXH - summary.totalHIS} HS (BHXH: ${summary.totalBHXH} vs HIS: ${summary.totalHIS})`
+                            : summary.totalHIS > summary.totalBHXH
+                            ? `Bên HIS nhiều hơn BHXH ${summary.totalHIS - summary.totalBHXH} HS (HIS: ${summary.totalHIS} vs BHXH: ${summary.totalBHXH})`
+                            : `Số lượng 2 bên bằng nhau (${summary.totalBHXH} HS)`}
                         </span>
                       )}
                     </div>
@@ -2765,7 +2701,7 @@ export default function App() {
                             : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
                         )}
                       >
-                        Thiếu BHXH ({summary.missingBHXH.toLocaleString('vi-VN')})
+                        BHXH thiếu (chỉ có HIS) ({summary.missingBHXH.toLocaleString('vi-VN')})
                       </button>
                       <button
                         type="button"
@@ -2777,14 +2713,26 @@ export default function App() {
                             : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
                         )}
                       >
-                        Thiếu HIS ({summary.missingHIS.toLocaleString('vi-VN')})
+                        HIS thiếu (BHXH dư) ({summary.missingHIS.toLocaleString('vi-VN')})
                       </button>
                       <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 font-bold">
                         Đã ghép đủ cặp ({(summary.totalMatch + summary.discrepancies).toLocaleString('vi-VN')})
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-500">
-                      Khóa ghép: <span className="font-semibold text-slate-700">MA_LK + Mã loại KCB</span> (nếu không có MA_LK: <span className="font-semibold text-slate-700">Họ tên + Năm sinh + Ngày ra + Mã loại KCB + Tổng chi</span>) — không ghép nhầm Ngoại trú (01) với Nội trú (03).
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Khóa đối chiếu tự tạo:{' '}
+                      <span className="font-semibold text-slate-700">
+                        {matchKeyInfo && matchKeyInfo.activeKeyLabels.length > 0
+                          ? matchKeyInfo.activeKeyLabels.join(' + ')
+                          : 'Họ tên + Năm sinh + Ngày ra + Mã loại KCB + Tổng chi phí'}
+                      </span>
+                      {matchKeyInfo && matchKeyInfo.omittedKeyReasons.length > 0 && (
+                        <span className="text-slate-500">
+                          {' '}
+                          (Đã tự trừ trường thiếu: {matchKeyInfo.omittedKeyReasons.join(', ')})
+                        </span>
+                      )}
+                      .
                     </p>
                   </div>
 
@@ -2844,6 +2792,103 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+
+                {/* Chi tiết hồ sơ thiếu từng bên */}
+                {(summary.missingBHXH > 0 || summary.missingHIS > 0) && (() => {
+                  const missingBhxhList = results.filter(r => r.type === 'MISSING_BHXH');
+                  const missingHisList = results.filter(r => r.type === 'MISSING_HIS');
+                  const renderMissingItem = (res: ComparisonResult, idx: number, accent: 'rose' | 'amber') => {
+                    const row = res.hisItem || res.bhxhItem;
+                    if (!row) return null;
+                    const tongChi =
+                      row.T_TONGCHI_BV !== null && row.T_TONGCHI_BV !== undefined
+                        ? row.T_TONGCHI_BV
+                        : (row.T_TONGCHI_BH ?? 0);
+                    return (
+                      <div
+                        key={idx}
+                        className={cn(
+                          'px-2.5 py-1.5 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2',
+                          accent === 'rose'
+                            ? 'bg-white border-rose-200 text-rose-950'
+                            : 'bg-white border-amber-200 text-amber-950'
+                        )}
+                      >
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="font-bold">{idx + 1}. {row.HO_TEN || '—'}</span>
+                          <span className="font-mono text-[10.5px] text-slate-600">Thẻ: {row.MA_THE_BHYT || '—'}</span>
+                          <span className="px-1.5 py-0.2 rounded bg-slate-100 font-semibold text-slate-700">
+                            Loại KCB: {normalizeLoaiKcb(row.MA_LOAI_KCB) || '—'}
+                          </span>
+                          <span className="text-slate-600">
+                            Ngày ra: {formatDateForDisplay(row.NGAY_RA || row.NGAY_VAO) || '—'}
+                          </span>
+                          <span className="font-bold tabular-nums">
+                            Tổng chi: {tongChi.toLocaleString('vi-VN')}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const query = row.HO_TEN || row.MA_THE_BHYT || '';
+                            setResultsSearch(query);
+                            setFilterType(res.type);
+                          }}
+                          className="text-[10.5px] font-bold text-indigo-700 hover:underline cursor-pointer shrink-0"
+                        >
+                          Xem dòng
+                        </button>
+                      </div>
+                    );
+                  };
+
+                  return (
+                    <div className="pt-2 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-2 gap-3">
+                      {missingBhxhList.length > 0 && (
+                        <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11.5px] font-extrabold text-rose-800">
+                              Bên BHXH đang thiếu {missingBhxhList.length} HS (chỉ có trên HIS):
+                            </span>
+                            {missingBhxhList.length > 10 && (
+                              <button
+                                type="button"
+                                onClick={() => setFilterType('MISSING_BHXH')}
+                                className="text-[11px] font-bold text-rose-700 hover:underline cursor-pointer"
+                              >
+                                Lọc tất cả ({missingBhxhList.length})
+                              </button>
+                            )}
+                          </div>
+                          <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
+                            {missingBhxhList.slice(0, 10).map((r, idx) => renderMissingItem(r, idx, 'rose'))}
+                          </div>
+                        </div>
+                      )}
+                      {missingHisList.length > 0 && (
+                        <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11.5px] font-extrabold text-amber-900">
+                              Bên HIS đang thiếu {missingHisList.length} HS (bên BHXH đang dư):
+                            </span>
+                            {missingHisList.length > 10 && (
+                              <button
+                                type="button"
+                                onClick={() => setFilterType('MISSING_HIS')}
+                                className="text-[11px] font-bold text-amber-800 hover:underline cursor-pointer"
+                              >
+                                Lọc tất cả ({missingHisList.length})
+                              </button>
+                            )}
+                          </div>
+                          <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
+                            {missingHisList.slice(0, 10).map((r, idx) => renderMissingItem(r, idx, 'amber'))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Toolbar */}
@@ -2851,8 +2896,8 @@ export default function App() {
                 <div className="flex flex-wrap items-center gap-2 overflow-x-auto pb-1 scrollbar-hide">
                   {[
                     { label: `Tất cả (${results.length.toLocaleString('vi-VN')})`, type: 'ALL' },
-                    { label: `Thiếu BHXH (${summary.missingBHXH.toLocaleString('vi-VN')})`, type: 'MISSING_BHXH' },
-                    { label: `Thiếu HIS (${summary.missingHIS.toLocaleString('vi-VN')})`, type: 'MISSING_HIS' },
+                    { label: `BHXH thiếu (chỉ có HIS) (${summary.missingBHXH.toLocaleString('vi-VN')})`, type: 'MISSING_BHXH' },
+                    { label: `HIS thiếu (BHXH dư) (${summary.missingHIS.toLocaleString('vi-VN')})`, type: 'MISSING_HIS' },
                     { label: `Sai lệch (${summary.discrepancies.toLocaleString('vi-VN')})`, type: 'DISCREPANCY' },
                     { label: `Trùng khớp (${summary.totalMatch.toLocaleString('vi-VN')})`, type: 'MATCH' },
                   ].map((filter) => (
@@ -2939,8 +2984,8 @@ export default function App() {
                                     {res.type === 'MISSING_BHXH' && <XCircle className="w-3 h-3" />}
                                     {res.type === 'MISSING_HIS' && <AlertCircle className="w-3 h-3" />}
                                     {res.type === 'MATCH' && 'KHỚP'}
-                                    {res.type === 'MISSING_BHXH' && 'THIẾU BHXH'}
-                                    {res.type === 'MISSING_HIS' && 'THIẾU HIS'}
+                                    {res.type === 'MISSING_BHXH' && 'BHXH THIẾU (CHỈ CÓ HIS)'}
+                                    {res.type === 'MISSING_HIS' && 'HIS THIẾU (BHXH DƯ)'}
                                     {res.type === 'DISCREPANCY' && 'SAI LỆCH'}
                                     {res.type === 'WARNING' && 'CẢNH BÁO'}
                                   </span>
@@ -3115,13 +3160,13 @@ export default function App() {
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
-                  <div className="text-[11px] font-bold text-amber-700">Thiếu BHXH (lấy HIS)</div>
+                  <div className="text-[11px] font-bold text-amber-700">BHXH thiếu (lấy HIS)</div>
                   <div className="text-xl font-black text-amber-800 mt-0.5">
                     {bh01StandardDataset.stats.missingBhxhCount.toLocaleString('vi-VN')}
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
-                  <div className="text-[11px] font-bold text-rose-700">Thiếu cột / Thiếu HIS</div>
+                  <div className="text-[11px] font-bold text-rose-700">Thiếu cột / HIS thiếu</div>
                   <div className="text-xl font-black text-rose-800 mt-0.5">
                     {bh01StandardDataset.stats.incompleteRowCount} / {bh01StandardDataset.stats.missingHisCount}
                   </div>
@@ -3221,12 +3266,12 @@ export default function App() {
                                 )}
                                 {item.status === 'MISSING_BHXH_KEEP_HIS' && (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                                    Thiếu BHXH (lấy HIS)
+                                    BHXH thiếu (lấy HIS)
                                   </span>
                                 )}
                                 {item.status === 'MISSING_HIS_ONLY' && (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">
-                                    Thiếu bên HIS
+                                    HIS thiếu (BHXH dư)
                                   </span>
                                 )}
                                 {item.status === 'MATCH' && (

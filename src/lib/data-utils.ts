@@ -75,6 +75,14 @@ export const normalizeValue = (val: any): string => {
   return String(val).trim();
 };
 
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+const formatUtcExcelDate = (d: Date, withTime: boolean): string => {
+  const ymd = `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}`;
+  if (!withTime) return ymd;
+  return `${ymd}${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}`;
+};
+
 export const parseDateStr = (val: any): string => {
   if (!val) return '';
   
@@ -82,10 +90,10 @@ export const parseDateStr = (val: any): string => {
     if (isValid(val)) return format(val, 'yyyyMMddHHmm');
   }
 
-  // Try to parse Excel Serial Date
+  // Try to parse Excel Serial Date (UTC-aligned to avoid UTC+7 day rollover after 17:00)
   if (typeof val === 'number') {
     const date = new Date(Math.round((val - 25569) * 86400 * 1000));
-    if (isValid(date)) return format(date, 'yyyyMMddHHmm');
+    if (isValid(date)) return formatUtcExcelDate(date, true);
   }
 
   const s = normalizeValue(val);
@@ -134,7 +142,7 @@ export const parseShortDateStr = (val: any): string => {
 
   if (typeof val === 'number') {
     const date = new Date(Math.round((val - 25569) * 86400 * 1000));
-    if (isValid(date)) return format(date, 'yyyyMMdd');
+    if (isValid(date)) return formatUtcExcelDate(date, false);
   }
 
   const s = normalizeValue(val);
@@ -266,9 +274,10 @@ export const ensureSequentialStt = (rows: TemplateRow[]): TemplateRow[] => {
   return rows.map((r, idx) => ({ ...r, STT: String(idx + 1) }));
 };
 
-/** Chuẩn hóa tên bệnh nhân để ghép key đối chiếu không phân biệt hoa/thường hay khoảng trắng thừa */
+/** Chuẩn hóa tên bệnh nhân để ghép key đối chiếu không phân biệt hoa/thường, Unicode NFD/NFC hay khoảng trắng thừa */
 export const normalizeNameForKey = (name?: string | null): string =>
   String(name ?? '')
+    .normalize('NFC')
     .trim()
     .toUpperCase()
     .replace(/\s+/g, ' ');
@@ -279,7 +288,7 @@ export const extractBirthYear = (ngaySinh?: string | null): string =>
     .replace(/\D/g, '')
     .substring(0, 4);
 
-/** Chuẩn hóa Mã loại KCB về dạng 2 chữ số ('1' -> '01', '3' -> '03', '01 - Khám bệnh' -> '01') */
+/** Chuẩn hóa Mã loại KCB về dạng 2 chữ số ('1' -> '01', '3' -> '03', 'Nội trú' -> '03') */
 export const normalizeLoaiKcb = (val?: string | number | null): string => {
   const s = String(val ?? '').trim();
   if (!s) return '';
@@ -288,7 +297,27 @@ export const normalizeLoaiKcb = (val?: string | number | null): string => {
     const n = parseInt(m[1], 10);
     if (!isNaN(n)) return n < 10 ? `0${n}` : String(n);
   }
+  const norm = s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (norm.includes('noi tru ban ngay')) return '04';
+  if (norm.includes('noi tru')) return '03';
+  if (norm.includes('dieu tri ngoai tru') || norm.includes('ngoai tru')) return '02';
+  if (norm.includes('kham benh')) return '01';
+  if (norm.includes('nhan thuoc')) return '09';
   return s.toUpperCase();
+};
+
+/** Chuẩn hóa MA_LK (bỏ số 0 ở đầu nếu thuần số để khớp '73426' với '000000000073426') */
+export const normalizeMaLk = (val?: string | number | null): string => {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (!s) return '';
+  if (/^\d+$/.test(s)) return s.replace(/^0+/, '') || '0';
+  return s;
 };
 
 /**
@@ -298,8 +327,9 @@ export const normalizeLoaiKcb = (val?: string | number | null): string => {
  */
 export const generateKey = (row: TemplateRow): string => {
   const loaiKcb = normalizeLoaiKcb(row.MA_LOAI_KCB);
-  if (row.MA_LK && row.MA_LK.trim() !== '') {
-    return `LK:${row.MA_LK.trim().toUpperCase()}|${loaiKcb}`;
+  const maLk = normalizeMaLk(row.MA_LK);
+  if (maLk !== '') {
+    return `LK:${maLk}|${loaiKcb}`;
   }
   const hoTen = normalizeNameForKey(row.HO_TEN);
   const namSinh = extractBirthYear(row.NGAY_SINH);
@@ -317,16 +347,16 @@ export const smartMapHeaders = (headers: string[]): Partial<ColumnMapping> => {
   const synonyms: Record<string, string[]> = {
     STT: ['STT', 'SO_THU_TU'],
     MA_LK: ['MA_LK', 'MALK', 'Mã LK', 'Mã liên kết', 'MA_LIEN_KET'],
-    HO_TEN: ['HO_TEN', 'HOTEN', 'PatientName', 'Họ tên', 'TEN_BENH_NHAN'],
+    HO_TEN: ['HO_TEN', 'HOTEN', 'PatientName', 'Họ tên', 'Họ và tên', 'HO_VA_TEN', 'TEN_BENH_NHAN'],
     NGAY_SINH: ['NGAY_SINH', 'NGAYSINH', 'Ngày sinh', 'BirthDay'],
     GIOI_TINH: ['GIOI_TINH', 'GIOITINH', 'Giới tính', 'Gender'],
     MA_THE_BHYT: ['MA_THE_BHYT', 'MA_THE', 'Mã thẻ', 'BHYTNumber', 'BHYT_NUMBER'],
     MA_BENH_CHINH: ['MA_BENH_CHINH', 'MA_BENH', 'Chẩn đoán', 'CHAN_DOAN', 'ICD10'],
     NGAY_VAO: ['NGAY_VAO', 'Ngày vào', 'IN_DATE', 'AdmissionDate', 'NGAYVAO'],
-    NGAY_VAO_NOI_TRU: ['NGAY_VAO_NOI_TRU', 'NGAY_VAO_NT'],
+    NGAY_VAO_NOI_TRU: ['NGAY_VAO_NOI_TRU', 'NGAY_VAO_NT', 'Ngày vào nội trú', 'Ngày vào NT'],
     NGAY_RA: ['NGAY_RA', 'Ngày ra', 'OUT_DATE', 'DischargeDate', 'NGAYRA'],
-    SO_NGAY_DTRI: ['SO_NGAY_DTRI', 'SONGAY_DT', 'SO_NGAY_DIEU_TRI'],
-    MA_LOAI_KCB: ['MA_LOAI_KCB', 'MALOAIKCB', 'LOAI_KCB'],
+    SO_NGAY_DTRI: ['SO_NGAY_DTRI', 'SONGAY_DT', 'SO_NGAY_DIEU_TRI', 'Số ngày ĐT', 'Số ngày ĐTrị', 'Số ngày điều trị', 'NGAY_DTRI', 'SONGAY_DTRI'],
+    MA_LOAI_KCB: ['MA_LOAI_KCB', 'MALOAIKCB', 'LOAI_KCB', 'Loại KCB', 'Mã loại KCB', 'Loại khám chữa bệnh', 'Mã loại khám chữa bệnh', 'LOAIKCB', 'MA_LOAIKCB', 'ML_KCB'],
     T_TONGCHI_BV: ['T_TONGCHI_BV', 'TONG_CHI_BV', 'TotalCost', 'Tổng chi phí BV', 'Tổng chi', 'TONG_CHI', 'T_TONGCHI'],
     T_TONGCHI_BH: ['T_TONGCHI_BH', 'TONG_CHI_BH', 'Tổng cộng'],
     T_BHTT: ['T_BHTT', 'Bảo hiểm TT', 'BAO_HIEM_TT', 'BHYT_TRA', 'InsuranceAmount', 'TIEN_BHYT', 'BHYT thanh toán'],
