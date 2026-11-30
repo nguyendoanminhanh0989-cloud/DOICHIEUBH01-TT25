@@ -998,20 +998,44 @@ export default function App() {
       .then(cached => {
         if (!mounted) return;
         if (cached) {
+          const healLegacyBh01Row = (r: TemplateRow): TemplateRow => {
+            if (r.T_TONGCHI_BV === null || r.T_TONGCHI_BV === undefined) return r;
+            const derivedFromBv = normalizeBh01RawMoney(
+              r.T_TONGCHI_BV - (r.T_BNTT ?? 0) - (r.T_NGUONKHAC ?? 0)
+            );
+            const sumBh = normalizeBh01RawMoney((r.T_BHTT ?? 0) + (r.T_BNCCT ?? 0));
+            const curBh = r.T_TONGCHI_BH ?? 0;
+            if (
+              derivedFromBv >= 0 &&
+              curBh !== derivedFromBv &&
+              Math.abs(curBh - sumBh) < 0.01 &&
+              Math.abs(curBh - derivedFromBv) <= 1.01
+            ) {
+              return { ...r, T_TONGCHI_BH: derivedFromBv };
+            }
+            return r;
+          };
+
           if (Array.isArray(cached.bhxhData)) setBhxhData(cached.bhxhData);
           if (Array.isArray(cached.hisData)) setHisData(cached.hisData);
           if (Array.isArray(cached.bhxhConverted)) {
-            setBhxhConverted(ensureSequentialStt(cached.bhxhConverted));
+            setBhxhConverted(ensureSequentialStt(cached.bhxhConverted.map(healLegacyBh01Row)));
           }
           if (Array.isArray(cached.hisConverted)) {
-            setHisConverted(ensureSequentialStt(cached.hisConverted));
+            setHisConverted(ensureSequentialStt(cached.hisConverted.map(healLegacyBh01Row)));
           }
           if (cached.bhxhMapping) setBhxhMapping(cached.bhxhMapping);
           if (cached.hisMapping) setHisMapping(cached.hisMapping);
           if (Array.isArray(cached.bhxhFiles)) setBhxhFiles(cached.bhxhFiles);
           if (Array.isArray(cached.hisFiles)) setHisFiles(cached.hisFiles);
           if (Array.isArray(cached.results)) {
-            setResults(cached.results);
+            setResults(
+              cached.results.map(r => ({
+                ...r,
+                hisItem: r.hisItem ? healLegacyBh01Row(r.hisItem) : undefined,
+                bhxhItem: r.bhxhItem ? healLegacyBh01Row(r.bhxhItem) : undefined,
+              }))
+            );
           }
           if (cached.summary) setSummary(cached.summary);
           if (cached.activeTab) setActiveTab(cached.activeTab);

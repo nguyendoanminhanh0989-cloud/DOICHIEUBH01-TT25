@@ -394,6 +394,16 @@ export const generateKey = (row: TemplateRow): string => {
   return `COMP:${hoTen}|${namSinh}|${ngayRa}|${loaiKcb}|${tongChi}`;
 };
 
+const toHeaderSlug = (s: string): string =>
+  String(s ?? '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'D')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+
 export const smartMapHeaders = (headers: string[]): Partial<ColumnMapping> => {
   const mapping: any = {};
   const synonyms: Record<string, string[]> = {
@@ -420,15 +430,38 @@ export const smartMapHeaders = (headers: string[]): Partial<ColumnMapping> => {
     THANG_QT: ['THANG_QT', 'THANG']
   };
 
-  const normalizedHeaders = headers.map(h => ({ original: h, normalized: h.trim().toUpperCase() }));
+  const normalizedHeaders = headers.map(h => {
+    const normalized = h.trim().toUpperCase();
+    const slug = toHeaderSlug(h);
+    return {
+      original: h,
+      normalized,
+      slug,
+      compact: slug.replace(/_/g, ''),
+    };
+  });
   const mappedOriginals = new Set<string>();
 
-  // Pass 1: Exact matches
+  const buildAliases = (aliases: string[]) =>
+    aliases.map(a => {
+      const norm = a.trim().toUpperCase();
+      const slug = toHeaderSlug(a);
+      return { norm, slug, compact: slug.replace(/_/g, '') };
+    });
+
+  // Pass 1: Exact matches (bao gồm khớp theo slug/compact khi file dùng dấu cách thay cho "_")
   Object.entries(synonyms).forEach(([key, aliases]) => {
     if (mapping[key]) return;
-    const uppercaseAliases = aliases.map(a => a.toUpperCase());
+    const prepared = buildAliases(aliases);
     const available = normalizedHeaders.filter(h => !mappedOriginals.has(h.original));
-    const found = available.find(h => uppercaseAliases.includes(h.normalized));
+    const found = available.find(h =>
+      prepared.some(
+        a =>
+          h.normalized === a.norm ||
+          (h.slug !== '' && h.slug === a.slug) ||
+          (h.compact !== '' && h.compact === a.compact)
+      )
+    );
     if (found) {
       mapping[key] = found.original;
       mappedOriginals.add(found.original);
@@ -438,10 +471,15 @@ export const smartMapHeaders = (headers: string[]): Partial<ColumnMapping> => {
   // Pass 2: Starts with / Ends with
   Object.entries(synonyms).forEach(([key, aliases]) => {
     if (mapping[key]) return;
-    const uppercaseAliases = aliases.map(a => a.toUpperCase());
+    const prepared = buildAliases(aliases);
     const available = normalizedHeaders.filter(h => !mappedOriginals.has(h.original));
-    const found = available.find(h => 
-      uppercaseAliases.some(a => h.normalized.startsWith(a) || h.normalized.endsWith(a))
+    const found = available.find(h =>
+      prepared.some(
+        a =>
+          h.normalized.startsWith(a.norm) ||
+          h.normalized.endsWith(a.norm) ||
+          (h.slug !== '' && a.slug !== '' && (h.slug.startsWith(a.slug) || h.slug.endsWith(a.slug)))
+      )
     );
     if (found) {
       mapping[key] = found.original;
@@ -452,10 +490,15 @@ export const smartMapHeaders = (headers: string[]): Partial<ColumnMapping> => {
   // Pass 3: Includes
   Object.entries(synonyms).forEach(([key, aliases]) => {
     if (mapping[key]) return;
-    const uppercaseAliases = aliases.map(a => a.toUpperCase());
+    const prepared = buildAliases(aliases);
     const available = normalizedHeaders.filter(h => !mappedOriginals.has(h.original));
-    const found = available.find(h => 
-      uppercaseAliases.some(a => h.normalized.includes(a) || a.includes(h.normalized))
+    const found = available.find(h =>
+      prepared.some(
+        a =>
+          h.normalized.includes(a.norm) ||
+          a.norm.includes(h.normalized) ||
+          (h.slug !== '' && a.slug !== '' && (h.slug.includes(a.slug) || a.slug.includes(h.slug)))
+      )
     );
     if (found) {
       mapping[key] = found.original;
