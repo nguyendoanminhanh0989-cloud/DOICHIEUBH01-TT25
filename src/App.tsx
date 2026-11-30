@@ -1859,12 +1859,12 @@ export default function App() {
       {mainTab === 'HOME' && <QuickLinksSidebar />}
 
       <header className="bg-white/95 backdrop-blur-md border-b border-slate-300 sticky top-0 z-50 shadow-xs">
-        <div className="max-w-[1600px] mx-auto px-3 py-1.5 min-h-11 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2">
+        <div className="w-full px-3 py-1.5 min-h-11 flex items-center justify-between gap-2 flex-nowrap overflow-x-auto">
           {/* Logo + Home button */}
           <button
             onClick={() => setMainTab('HOME')}
             className={cn(
-              "flex items-center gap-1.5 group transition-all rounded-lg px-2.5 py-1 border shrink-0 cursor-pointer",
+              "flex items-center gap-1.5 group transition-all rounded-lg px-2.5 py-1 border shrink-0 cursor-pointer whitespace-nowrap",
               mainTab === 'HOME'
                 ? "bg-blue-50 border-blue-300 shadow-2xs"
                 : "bg-white border-slate-200 hover:bg-slate-50 hover:border-slate-300"
@@ -1888,11 +1888,11 @@ export default function App() {
           </button>
 
           {mainTab !== 'HOME' && (
-          <nav className="flex flex-wrap items-center justify-center gap-1.5 flex-1 min-w-0">
+          <nav className="flex items-center justify-center gap-1.5 flex-nowrap shrink-0">
             <button
               onClick={() => handleSelectModuleTab('DOI_SOAT')}
               className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer",
+                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
                 mainTab === 'DOI_SOAT'
                   ? "bg-slate-800 text-white border-slate-800 shadow-xs"
                   : "bg-white text-slate-600 border-slate-300 hover:bg-slate-50 hover:border-slate-400"
@@ -1904,7 +1904,7 @@ export default function App() {
             <button
               onClick={() => handleSelectModuleTab('TT12_BH01_BH02')}
               className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer",
+                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
                 mainTab === 'TT12_BH01_BH02'
                   ? "bg-purple-600 text-white border-purple-600 shadow-xs"
                   : "bg-white text-slate-600 border-slate-300 hover:bg-purple-50 hover:border-purple-300"
@@ -1917,7 +1917,7 @@ export default function App() {
             <button
               onClick={() => handleSelectModuleTab('CHUNG_TU')}
               className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer",
+                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
                 mainTab === 'CHUNG_TU'
                   ? "bg-blue-600 text-white border-blue-600 shadow-xs"
                   : "bg-white text-slate-600 border-slate-300 hover:bg-blue-50 hover:border-blue-300"
@@ -1930,7 +1930,7 @@ export default function App() {
             <button
               onClick={() => handleSelectModuleTab('XML_3176')}
               className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer",
+                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
                 mainTab === 'XML_3176'
                   ? "bg-amber-500 text-white border-amber-500 shadow-xs"
                   : "bg-white text-slate-600 border-slate-300 hover:bg-amber-50 hover:border-amber-300"
@@ -1943,7 +1943,7 @@ export default function App() {
             <button
               onClick={() => handleSelectModuleTab('KHAM_SUC_KHOE')}
               className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer",
+                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
                 mainTab === 'KHAM_SUC_KHOE'
                   ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
                   : "bg-white text-slate-600 border-slate-300 hover:bg-emerald-50 hover:border-emerald-300"
