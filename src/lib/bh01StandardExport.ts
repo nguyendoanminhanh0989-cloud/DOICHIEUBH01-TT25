@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { ComparisonResult, TemplateRow } from '../types';
+import { normalizeLoaiKcb } from './data-utils';
 
 export const BH01_STANDARD_20_COLUMNS = [
   'STT',
@@ -119,19 +120,25 @@ function pickMergedRow(
 
     const rawHis = hisItem ? String((hisItem as any)[col] ?? '').trim() : '';
     const rawBhxh = bhxhItem ? String((bhxhItem as any)[col] ?? '').trim() : '';
+    const normVal = (v: string) =>
+      col === 'GIOI_TINH'
+        ? normalizeGenderVal(v)
+        : col === 'MA_LOAI_KCB'
+        ? normalizeLoaiKcb(v)
+        : v;
 
     if (bhxhItem && rawBhxh !== '') {
-      const finalVal = col === 'GIOI_TINH' ? normalizeGenderVal(rawBhxh) : rawBhxh;
+      const finalVal = normVal(rawBhxh);
       row[col] = finalVal;
       if (hisItem) {
-        const cmpHis = col === 'GIOI_TINH' ? normalizeGenderVal(rawHis) : rawHis.toUpperCase();
-        const cmpBhxh = col === 'GIOI_TINH' ? normalizeGenderVal(rawBhxh) : rawBhxh.toUpperCase();
+        const cmpHis = col === 'GIOI_TINH' || col === 'MA_LOAI_KCB' ? normVal(rawHis) : rawHis.toUpperCase();
+        const cmpBhxh = col === 'GIOI_TINH' || col === 'MA_LOAI_KCB' ? normVal(rawBhxh) : rawBhxh.toUpperCase();
         if (cmpHis !== cmpBhxh) {
           adjustedFields.push(`${col}: HIS(${rawHis || 'trống'}) → BHXH(${rawBhxh})`);
         }
       }
     } else {
-      row[col] = col === 'GIOI_TINH' && rawHis ? normalizeGenderVal(rawHis) : rawHis;
+      row[col] = rawHis ? normVal(rawHis) : rawHis;
     }
   }
 

@@ -279,20 +279,37 @@ export const extractBirthYear = (ngaySinh?: string | null): string =>
     .replace(/\D/g, '')
     .substring(0, 4);
 
+/** Chuẩn hóa Mã loại KCB về dạng 2 chữ số ('1' -> '01', '3' -> '03', '01 - Khám bệnh' -> '01') */
+export const normalizeLoaiKcb = (val?: string | number | null): string => {
+  const s = String(val ?? '').trim();
+  if (!s) return '';
+  const m = s.match(/^(\d+)/);
+  if (m) {
+    const n = parseInt(m[1], 10);
+    if (!isNaN(n)) return n < 10 ? `0${n}` : String(n);
+  }
+  return s.toUpperCase();
+};
+
 /**
  * Tạo khóa đối chiếu chính cho 1 dòng hồ sơ:
- * - Nếu có MA_LK: trả về MA_LK
- * - Nếu không có MA_LK: gộp Họ tên + Năm sinh + Ngày ra + Tổng chi BV theo đúng quy tắc phân biệt các ca KCB
+ * - Nếu có MA_LK: gộp MA_LK + Mã loại KCB (tránh ghép nhầm Ngoại trú 01 và Nội trú 03 cùng mã)
+ * - Nếu không có MA_LK: gộp Họ tên + Năm sinh + Ngày ra + Mã loại KCB + Tổng chi phí
  */
 export const generateKey = (row: TemplateRow): string => {
+  const loaiKcb = normalizeLoaiKcb(row.MA_LOAI_KCB);
   if (row.MA_LK && row.MA_LK.trim() !== '') {
-    return `LK:${row.MA_LK.trim().toUpperCase()}`;
+    return `LK:${row.MA_LK.trim().toUpperCase()}|${loaiKcb}`;
   }
   const hoTen = normalizeNameForKey(row.HO_TEN);
   const namSinh = extractBirthYear(row.NGAY_SINH);
   const ngayRa = (row.NGAY_RA || row.NGAY_VAO || '').trim();
-  const tongChi = row.T_TONGCHI_BV !== null && row.T_TONGCHI_BV !== undefined ? Math.round(row.T_TONGCHI_BV) : 0;
-  return `COMP:${hoTen}|${namSinh}|${ngayRa}|${tongChi}`;
+  const rawTongChi =
+    row.T_TONGCHI_BV !== null && row.T_TONGCHI_BV !== undefined
+      ? row.T_TONGCHI_BV
+      : (row.T_TONGCHI_BH ?? 0);
+  const tongChi = Math.round(rawTongChi);
+  return `COMP:${hoTen}|${namSinh}|${ngayRa}|${loaiKcb}|${tongChi}`;
 };
 
 export const smartMapHeaders = (headers: string[]): Partial<ColumnMapping> => {

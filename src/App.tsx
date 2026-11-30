@@ -43,6 +43,7 @@ import {
   parseGiamDinhXml,
   normalizeNameForKey,
   extractBirthYear,
+  normalizeLoaiKcb,
 } from './lib/data-utils';
 import {
   buildStandardBh01Dataset,
@@ -1299,85 +1300,190 @@ export default function App() {
     setActiveTab('results');
 
     setTimeout(() => {
-      // Ghép cặp hồ sơ thông minh theo 5 cấp độ để xử lý cả file có MA_LK và file không có MA_LK (hoặc chỉ 1 bên có MA_LK)
-      // Cấp 1: Khớp theo MA_LK (nếu cả 2 bên đều có MA_LK)
-      // Cấp 2: Khớp theo khóa gộp chuẩn: Họ tên + Năm sinh + Ngày ra (12 số) + Tổng chi BV
-      // Cấp 3: Khớp theo khóa gộp theo ngày: Họ tên + Năm sinh + Ngày ra (8 số YYYYMMDD) + Tổng chi BV
-      // Cấp 4: Khớp ca khám khi lệch Tổng chi: Họ tên + Năm sinh + Ngày vào (8 số) + Ngày ra (8 số)
-      // Cấp 5: Khớp ca khám theo Mã thẻ BHYT + Ngày ra (8 số) khi lệch Họ tên / Năm sinh
+      // ĐỐI CHIẾU 2 BƯỚC CHẶT CHẼ:
+      // Bước 1: Ghép cặp hồ sơ theo Mã loại KCB (không ghép chéo Ngoại trú 01 <-> Nội trú 03) để xác định Thiếu BHXH / Thiếu HIS
+      //   - Có MA_LK: ưu tiên ghép theo MA_LK + MA_LOAI_KCB (+ Tổng chi)
+      //   - Không có MA_LK: ghép theo Tên + Năm sinh + Ngày ra + Mã loại KCB + Tổng chi phí
+      // Bước 2: Trên các cặp đã ghép đúng loại KCB, đối chiếu chi tiết từng cột (lệch cột nào, lệch bao nhiêu)
       const pairedBhxhForHis = new Map<number, number>();
       const usedBhxhIndices = new Set<number>();
 
-      const buildRowKeyByTier = (row: TemplateRow, tier: 1 | 2 | 3 | 4 | 5): string | null => {
+      const getRowTongChi = (row: TemplateRow): number =>
+        row.T_TONGCHI_BV !== null && row.T_TONGCHI_BV !== undefined
+          ? row.T_TONGCHI_BV
+          : (row.T_TONGCHI_BH ?? 0);
+
+      const getRowMeta = (row: TemplateRow) => {
         const maLk = (row.MA_LK || '').trim().toUpperCase();
         const hoTen = normalizeNameForKey(row.HO_TEN);
         const namSinh = extractBirthYear(row.NGAY_SINH);
         const ngayRaFull = (row.NGAY_RA || row.NGAY_VAO || '').replace(/\D/g, '');
         const ngayRaDay = ngayRaFull.substring(0, 8);
         const ngayVaoDay = (row.NGAY_VAO || '').replace(/\D/g, '').substring(0, 8);
-        const tongChi =
-          row.T_TONGCHI_BV !== null && row.T_TONGCHI_BV !== undefined
-            ? Math.round(row.T_TONGCHI_BV)
-            : 0;
+        const loaiKcb = normalizeLoaiKcb(row.MA_LOAI_KCB);
+        const tongChi = Math.round(getRowTongChi(row));
         const maThe = (row.MA_THE_BHYT || '').trim().toUpperCase();
-
-        switch (tier) {
-          case 1:
-            return maLk ? `T1:${maLk}` : null;
-          case 2:
-            return hoTen ? `T2:${hoTen}|${namSinh}|${ngayRaFull}|${tongChi}` : null;
-          case 3:
-            return hoTen ? `T3:${hoTen}|${namSinh}|${ngayRaDay}|${tongChi}` : null;
-          case 4:
-            return hoTen && (ngayRaDay || ngayVaoDay)
-              ? `T4:${hoTen}|${namSinh}|${ngayVaoDay}|${ngayRaDay}`
-              : null;
-          case 5:
-            return maThe && (ngayRaDay || ngayVaoDay)
-              ? `T5:${maThe}|${ngayVaoDay}|${ngayRaDay}`
-              : null;
-        }
+        return {
+          maLk,
+          hoTen,
+          namSinh,
+          ngayRaFull,
+          ngayRaDay,
+          ngayVaoDay,
+          loaiKcb,
+          tongChi,
+          maThe,
+        };
       };
 
-      const runPass = (tier: 1 | 2 | 3 | 4 | 5) => {
+      const hisMetas = hisConverted.map(getRowMeta);
+      const bhxhMetas = bhxhConverted.map(getRowMeta);
+
+      const pickBestCandidate = (
+        hIdx: number,
+        bucket: number[],
+        filterFn?: (bIdx: number) => boolean
+      ): number | undefined => {
+        const hMeta = hisMetas[hIdx];
+        const hChi = getRowTongChi(hisConverted[hIdx]);
+        let bestPos = -1;
+        let bestScore: [number, number, number] | null = null;
+
+        for (let i = 0; i < bucket.length; i++) {
+          const bIdx = bucket[i];
+          if (usedBhxhIndices.has(bIdx)) continue;
+          if (filterFn && !filterFn(bIdx)) continue;
+          const bMeta = bhxhMetas[bIdx];
+          const bChi = getRowTongChi(bhxhConverted[bIdx]);
+          const score: [number, number, number] = [
+            hMeta.ngayRaFull && hMeta.ngayRaFull === bMeta.ngayRaFull ? 0 : 1,
+            hMeta.ngayVaoDay && hMeta.ngayVaoDay === bMeta.ngayVaoDay ? 0 : 1,
+            Math.abs(hChi - bChi),
+          ];
+          if (
+            !bestScore ||
+            score[0] < bestScore[0] ||
+            (score[0] === bestScore[0] && score[1] < bestScore[1]) ||
+            (score[0] === bestScore[0] && score[1] === bestScore[1] && score[2] < bestScore[2])
+          ) {
+            bestScore = score;
+            bestPos = i;
+          }
+        }
+
+        if (bestPos === -1) return undefined;
+        const [matchedBIdx] = bucket.splice(bestPos, 1);
+        return matchedBIdx;
+      };
+
+      const runPass = (
+        keyFn: (meta: ReturnType<typeof getRowMeta>) => string | null,
+        filterFn?: (hIdx: number, bIdx: number) => boolean
+      ) => {
         const bhxhBuckets = new Map<string, number[]>();
-        bhxhConverted.forEach((bRow, bIdx) => {
+        bhxhMetas.forEach((bMeta, bIdx) => {
           if (usedBhxhIndices.has(bIdx)) return;
-          const k = buildRowKeyByTier(bRow, tier);
+          const k = keyFn(bMeta);
           if (!k) return;
           const arr = bhxhBuckets.get(k);
           if (arr) arr.push(bIdx);
           else bhxhBuckets.set(k, [bIdx]);
         });
 
-        hisConverted.forEach((hRow, hIdx) => {
+        hisMetas.forEach((hMeta, hIdx) => {
           if (pairedBhxhForHis.has(hIdx)) return;
-          const k = buildRowKeyByTier(hRow, tier);
+          const k = keyFn(hMeta);
           if (!k) return;
           const bucket = bhxhBuckets.get(k);
-          if (bucket && bucket.length > 0) {
-            const matchedBIdx = bucket.shift()!;
+          if (!bucket || bucket.length === 0) return;
+          const matchedBIdx = pickBestCandidate(
+            hIdx,
+            bucket,
+            filterFn ? bIdx => filterFn(hIdx, bIdx) : undefined
+          );
+          if (matchedBIdx !== undefined) {
             pairedBhxhForHis.set(hIdx, matchedBIdx);
             usedBhxhIndices.add(matchedBIdx);
           }
         });
       };
 
-      runPass(1);
-      runPass(2);
-      runPass(3);
-      runPass(4);
-      runPass(5);
+      // Pass 1: MA_LK + Mã loại KCB + Tổng chi (khớp tuyệt đối khi có MA_LK)
+      runPass(m => (m.maLk ? `P1:${m.maLk}|${m.loaiKcb}|${m.tongChi}` : null));
+      // Pass 2: MA_LK + Mã loại KCB (cho phép lệch tiền/ngày nhưng không ghép nhầm 01 <-> 03)
+      runPass(m => (m.maLk ? `P2:${m.maLk}|${m.loaiKcb}` : null));
+      // Pass 3: Khóa chuẩn không MA_LK (phút): Họ tên + Năm sinh + Ngày ra (12 số) + Mã loại KCB + Tổng chi phí
+      runPass(m =>
+        m.hoTen && m.ngayRaFull
+          ? `P3:${m.hoTen}|${m.namSinh}|${m.ngayRaFull}|${m.loaiKcb}|${m.tongChi}`
+          : null
+      );
+      // Pass 4: Khóa chuẩn không MA_LK (ngày): Họ tên + Năm sinh + Ngày ra (8 số) + Mã loại KCB + Tổng chi phí
+      runPass(m =>
+        m.hoTen && m.ngayRaDay
+          ? `P4:${m.hoTen}|${m.namSinh}|${m.ngayRaDay}|${m.loaiKcb}|${m.tongChi}`
+          : null
+      );
+      // Pass 5: Cùng bệnh nhân + cùng ngày ra + cùng Mã loại KCB (cho phép lệch Tổng chi / giờ)
+      runPass(m =>
+        m.hoTen && m.ngayRaDay && m.loaiKcb
+          ? `P5:${m.hoTen}|${m.namSinh}|${m.ngayRaDay}|${m.loaiKcb}`
+          : null
+      );
+      // Pass 6: Cùng Mã thẻ BHYT + cùng ngày ra + cùng Mã loại KCB (khi lệch Họ tên / Năm sinh)
+      runPass(m =>
+        m.maThe && m.ngayRaDay && m.loaiKcb
+          ? `P6:${m.maThe}|${m.ngayRaDay}|${m.loaiKcb}`
+          : null
+      );
+      // Pass 7: Dự phòng an toàn chỉ khi ít nhất 1 bên trống Mã loại KCB (file thiếu cột MA_LOAI_KCB)
+      runPass(
+        m => (m.hoTen && m.ngayRaDay ? `P7A:${m.hoTen}|${m.namSinh}|${m.ngayRaDay}|${m.tongChi}` : null),
+        (hIdx, bIdx) => hisMetas[hIdx].loaiKcb === '' || bhxhMetas[bIdx].loaiKcb === ''
+      );
+      runPass(
+        m =>
+          m.hoTen && (m.ngayRaDay || m.ngayVaoDay)
+            ? `P7B:${m.hoTen}|${m.namSinh}|${m.ngayVaoDay}|${m.ngayRaDay}`
+            : null,
+        (hIdx, bIdx) => hisMetas[hIdx].loaiKcb === '' || bhxhMetas[bIdx].loaiKcb === ''
+      );
+      // Pass 8: Dự phòng 1-1 cùng MA_LK + Họ tên + Tổng chi (<= 10đ) nếu bị sửa nhầm Mã loại KCB trên đúng cùng 1 hồ sơ
+      runPass(
+        m => (m.maLk && m.hoTen ? `P8:${m.maLk}|${m.hoTen}` : null),
+        (hIdx, bIdx) =>
+          Math.abs(getRowTongChi(hisConverted[hIdx]) - getRowTongChi(bhxhConverted[bIdx])) <= 10
+      );
 
-      const finalResults: ComparisonResult[] = [];
+      // Chỉ mục Mã loại KCB theo (Họ tên + Năm sinh + Ngày ra) để giải thích rõ khi thiếu hồ sơ cùng ngày khác loại KCB
+      const bhxhLoaiByPatientDay = new Map<string, Set<string>>();
+      bhxhMetas.forEach(m => {
+        if (!m.hoTen || !m.ngayRaDay) return;
+        const k = `${m.hoTen}|${m.namSinh}|${m.ngayRaDay}`;
+        const s = bhxhLoaiByPatientDay.get(k) || new Set<string>();
+        if (m.loaiKcb) s.add(m.loaiKcb);
+        bhxhLoaiByPatientDay.set(k, s);
+      });
+
+      const hisLoaiByPatientDay = new Map<string, Set<string>>();
+      hisMetas.forEach(m => {
+        if (!m.hoTen || !m.ngayRaDay) return;
+        const k = `${m.hoTen}|${m.namSinh}|${m.ngayRaDay}`;
+        const s = hisLoaiByPatientDay.get(k) || new Set<string>();
+        if (m.loaiKcb) s.add(m.loaiKcb);
+        hisLoaiByPatientDay.set(k, s);
+      });
 
       const comparePair = (hisRow: TemplateRow, bhxhRow: TemplateRow): ComparisonResult => {
         const discrepancies: string[] = [];
 
         const compareNum = (a: number | null, b: number | null, label: string) => {
-          if ((a !== null || b !== null) && Math.abs((a ?? 0) - (b ?? 0)) > 10) {
+          const diff = (a ?? 0) - (b ?? 0);
+          if ((a !== null || b !== null) && Math.abs(diff) > 0.01) {
+            const diffFormatted = Math.round(Math.abs(diff) * 100) / 100;
+            const sign = diff > 0 ? '+' : '-';
             discrepancies.push(
-              `${label} lệch: HIS(${a !== null ? a.toLocaleString() : 'trống'}) vs BHXH(${b !== null ? b.toLocaleString() : 'trống'})`
+              `${label} lệch: HIS(${a !== null ? a.toLocaleString('vi-VN') : 'trống'}) vs BHXH(${b !== null ? b.toLocaleString('vi-VN') : 'trống'}) (Lệch: ${sign}${diffFormatted.toLocaleString('vi-VN')})`
             );
           }
         };
@@ -1462,7 +1568,12 @@ export default function App() {
         compareDate(hisRow.NGAY_VAO_NOI_TRU, bhxhRow.NGAY_VAO_NOI_TRU, 'Ngày vào nội trú');
         compareDate(hisRow.NGAY_RA, bhxhRow.NGAY_RA, 'Ngày ra', true);
         compareStr(hisRow.SO_NGAY_DTRI, bhxhRow.SO_NGAY_DTRI, 'Số ngày ĐTrị');
-        compareStr(hisRow.MA_LOAI_KCB, bhxhRow.MA_LOAI_KCB, 'Loại KCB');
+
+        const hLoai = normalizeLoaiKcb(hisRow.MA_LOAI_KCB);
+        const bLoai = normalizeLoaiKcb(bhxhRow.MA_LOAI_KCB);
+        if (hLoai !== '' && bLoai !== '' && hLoai !== bLoai) {
+          discrepancies.push(`Loại KCB lệch: HIS(${hLoai}) vs BHXH(${bLoai})`);
+        }
 
         // Đối chiếu Tài chính
         compareNum(hisRow.T_TONGCHI_BV, bhxhRow.T_TONGCHI_BV, 'T_TONGCHI_BV');
@@ -1495,40 +1606,74 @@ export default function App() {
         };
       };
 
+      // Bước 1: Thu thập Thiếu BHXH & Thiếu HIS trước
+      const missingBhxhResults: ComparisonResult[] = [];
+      const missingHisResults: ComparisonResult[] = [];
+      // Bước 2: Thu thập Sai lệch chi tiết & Khớp sau
+      const discrepancyResults: ComparisonResult[] = [];
+      const matchResults: ComparisonResult[] = [];
+
       hisConverted.forEach((hisRow, hIdx) => {
         const bIdx = pairedBhxhForHis.get(hIdx);
         if (bIdx === undefined) {
-          finalResults.push({
+          const m = hisMetas[hIdx];
+          const dayKey = m.hoTen && m.ngayRaDay ? `${m.hoTen}|${m.namSinh}|${m.ngayRaDay}` : '';
+          const otherTypes = dayKey
+            ? [...(bhxhLoaiByPatientDay.get(dayKey) || [])].filter(t => t !== m.loaiKcb)
+            : [];
+          const msg =
+            otherTypes.length > 0
+              ? `Không tìm thấy trong file BHXH (Loại KCB ${m.loaiKcb || 'trống'} — trên BHXH cùng ngày chỉ có Loại KCB: ${otherTypes.join(', ')})`
+              : 'Không tìm thấy trong file BHXH';
+          missingBhxhResults.push({
             match: false,
             type: 'MISSING_BHXH',
-            details: ['Không tìm thấy trong file BHXH'],
+            details: [msg],
             hisItem: hisRow,
           });
         } else {
-          finalResults.push(comparePair(hisRow, bhxhConverted[bIdx]));
+          const pairRes = comparePair(hisRow, bhxhConverted[bIdx]);
+          if (pairRes.type === 'DISCREPANCY') discrepancyResults.push(pairRes);
+          else matchResults.push(pairRes);
         }
       });
 
       bhxhConverted.forEach((bhxhRow, bIdx) => {
         if (!usedBhxhIndices.has(bIdx)) {
-          finalResults.push({
+          const m = bhxhMetas[bIdx];
+          const dayKey = m.hoTen && m.ngayRaDay ? `${m.hoTen}|${m.namSinh}|${m.ngayRaDay}` : '';
+          const otherTypes = dayKey
+            ? [...(hisLoaiByPatientDay.get(dayKey) || [])].filter(t => t !== m.loaiKcb)
+            : [];
+          const msg =
+            otherTypes.length > 0
+              ? `Không tìm thấy trong file HIS (Loại KCB ${m.loaiKcb || 'trống'} — trên HIS cùng ngày chỉ có Loại KCB: ${otherTypes.join(', ')})`
+              : 'Không tìm thấy trong file HIS';
+          missingHisResults.push({
             match: false,
             type: 'MISSING_HIS',
-            details: ['Không tìm thấy trong file HIS'],
+            details: [msg],
             bhxhItem: bhxhRow,
           });
         }
       });
-      
+
+      const finalResults: ComparisonResult[] = [
+        ...missingBhxhResults,
+        ...missingHisResults,
+        ...discrepancyResults,
+        ...matchResults,
+      ];
+
       setResults(finalResults);
       setSummary({
         totalBHXH: bhxhConverted.length,
         totalHIS: hisConverted.length,
-        totalMatch: finalResults.filter(r => r.type === 'MATCH').length,
-        missingBHXH: finalResults.filter(r => r.type === 'MISSING_BHXH').length,
-        missingHIS: finalResults.filter(r => r.type === 'MISSING_HIS').length,
-        discrepancies: finalResults.filter(r => r.type === 'DISCREPANCY').length,
-        warnings: finalResults.filter(r => r.type === 'WARNING').length
+        totalMatch: matchResults.length,
+        missingBHXH: missingBhxhResults.length,
+        missingHIS: missingHisResults.length,
+        discrepancies: discrepancyResults.length,
+        warnings: finalResults.filter(r => r.type === 'WARNING').length,
       });
       setHasPendingEdits(false);
       setIsProcessing(false);
@@ -1598,9 +1743,9 @@ export default function App() {
     };
 
     createSheet('Tổng hợp', results);
-    createSheet('Sai lệch', results.filter(r => r.type === 'DISCREPANCY'));
     createSheet('Thiếu BHXH', results.filter(r => r.type === 'MISSING_BHXH'));
     createSheet('Thiếu HIS', results.filter(r => r.type === 'MISSING_HIS'));
+    createSheet('Sai lệch', results.filter(r => r.type === 'DISCREPANCY'));
     createSheet('Trùng khớp', results.filter(r => r.type === 'MATCH'));
 
     const buffer = await workbook.xlsx.writeBuffer();
@@ -1611,6 +1756,31 @@ export default function App() {
     a.download = `Xuat_21_Cot_${format(new Date(), 'yyyyMMdd_HHmm')}.xlsx`;
     a.click();
   };
+
+  const step2Breakdown = useMemo(() => {
+    let moneyCount = 0;
+    let dateCount = 0;
+    let clinicalAdminCount = 0;
+    for (const res of results) {
+      if (res.type !== 'DISCREPANCY') continue;
+      let hasMoney = false;
+      let hasDate = false;
+      let hasOther = false;
+      for (const d of res.details) {
+        if (/^(T_TONGCHI_BV|T_TONGCHI_BH|T_BHTT|T_BNCCT|T_BNTT|T_NGUONKHAC)\b/.test(d)) {
+          hasMoney = true;
+        } else if (/(lệch thời gian|Ngày sinh lệch|Số ngày ĐTrị|Năm QT|Tháng QT)/.test(d)) {
+          hasDate = true;
+        } else {
+          hasOther = true;
+        }
+      }
+      if (hasMoney) moneyCount++;
+      if (hasDate) dateCount++;
+      if (hasOther) clinicalAdminCount++;
+    }
+    return { moneyCount, dateCount, clinicalAdminCount };
+  }, [results]);
 
   const filteredResults = useMemo(() => {
     const byType = filterType === 'ALL' ? results : results.filter(r => r.type === filterType);
@@ -2565,15 +2735,126 @@ export default function App() {
                 );
               })()}
 
+              {/* 2-Step Comparison Overview Banner */}
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  {/* Bước 1 */}
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                        Bước 1 — Đối chiếu Thiếu / Đủ hồ sơ (HIS ↔ BHXH)
+                      </span>
+                      {summary.missingBHXH === 0 && summary.missingHIS === 0 ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                          Đủ 100% hồ sơ 2 bên
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
+                          Có chênh số lượng
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setFilterType('MISSING_BHXH')}
+                        className={cn(
+                          'px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer',
+                          filterType === 'MISSING_BHXH'
+                            ? 'bg-rose-600 text-white border-rose-600'
+                            : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                        )}
+                      >
+                        Thiếu BHXH ({summary.missingBHXH.toLocaleString('vi-VN')})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFilterType('MISSING_HIS')}
+                        className={cn(
+                          'px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer',
+                          filterType === 'MISSING_HIS'
+                            ? 'bg-amber-600 text-white border-amber-600'
+                            : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                        )}
+                      >
+                        Thiếu HIS ({summary.missingHIS.toLocaleString('vi-VN')})
+                      </button>
+                      <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 font-bold">
+                        Đã ghép đủ cặp ({(summary.totalMatch + summary.discrepancies).toLocaleString('vi-VN')})
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Khóa ghép: <span className="font-semibold text-slate-700">MA_LK + Mã loại KCB</span> (nếu không có MA_LK: <span className="font-semibold text-slate-700">Họ tên + Năm sinh + Ngày ra + Mã loại KCB + Tổng chi</span>) — không ghép nhầm Ngoại trú (01) với Nội trú (03).
+                    </p>
+                  </div>
+
+                  {/* Bước 2 */}
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                        Bước 2 — Đối chiếu Sai lệch chi tiết
+                      </span>
+                      {summary.discrepancies === 0 ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                          Không có sai lệch
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold">
+                          {summary.discrepancies.toLocaleString('vi-VN')} cặp sai lệch
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setFilterType('DISCREPANCY')}
+                        className={cn(
+                          'px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer',
+                          filterType === 'DISCREPANCY'
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                        )}
+                      >
+                        Sai lệch ({summary.discrepancies.toLocaleString('vi-VN')})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFilterType('MATCH')}
+                        className={cn(
+                          'px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer',
+                          filterType === 'MATCH'
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                        )}
+                      >
+                        Khớp 100% ({summary.totalMatch.toLocaleString('vi-VN')})
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                      <span>Phân nhóm lệch:</span>
+                      <span className="font-semibold text-rose-700">
+                        Lệch tiền: {step2Breakdown.moneyCount}
+                      </span>
+                      <span className="font-semibold text-amber-700">
+                        Lệch ngày/thời gian: {step2Breakdown.dateCount}
+                      </span>
+                      <span className="font-semibold text-indigo-700">
+                        Lệch hành chính/KCB: {step2Breakdown.clinicalAdminCount}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {/* Toolbar */}
               <div className="flex flex-col md:flex-row items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
                 <div className="flex flex-wrap items-center gap-2 overflow-x-auto pb-1 scrollbar-hide">
                   {[
-                    { label: 'Tất cả', type: 'ALL' },
-                    { label: 'Trùng khớp', type: 'MATCH' },
-                    { label: 'Thiếu BHXH', type: 'MISSING_BHXH' },
-                    { label: 'Thiếu HIS', type: 'MISSING_HIS' },
-                    { label: 'Sai lệch', type: 'DISCREPANCY' },
+                    { label: `Tất cả (${results.length.toLocaleString('vi-VN')})`, type: 'ALL' },
+                    { label: `Thiếu BHXH (${summary.missingBHXH.toLocaleString('vi-VN')})`, type: 'MISSING_BHXH' },
+                    { label: `Thiếu HIS (${summary.missingHIS.toLocaleString('vi-VN')})`, type: 'MISSING_HIS' },
+                    { label: `Sai lệch (${summary.discrepancies.toLocaleString('vi-VN')})`, type: 'DISCREPANCY' },
+                    { label: `Trùng khớp (${summary.totalMatch.toLocaleString('vi-VN')})`, type: 'MATCH' },
                   ].map((filter) => (
                     <button
                       key={filter.type}
@@ -2681,8 +2962,30 @@ export default function App() {
                                   )}
                                 </div>
                               </td>
-                              <td className="px-3 py-4 text-[11px] text-slate-500 italic max-w-sm leading-tight">
-                                {res.details.join(', ')}
+                              <td className="px-3 py-3 text-[11px] max-w-md leading-snug align-top">
+                                {res.type === 'MATCH' ? (
+                                  <span className="text-emerald-700 font-medium italic">
+                                    {res.details.join(', ')}
+                                  </span>
+                                ) : (
+                                  <div className="flex flex-col gap-1">
+                                    {res.details.map((d, dIdx) => (
+                                      <span
+                                        key={dIdx}
+                                        className={cn(
+                                          'inline-block px-2 py-0.5 rounded-md border text-[11px] font-medium leading-snug',
+                                          res.type === 'MISSING_BHXH'
+                                            ? 'bg-rose-50/80 border-rose-200 text-rose-800'
+                                            : res.type === 'MISSING_HIS'
+                                            ? 'bg-amber-50/80 border-amber-200 text-amber-900'
+                                            : 'bg-blue-50/80 border-blue-200 text-blue-900'
+                                        )}
+                                      >
+                                        {d}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
                               </td>
                               {item && <TableRow21 row={item} />}
                             </tr>
