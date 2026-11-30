@@ -1759,7 +1759,8 @@ export default function App() {
         ...(existing || {}),
         MAU_01BH: nextRows,
       });
-      setSessionSync('tt12_selected_table_v1', 'MAU_01BH');
+      setSessionSync('tt12_sub_tab', 'XML_TT12_01BH');
+      setSessionSync('tt12_selected_table_code', 'MAU_01BH');
       setShowBh01StandardModal(false);
       setMainTab('TT12_BH01_BH02');
     } catch (err: any) {
