@@ -15,7 +15,7 @@ import {
 } from './vnptSmartCaService';
 import { signXmlWithUsbToken } from './localTokenSignerService';
 import { prepareXmlForSigning } from './xmlBuilder';
-import { parseLocaleNumber, roundBh01Money } from './data-utils';
+import { normalizeBh01RawMoney, parseLocaleNumber } from './data-utils';
 
 export interface TT12TableConfig {
   tableCode: string;
@@ -409,14 +409,19 @@ const BH01_MONEY_COL_SET = new Set([
 ]);
 
 /**
- * Làm tròn chuẩn số tiền BH01 về số nguyên (< 0.5 -> 0, >= 0.5 -> 1, không có số lẻ).
+ * Chuẩn hóa số tiền 01/BH: giữ tối đa 2 chữ số thập phân từ nguồn (không làm tròn cứng về số nguyên gây lệch công thức T_TONGCHI_BH = T_BHTT + T_BNCCT).
+ * Chỉ hiển thị đến đơn vị đồng trên biểu in / Excel.
  */
 export function format01BhMoneyValue(rawVal: any): string {
   const s = String(rawVal ?? '').trim();
   if (!s) return '';
   const parsed = parseLocaleNumber(rawVal);
   if (parsed !== null) {
-    return String(roundBh01Money(parsed));
+    const cleaned = normalizeBh01RawMoney(parsed);
+    if (Math.floor(cleaned) === cleaned) {
+      return Math.trunc(cleaned).toString();
+    }
+    return Number(cleaned.toFixed(2)).toString();
   }
   return s;
 }
@@ -438,7 +443,7 @@ function formatNumericValue(rawVal: any): string {
 /**
  * Chuẩn hóa ngày tháng cho 01BH thành 12 ký tự yyyyMMddHHmm (giống MainView.xaml.cs dòng 373-388)
  */
-function format01BhDateValue(rawVal: any): string {
+export function format01BhDateValue(rawVal: any): string {
   if (rawVal === null || rawVal === undefined) return '';
   if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -448,6 +453,10 @@ function format01BhDateValue(rawVal: any): string {
   if (!s || s === '0') return '';
 
   const cleanDigits = s.replace(/\s+/g, '');
+  // Nếu chỉ có năm sinh với tháng/ngày là 0000 (VD: 19690000 hoặc 196900000000 -> 196901010000)
+  if (/^\d{4}0000$/.test(cleanDigits) || /^\d{4}00000000$/.test(cleanDigits)) {
+    return cleanDigits.slice(0, 4) + '01010000';
+  }
   // Nếu chỉ có 4 chữ số năm sinh (VD: 1958 -> 195801010000)
   if (/^\d{4}$/.test(cleanDigits)) {
     return cleanDigits + '01010000';
@@ -990,11 +999,16 @@ export function normalizeAndEnrichRow(
     const curTongChiBh = parseFloat(mapped.T_TONGCHI_BH || '0') || 0;
     const bhtt = parseFloat(mapped.T_BHTT || '0') || 0;
     const bncct = parseFloat(mapped.T_BNCCT || '0') || 0;
+    const bntt = parseFloat(mapped.T_BNTT || '0') || 0;
+    const nguonKhac = parseFloat(mapped.T_NGUONKHAC || '0') || 0;
     const tongChiBv = parseFloat(mapped.T_TONGCHI_BV || '0') || 0;
 
     if (curTongChiBh === 0) {
-      const sumBh = bhtt + bncct;
-      if (sumBh > 0) {
+      const sumBh = normalizeBh01RawMoney(bhtt + bncct);
+      const derivedFromBv = normalizeBh01RawMoney(tongChiBv - bntt - nguonKhac);
+      if (tongChiBv > 0 && derivedFromBv >= 0 && Math.abs(sumBh - derivedFromBv) <= 1.01) {
+        mapped.T_TONGCHI_BH = format01BhMoneyValue(derivedFromBv);
+      } else if (sumBh > 0) {
         mapped.T_TONGCHI_BH = format01BhMoneyValue(sumBh);
       } else if (tongChiBv > 0) {
         mapped.T_TONGCHI_BH = format01BhMoneyValue(tongChiBv);
@@ -1658,12 +1672,16 @@ export function buildTt12Xml(
       const thuocPxTags: { tag: string; val: string }[] = [];
 
       for (const colName of columns) {
-        const is01BhMoney = config.tableCode.includes('01BH') && BH01_MONEY_COL_SET.has(colName.toUpperCase());
+        const is01Bh = config.tableCode.includes('01BH');
+        const is01BhMoney = is01Bh && BH01_MONEY_COL_SET.has(colName.toUpperCase());
+        const is01BhDate = is01Bh && colName.toUpperCase().startsWith('NGAY_');
         const val = is01BhMoney
           ? (normalized[colName] ?? '0')
-          : colName in row
-            ? String(row[colName] ?? '').trim()
-            : (normalized[colName] ?? '');
+          : is01BhDate
+            ? (normalized[colName] ?? '')
+            : colName in row
+              ? String(row[colName] ?? '').trim()
+              : (normalized[colName] ?? '');
         if (colName.startsWith('THUOCPX_')) {
           const actualTagName = colName.substring('THUOCPX_'.length);
           thuocPxTags.push({ tag: actualTagName, val });

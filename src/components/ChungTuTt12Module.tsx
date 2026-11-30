@@ -35,6 +35,7 @@ import {
   buildTt12XmlChunks,
   signTt12XmlString,
   normalizeAndEnrichRow,
+  format01BhDateValue,
 } from '../lib/tt12Service';
 import {
   renderPdfPageToCanvas,
@@ -256,8 +257,34 @@ export default function ChungTuTt12Module() {
   );
 
   // Lưu trữ dữ liệu đã import theo từng bảng trong phiên trình duyệt (giữ qua F5, tắt trình duyệt tự xóa)
+  const normalize01BhCacheDates = (
+    rowsMap: Record<string, Record<string, string>[]>
+  ): Record<string, Record<string, string>[]> => {
+    const out: Record<string, Record<string, string>[]> = { ...rowsMap };
+    const dateCols = ['NGAY_SINH', 'NGAY_VAO', 'NGAY_VAO_NOI_TRU', 'NGAY_RA'] as const;
+    for (const tableKey of Object.keys(out)) {
+      if (!tableKey.includes('01BH') || !Array.isArray(out[tableKey])) continue;
+      out[tableKey] = out[tableKey].map(row => {
+        let changed = false;
+        const next = { ...row };
+        for (const col of dateCols) {
+          const cur = String(next[col] ?? '').trim();
+          if (cur) {
+            const norm = format01BhDateValue(cur);
+            if (norm !== cur) {
+              next[col] = norm;
+              changed = true;
+            }
+          }
+        }
+        return changed ? next : row;
+      });
+    }
+    return out;
+  };
+
   const [rowsByTable, setRowsByTable] = useState<Record<string, Record<string, string>[]>>(() =>
-    getSessionSync('tt12_rows_by_table_v1', {})
+    normalize01BhCacheDates(getSessionSync('tt12_rows_by_table_v1', {}))
   );
   const [cacheHydrated, setCacheHydrated] = useState(false);
   const userModifiedTablesRef = useRef<Set<string>>(new Set());
@@ -444,10 +471,11 @@ export default function ChungTuTt12Module() {
       .then(([cachedRowsMap, cachedPdf]) => {
         if (!mounted) return;
         if (cachedRowsMap && typeof cachedRowsMap === 'object') {
+          const normalizedCache = normalize01BhCacheDates(cachedRowsMap);
           setRowsByTable(prev => {
             const merged: Record<string, Record<string, string>[]> = {
               ...prev,
-              ...cachedRowsMap,
+              ...normalizedCache,
             };
             // Giữ nguyên các bảng mà người dùng vừa thao tác/import trong lần mount hiện tại
             for (const modifiedKey of userModifiedTablesRef.current) {

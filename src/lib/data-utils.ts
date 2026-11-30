@@ -176,7 +176,22 @@ export const parseShortDateStr = (val: any): string => {
 };
 
 /**
- * Làm tròn chuẩn số tiền BH01 về số nguyên (< 0.5 làm tròn xuống 0, >= 0.5 làm tròn lên 1).
+ * Làm sạch sai số dấu phẩy động (giữ tối đa 2 chữ số thập phân, không ép làm tròn số nguyên).
+ * Số tiền trên biểu chỉ hiển thị đến đơn vị đồng, còn lưu trữ & tính toán giữ đúng giá trị thực.
+ */
+export const normalizeBh01RawMoney = (val: number): number => {
+  if (!Number.isFinite(val)) return 0;
+  const cleaned = Math.round(val * 100) / 100;
+  return cleaned === 0 ? 0 : cleaned;
+};
+
+export const normalizeBh01RawMoneyNullable = (val: number | null | undefined): number | null => {
+  if (val === null || val === undefined) return null;
+  return normalizeBh01RawMoney(val);
+};
+
+/**
+ * Làm tròn chuẩn số tiền BH01 về đơn vị đồng để hiển thị/đối chiếu (< 0.5 làm tròn xuống 0, >= 0.5 làm tròn lên 1).
  */
 export const roundBh01Money = (val: number): number => {
   if (!Number.isFinite(val)) return 0;
@@ -248,17 +263,24 @@ export const mapExcelToRow = (data: any[], mapping: ColumnMapping, source: 'BHXH
     (rawSttList.some(s => !s) || new Set(rawSttList).size < data.length);
 
   return data.map((item, index) => {
-    const t_tongchi_bv = roundBh01MoneyNullable(getNumericValue(item, mapping.T_TONGCHI_BV));
-    const t_bhtt = roundBh01MoneyNullable(getNumericValue(item, mapping.T_BHTT));
-    const t_bncct = roundBh01MoneyNullable(getNumericValue(item, mapping.T_BNCCT));
-    const t_bntt = roundBh01MoneyNullable(getNumericValue(item, mapping.T_BNTT));
-    const t_nguonkhac = roundBh01MoneyNullable(getNumericValue(item, mapping.T_NGUONKHAC));
-    const original_t_tongchi_bh = roundBh01MoneyNullable(getNumericValue(item, mapping.T_TONGCHI_BH));
+    const t_tongchi_bv = normalizeBh01RawMoneyNullable(getNumericValue(item, mapping.T_TONGCHI_BV));
+    const t_bhtt = normalizeBh01RawMoneyNullable(getNumericValue(item, mapping.T_BHTT));
+    const t_bncct = normalizeBh01RawMoneyNullable(getNumericValue(item, mapping.T_BNCCT));
+    const t_bntt = normalizeBh01RawMoneyNullable(getNumericValue(item, mapping.T_BNTT));
+    const t_nguonkhac = normalizeBh01RawMoneyNullable(getNumericValue(item, mapping.T_NGUONKHAC));
+    const original_t_tongchi_bh = normalizeBh01RawMoneyNullable(getNumericValue(item, mapping.T_TONGCHI_BH));
 
+    const rawSumBh = normalizeBh01RawMoney((t_bhtt ?? 0) + (t_bncct ?? 0));
+    const derivedFromBv =
+      t_tongchi_bv !== null
+        ? normalizeBh01RawMoney(t_tongchi_bv - (t_bntt ?? 0) - (t_nguonkhac ?? 0))
+        : null;
     const t_tongchi_bh =
       original_t_tongchi_bh !== null
         ? original_t_tongchi_bh
-        : (t_bhtt ?? 0) + (t_bncct ?? 0);
+        : derivedFromBv !== null && derivedFromBv >= 0 && Math.abs(rawSumBh - derivedFromBv) <= 1.01
+          ? derivedFromBv
+          : rawSumBh;
 
     const maThe = normalizeValue(item[mapping.MA_THE_BHYT]);
     const ngaySinh = parseShortDateStr(item[mapping.NGAY_SINH]);

@@ -44,15 +44,16 @@ import {
   normalizeNameForKey,
   extractBirthYear,
   normalizeLoaiKcb,
+  normalizeBh01RawMoney,
   roundBh01Money,
   roundBh01MoneyNullable,
-  roundTemplateRowMoney,
 } from './lib/data-utils';
 import { getRowTongChi, matchBh01Records } from './lib/bh01Matcher';
 import {
   buildStandardBh01Dataset,
   exportStandardBh01Workbook,
 } from './lib/bh01StandardExport';
+import { TT12_CONFIGS, normalizeAndEnrichRow } from './lib/tt12Service';
 import { 
   TemplateRow, 
   ColumnMapping, 
@@ -193,16 +194,15 @@ interface Bh01PaymentSummary {
 const computeBh01PaymentSummary = (rows: TemplateRow[]): Bh01PaymentSummary =>
   rows.reduce<Bh01PaymentSummary>(
     (acc, row) => {
-      const chiBv = roundBh01Money(
+      const chiBv =
         row.T_TONGCHI_BV !== null && row.T_TONGCHI_BV !== undefined
           ? row.T_TONGCHI_BV
-          : (row.T_TONGCHI_BH ?? 0)
-      );
-      const chiBh = roundBh01Money(row.T_TONGCHI_BH ?? 0);
-      const bnttRaw = roundBh01Money(row.T_BNTT ?? 0);
-      const bncct = roundBh01Money(row.T_BNCCT ?? 0);
-      const bhtt = roundBh01Money(row.T_BHTT ?? 0);
-      const nguonKhac = roundBh01Money(row.T_NGUONKHAC ?? 0);
+          : (row.T_TONGCHI_BH ?? 0);
+      const chiBh = row.T_TONGCHI_BH ?? 0;
+      const bnttRaw = row.T_BNTT ?? 0;
+      const bncct = row.T_BNCCT ?? 0;
+      const bhtt = row.T_BHTT ?? 0;
+      const nguonKhac = row.T_NGUONKHAC ?? 0;
       acc.count += 1;
       acc.tongChiBv += chiBv;
       acc.tongChiBh += chiBh;
@@ -323,7 +323,7 @@ const NumericEditableCell = ({
       placeholder="-"
       onFocus={() => {
         setIsFocused(true);
-        setDraft(value !== null && value !== undefined ? String(roundBh01Money(value)) : '');
+        setDraft(value !== null && value !== undefined ? String(value) : '');
       }}
       onChange={e => {
         const raw = e.target.value;
@@ -342,7 +342,7 @@ const NumericEditableCell = ({
         if (draft.trim() !== '') {
           const parsed = parseEditedNumber(draft);
           if (parsed !== null) {
-            onChange(roundBh01Money(parsed));
+            onChange(normalizeBh01RawMoney(parsed));
           }
         }
       }}
@@ -1001,23 +1001,17 @@ export default function App() {
           if (Array.isArray(cached.bhxhData)) setBhxhData(cached.bhxhData);
           if (Array.isArray(cached.hisData)) setHisData(cached.hisData);
           if (Array.isArray(cached.bhxhConverted)) {
-            setBhxhConverted(ensureSequentialStt(cached.bhxhConverted.map(roundTemplateRowMoney)));
+            setBhxhConverted(ensureSequentialStt(cached.bhxhConverted));
           }
           if (Array.isArray(cached.hisConverted)) {
-            setHisConverted(ensureSequentialStt(cached.hisConverted.map(roundTemplateRowMoney)));
+            setHisConverted(ensureSequentialStt(cached.hisConverted));
           }
           if (cached.bhxhMapping) setBhxhMapping(cached.bhxhMapping);
           if (cached.hisMapping) setHisMapping(cached.hisMapping);
           if (Array.isArray(cached.bhxhFiles)) setBhxhFiles(cached.bhxhFiles);
           if (Array.isArray(cached.hisFiles)) setHisFiles(cached.hisFiles);
           if (Array.isArray(cached.results)) {
-            setResults(
-              cached.results.map(r => ({
-                ...r,
-                hisItem: r.hisItem ? roundTemplateRowMoney(r.hisItem) : undefined,
-                bhxhItem: r.bhxhItem ? roundTemplateRowMoney(r.bhxhItem) : undefined,
-              }))
-            );
+            setResults(cached.results);
           }
           if (cached.summary) setSummary(cached.summary);
           if (cached.activeTab) setActiveTab(cached.activeTab);
@@ -1405,6 +1399,7 @@ export default function App() {
         const discrepancies: string[] = [];
 
         const compareNum = (a: number | null, b: number | null, label: string) => {
+          if (a !== null && b !== null && Math.abs(a - b) < 0.01) return;
           const rA = roundBh01MoneyNullable(a);
           const rB = roundBh01MoneyNullable(b);
           const diff = (rA ?? 0) - (rB ?? 0);
@@ -1632,12 +1627,12 @@ export default function App() {
         { header: 'NGAY_RA', key: 'NGAY_RA', width: 15 },
         { header: 'SO_NGAY_DTRI', key: 'SO_NGAY_DTRI', width: 10 },
         { header: 'MA_LOAI_KCB', key: 'MA_LOAI_KCB', width: 10 },
-        { header: 'T_TONGCHI_BV', key: 'T_TONGCHI_BV', width: 15 },
-        { header: 'T_TONGCHI_BH', key: 'T_TONGCHI_BH', width: 15 },
-        { header: 'T_BHTT', key: 'T_BHTT', width: 15 },
-        { header: 'T_BNCCT', key: 'T_BNCCT', width: 15 },
-        { header: 'T_BNTT', key: 'T_BNTT', width: 15 },
-        { header: 'T_NGUONKHAC', key: 'T_NGUONKHAC', width: 15 },
+        { header: 'T_TONGCHI_BV', key: 'T_TONGCHI_BV', width: 15, style: { numFmt: '#,##0' } },
+        { header: 'T_TONGCHI_BH', key: 'T_TONGCHI_BH', width: 15, style: { numFmt: '#,##0' } },
+        { header: 'T_BHTT', key: 'T_BHTT', width: 15, style: { numFmt: '#,##0' } },
+        { header: 'T_BNCCT', key: 'T_BNCCT', width: 15, style: { numFmt: '#,##0' } },
+        { header: 'T_BNTT', key: 'T_BNTT', width: 15, style: { numFmt: '#,##0' } },
+        { header: 'T_NGUONKHAC', key: 'T_NGUONKHAC', width: 15, style: { numFmt: '#,##0' } },
         { header: 'MA_CSKCB', key: 'MA_CSKCB', width: 15 },
         { header: 'NAM_QT', key: 'NAM_QT', width: 10 },
         { header: 'THANG_QT', key: 'THANG_QT', width: 10 },
@@ -1666,12 +1661,12 @@ export default function App() {
           NGAY_RA: item.NGAY_RA,
           SO_NGAY_DTRI: item.SO_NGAY_DTRI,
           MA_LOAI_KCB: item.MA_LOAI_KCB,
-          T_TONGCHI_BV: roundBh01MoneyNullable(item.T_TONGCHI_BV),
-          T_TONGCHI_BH: roundBh01MoneyNullable(item.T_TONGCHI_BH),
-          T_BHTT: roundBh01MoneyNullable(item.T_BHTT),
-          T_BNCCT: roundBh01MoneyNullable(item.T_BNCCT),
-          T_BNTT: roundBh01MoneyNullable(item.T_BNTT),
-          T_NGUONKHAC: roundBh01MoneyNullable(item.T_NGUONKHAC),
+          T_TONGCHI_BV: item.T_TONGCHI_BV,
+          T_TONGCHI_BH: item.T_TONGCHI_BH,
+          T_BHTT: item.T_BHTT,
+          T_BNCCT: item.T_BNCCT,
+          T_BNTT: item.T_BNTT,
+          T_NGUONKHAC: item.T_NGUONKHAC,
           MA_CSKCB: item.MA_CSKCB,
           NAM_QT: item.NAM_QT,
           THANG_QT: item.THANG_QT,
@@ -1809,12 +1804,13 @@ export default function App() {
     if (!bh01StandardDataset || bh01StandardDataset.rows.length === 0) return;
     try {
       const existing = await getSessionCache<Record<string, Record<string, string>[]>>('tt12_rows_by_table_v1');
-      const nextRows = bh01StandardDataset.rows.map(row => {
+      const config01Bh = TT12_CONFIGS.find(c => c.tableCode === 'MAU_01BH');
+      const nextRows = bh01StandardDataset.rows.map((row, idx) => {
         const strRow: Record<string, string> = {};
         Object.entries(row).forEach(([k, v]) => {
           strRow[k] = String(v ?? '');
         });
-        return strRow;
+        return config01Bh ? normalizeAndEnrichRow(strRow, config01Bh, idx + 1) : strRow;
       });
       await setSessionCache('tt12_rows_by_table_v1', {
         ...(existing || {}),
@@ -2701,9 +2697,9 @@ export default function App() {
 
               {/* Payment Summary Comparison (BHXH vs HIS) */}
               {(bhxhConverted.length > 0 || hisConverted.length > 0) && (() => {
-                const diffChi = bhxhTotalPayment.tongChiBv - hisTotalPayment.tongChiBv;
-                const diffBntt = bhxhTotalPayment.bntt - hisTotalPayment.bntt;
-                const diffBhtt = bhxhTotalPayment.bhtt - hisTotalPayment.bhtt;
+                const diffChi = roundBh01Money(bhxhTotalPayment.tongChiBv) - roundBh01Money(hisTotalPayment.tongChiBv);
+                const diffBntt = roundBh01Money(bhxhTotalPayment.bntt) - roundBh01Money(hisTotalPayment.bntt);
+                const diffBhtt = roundBh01Money(bhxhTotalPayment.bhtt) - roundBh01Money(hisTotalPayment.bhtt);
                 const hasDiff = diffChi !== 0 || diffBntt !== 0 || diffBhtt !== 0;
                 return (
                   <div className="bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-xs space-y-1.5">

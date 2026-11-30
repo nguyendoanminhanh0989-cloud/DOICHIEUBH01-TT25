@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { ComparisonResult, TemplateRow } from '../types';
-import { normalizeLoaiKcb, roundBh01Money } from './data-utils';
+import { normalizeBh01RawMoneyNullable, normalizeLoaiKcb, roundBh01Money } from './data-utils';
+import { format01BhDateValue } from './tt12Service';
 
 export const BH01_STANDARD_20_COLUMNS = [
   'STT',
@@ -81,6 +82,13 @@ export interface Bh01StandardDataset {
   };
 }
 
+const DATE_12_COLS = new Set<Bh01StandardCol>([
+  'NGAY_SINH',
+  'NGAY_VAO',
+  'NGAY_VAO_NOI_TRU',
+  'NGAY_RA',
+]);
+
 function normalizeGenderVal(val: string): string {
   const v = String(val ?? '').trim().toUpperCase();
   if (v === '1' || v === 'NAM' || v === 'M') return '1';
@@ -105,22 +113,24 @@ function pickMergedRow(
     if (NUMERIC_COLS.has(col)) {
       const hisVal = hisItem?.[col] as number | null | undefined;
       const bhxhVal = bhxhItem?.[col] as number | null | undefined;
-      const rHis = hisVal !== null && hisVal !== undefined ? roundBh01Money(hisVal) : null;
-      const rBhxh = bhxhVal !== null && bhxhVal !== undefined ? roundBh01Money(bhxhVal) : null;
+      const rawHis = normalizeBh01RawMoneyNullable(hisVal);
+      const rawBhxh = normalizeBh01RawMoneyNullable(bhxhVal);
+      const rHis = rawHis !== null ? roundBh01Money(rawHis) : null;
+      const rBhxh = rawBhxh !== null ? roundBh01Money(rawBhxh) : null;
 
-      if (bhxhItem && rBhxh !== null) {
-        row[col] = rBhxh;
-        if (hisItem && rHis !== null && rHis !== rBhxh) {
+      if (bhxhItem && rawBhxh !== null) {
+        row[col] = rawBhxh;
+        if (hisItem && rawHis !== null && rHis !== rBhxh && Math.abs(rawHis - rawBhxh) >= 0.01) {
           adjustedFields.push(
-            `${col}: HIS(${rHis.toLocaleString('vi-VN', { maximumFractionDigits: 0 })}) → BHXH(${rBhxh.toLocaleString('vi-VN', { maximumFractionDigits: 0 })})`
+            `${col}: HIS(${rHis!.toLocaleString('vi-VN', { maximumFractionDigits: 0 })}) → BHXH(${rBhxh!.toLocaleString('vi-VN', { maximumFractionDigits: 0 })})`
           );
-        } else if (hisItem && rHis === null) {
+        } else if (hisItem && rawHis === null) {
           adjustedFields.push(
-            `${col}: HIS(trống) → BHXH(${rBhxh.toLocaleString('vi-VN', { maximumFractionDigits: 0 })})`
+            `${col}: HIS(trống) → BHXH(${rBhxh!.toLocaleString('vi-VN', { maximumFractionDigits: 0 })})`
           );
         }
       } else {
-        row[col] = rHis ?? 0;
+        row[col] = rawHis ?? 0;
       }
       continue;
     }
@@ -132,16 +142,24 @@ function pickMergedRow(
         ? normalizeGenderVal(v)
         : col === 'MA_LOAI_KCB'
           ? normalizeLoaiKcb(v)
-          : v;
+          : DATE_12_COLS.has(col)
+            ? (v ? format01BhDateValue(v) : '')
+            : v;
 
     if (bhxhItem && rawBhxh !== '') {
       const finalVal = normVal(rawBhxh);
       row[col] = finalVal;
       if (hisItem) {
-        const cmpHis = col === 'GIOI_TINH' || col === 'MA_LOAI_KCB' ? normVal(rawHis) : rawHis.toUpperCase();
-        const cmpBhxh = col === 'GIOI_TINH' || col === 'MA_LOAI_KCB' ? normVal(rawBhxh) : rawBhxh.toUpperCase();
+        const cmpHis =
+          col === 'GIOI_TINH' || col === 'MA_LOAI_KCB' || DATE_12_COLS.has(col)
+            ? normVal(rawHis)
+            : rawHis.toUpperCase();
+        const cmpBhxh =
+          col === 'GIOI_TINH' || col === 'MA_LOAI_KCB' || DATE_12_COLS.has(col)
+            ? finalVal
+            : rawBhxh.toUpperCase();
         if (cmpHis !== cmpBhxh) {
-          adjustedFields.push(`${col}: HIS(${rawHis || 'trống'}) → BHXH(${rawBhxh})`);
+          adjustedFields.push(`${col}: HIS(${rawHis || 'trống'}) → BHXH(${finalVal})`);
         }
       }
     } else {
