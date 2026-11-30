@@ -1,0 +1,299 @@
+================================================================================
+         HUONG DAN SU DUNG PHAN MEM DOI CHIEU VA CHUNG TU BHYT (5 PHAN)
+      (File Note .txt nhe - Mo bang Notepad / WordPad / bat ky trinh xem nao)
+================================================================================
+
+MUC LUC NHANH:
+  0. HUONG DAN CHUNG (Dang nhap, Luu phien F5, Chuan bi Ky so)
+  PHAN 1: DOI CHIEU BH01 (HIS <-> BHXH & Xuat File Chuan BH01)
+  PHAN 2: CHUNG TU TT12 - MAU 01/BH - KY PDF 02/BH
+  PHAN 3: HO SO CHUNG TU (TT25: CT03, CT04, CT05, CT06, CT07, Mau 06/09/10)
+  PHAN 4: DOC VA KY XML 3176 - 3556 (15 BANG) & MAU 09/BH
+  PHAN 5: KHAM SUC KHOE (EMRHUB / API - Duoi 6T, 6-18T, Tren 18T)
+  PHU LUC: XU LY SU CO THUONG GAP
+
+================================================================================
+0. HUONG DAN CHUNG
+================================================================================
+
+1) Dang nhap & Phan quyen tai khoan:
+   - Dang nhap bang tai khoan da duoc cap hoac dang ky moi (cho Admin duyet).
+   - Tai khoan ADMIN: Co nut "Quan ly User" / "Quan ly Nguoi dung" de duyet
+     tai khoan moi, tao User, reset mat khau, tam ngung hoac xoa User.
+   - Tai khoan User thuong: Co nut "Doi MK" / "Doi mat khau" de tu doi mat khau.
+
+2) Tu dong luu du lieu phien lam viec (giu qua F5):
+   - Du lieu dang thao tac o tat ca 5 phan deu duoc tu dong luu tam trong
+     phien trinh duyet (neu bam F5 tai lai trang van con nguyen).
+   - Khi tat han trinh duyet, phien tam tu dong xoa de bao mat du lieu benh nhan.
+   - Neu muon bat dau lai hoan toan: Bam "Xoa tat ca" o module dang lam hoac
+     xoa du lieu tung bang.
+
+3) Chuan bi 2 phuong thuc Ky so truoc khi su dung Phan 2, 3, 4, 5:
+   - Phuong thuc A - VNPT SmartCA (Ky tu xa qua App dien thoai):
+     * Vao "Cau hinh CKS" trong module -> Nhap User ID (CCCD/MST) va thong tin
+       ket noi SmartCA -> Co the luu nhieu ho so CKS va chon dung ho so can ky.
+     * Khi bam ky, xac nhan ky tren ung dung VNPT SmartCA tren dien thoai.
+   - Phuong thuc B - USB Token (Chu ky so cung cam cong USB):
+     * Cam USB Token vao may tinh Windows.
+     * Chay file ho tro `Chay_Ky_So_USB_Token.bat` (trong thu muc `tools`
+       hoac tai ve tu hop thoai ky so) de mo cau noi ky so cuc bo tren may.
+     * Chon CKS USB Token va nhap ma PIN khi he thong yeu cau.
+
+================================================================================
+PHAN 1: DOI CHIEU BH01 (HIS <-> BHXH)
+================================================================================
+Muc dich: Doi chieu nhanh danh sach ho so KCB giua Cong BHXH va phan mem HIS,
+phat hien chinh xac ho so thieu/du va sai lech tung cot, tu dong lam tron tien
+va tao File Chuan BH01 (20 cot) de day thang sang Chung tu TT12 (Mau 01/BH).
+
+Cac buoc thuc hien chi tiet:
+
+1.1. Nhap File Du Lieu (Tab "Nhap File Du Lieu"):
+   - Ben trai: Chon "File BHXH (Tu Cong/Excel tho)" (ho tro file Excel C79/7980a
+     hoac XML; co san nut "Tai mau chuan 01BH" 20 cot).
+   - Ben phai: Chon "File HIS (Benh vien)" (ho tro file Excel hoac XML HIS).
+   - Ho tro chon cung luc nhieu file, bat/tat tung sheet trong file Excel.
+   - Luu y checkbox "Gop them file":
+     * Bo tich (mac dinh): Lan nap file moi se THAY THE du lieu cu, tranh bi
+       cong don nham.
+     * Tich chon: Cong gop them file moi vao danh sach hien tai (STT tu danh lai).
+
+1.2. Cau hinh cot (Tab "Cau hinh cot"):
+   - Phan mem tu dong nhan dien va anh xa cac ten cot pho bien (MA_LK, HO_TEN,
+     NGAY_SINH, MA_THE_BHYT, MA_LOAI_KCB, T_TONGCHI_BV, T_BHTT, T_BNTT...).
+   - Neu file cua don vi co ten cot la, mo tab "Cau hinh cot" de chon lai dung
+     cot tuong ung giua 2 ben.
+
+1.3. Xem, tim kiem, sua truc tiep va Hop Tong hop thanh toan 2x2:
+   - Ngay duoi vung tai file co bang "Tong hop thanh toan": hien thi 4 chi so
+     quan trong gom: [Tong HS chon], [Tong BNTT], [Tong chi], [Tong BHTT].
+   - Co the click vao o tren bang du lieu BHXH/HIS de sua truc tiep gia tri,
+     sau do bam "Chay doi soat lai (co chinh sua)".
+   - O tim kiem co nut "Tim ca 2 ben" giup loc cung luc 1 benh nhan o ca 2 bang.
+
+1.4. Chay doi soat 2 buoc & Co che Khoa ghep tu thich ung:
+   - Bam nut "Chay doi soat" o goc tren phai.
+   - Co che ghep cap thong minh:
+     * Uu tien ghep bang khoa gop: [Ho ten + Nam sinh + Ngay ra + Ma loai KCB
+       + Tong chi phi] (neu ben nao thieu truong nao, he thong tu dong bo truong
+       do ra khoi chuoi khoa ghep de van khop dung; sau do moi xet MA_LK).
+     * Tuyet doi KHONG ghep nham ho so Ngoai tru (01) voi Noi tru (03) cua
+       cung 1 benh nhan.
+   - BUOC 1 - Doi chieu Thieu / Du ho so (HIS <-> BHXH):
+     * Bao chinh xac: "BHXH thieu (chi co HIS)" va "HIS thieu (BHXH du)".
+     * Xem ngay danh sach chi tiet tung ca thieu va nut "Xem dong" de nhay toi.
+   - BUOC 2 - Doi chieu Sai lech chi tiet:
+     * Phan nhom ro: [Lech tien], [Lech ngay/thoi gian], [Lech hanh chinh/KCB].
+     * Loc nhanh theo trang thai: Tat ca / Thieu BHXH / Thieu HIS / Sai lech /
+       Trung khop.
+
+1.5. Quy tac lam tron 6 cot tien BH01 (QUAN TRONG):
+   - Ap dung dong bo cho ca 6 cot tien: T_TONGCHI_BV, T_TONGCHI_BH, T_BHTT,
+     T_BNCCT, T_BNTT, T_NGUONKHAC.
+   - Quy tac chuan: KHONG co so le thap phan (< 0.5 lam tron xuong 0, >= 0.5
+     lam tron len 1), hien thi/so sanh/xuat Excel & XML deu la SO NGUYEN VND.
+
+1.6. Xuat Excel ket qua doi chieu:
+   - Chi tao sheet thieu khi thuc su co ho so thieu o ben tuong ung; moi dong
+     co ro cot TRANG_THAI_DOI_CHIEU va NGUON_HO_SO de de kiem tra.
+
+1.7. Xuat "File Chuan BH01 (20 cot)" & Day thang sang TT12:
+   - Bam nut "Xuat File Chuan BH01".
+   - Nguyen tac gop du lieu:
+     * Lay du lieu ben BHXH lam GOC.
+     * Neu HIS va BHXH lech thong tin -> Lay theo ben BHXH, bo gia tri sai HIS.
+     * Neu ben BHXH thieu cot/trong thong tin -> Tu dong lay ben HIS bu qua.
+     * Mac dinh BO cac ho so du ben HIS (BHXH khong co) vi day len cong cung
+       se bi du (chi giu lai neu tu tich chon tuy chon giu ho so du HIS).
+   - Trong hop thoai xem truoc, bam:
+     * "Tai Excel Chuan BH01 (20 cot)": Tai file Excel gom 2 sheet (MAU_01BH va
+       Canh_Bao_Dieu_Chinh).
+     * "Day thang sang Chung tu TT12 (Mau 01/BH)": Chuyen thang du lieu chuan sang
+       Phan 2 va tu dong mo ngay tab Mau 01/BH (XML) de ky nop luon.
+
+================================================================================
+PHAN 2: CHUNG TU TT12 - MAU 01/BH - KY PDF 02/BH
+================================================================================
+Muc dich: Lap, kiem tra, dong goi XML va ky so danh muc TT12 (Bang 1-6),
+Mau 01/BH (C79 / 7980a) va ky so anh chu ky/con dau tren file PDF Mau 02/BH.
+
+Gom 2 Tab con phia tren goc phai:
+
+--- TAB 2.1: DANH MUC TT12 & MAU 01/BH (XML) ---
+1) 8 Bieu mau ho tro:
+   - Bang 1: Danh muc bo phan chuyen mon (Khoa/Phong)
+   - Bang 2: Danh muc nhan luc (Nguoi hanh nghe)
+   - Bang 3: Danh muc Thuoc / Mau
+   - Bang 4: Danh muc Trang thiet bi y te (TBYT)
+   - Bang 5: Danh muc Dich vu ky thuat (DVKT)
+   - Bang 6: Danh muc TBYT dung cho DVKT (TBYT-DV)
+   - Mau 01/BH (C79): Bang tong hop 20 cot C79
+   - Mau 01/BH (7980a): Mau 01/BH nhap tu Excel 7980a (42 cot) hoac XML1
+
+2) Cac buoc thao tac:
+   - Buoc 1: Chon bieu mau can lam (hoac du lieu Mau 01/BH da duoc day tu
+     Phan 1 sang san).
+   - Buoc 2: Nap du lieu bang 1 trong 3 cach:
+     * "Mau Trong": Tai file Excel mau trang dung ten cot chuan.
+     * "Nhap Excel (.xlsx/.xls)": Nap file Excel co san (tich "Gop noi tiep"
+       neu muon gop nhieu file).
+     * "Import XML": Nap file XML danh muc/01BH co san hoac XML giam dinh (co
+       ho tro giai ma Base64 XML1 sang Mau 01/BH).
+   - Buoc 3: Chinh sua truc tiep tren luoi du lieu (them dong, xoa dong, tim
+     kiem nhanh, loc gia tri tung cot).
+   - Buoc 4: Quy tac chuan hoa tu dong:
+     * Rieng Mau 01/BH (C79 & 7980a): Tu dong chuan hoa ngay ve 12 so
+       `yyyyMMddHHmm`, tu dien `NAM_QT/THANG_QT`, chuan hoa `MA_LOAI_KCB` 2 chu
+       so (`01`, `03`...) va LAM TRON SO NGUYEN 6 cot tien (`< 0.5 -> 0`, `>= 0.5 -> 1`).
+     * Cac Bang 1-6 TT12 giu nguyen so thap phan (SO_LUONG, DON_GIA, TL_TT...).
+   - Buoc 5: Xuat XML hoac Ky so XML:
+     * Neu du lieu > 4.999 dong, he thong tu dong chia thanh nhieu bo file XML
+       (moi bo toi da 4.999 ho so).
+     * Chon CKS ("Ky SmartCA" + chon ho so CKS, hoac "Ky USB Token") -> Bam ky.
+     * Xem truoc XML va tai tung bo file XML da ky chuan XMLDSig 2 Reference.
+
+--- TAB 2.2: KY SO PDF (MAU 02/BH) ---
+1) Chon file PDF:
+   - Bam "Mo Bieu Mau Trong 02/BH.pdf" hoac chon file `.pdf` tu may tinh.
+   - Chuyen trang bang nut Trang truoc / Trang sau neu file co nhieu trang.
+2) Chen & chinh anh chu ky tay / con dau:
+   - Tai anh chu ky (JPG/PNG) vao cac o slot chu ky; phan mem co cong cu
+     tu dong tach nen thanh PNG trong suot (chinh duoc muc do tach nen).
+   - Keo tha truc tiep khung chu ky den vi tri mong muon tren trang PDF,
+     keo goc khung de phong to/thu nho kich thuoc hop ly.
+3) Ky so PDF & Tai ve:
+   - Chon SmartCA hoac USB Token -> Bam ky so PDF -> Tai ve file PDF da ky.
+
+================================================================================
+PHAN 3: HO SO CHUNG TU (TT25)
+================================================================================
+Muc dich: Tao, kiem tra, ky so va gui lien thong len Cong BHXH 8 loai giay to
+chung tu dien tu theo Thong tu 25.
+
+3.1. 8 loai chung tu ho tro:
+   - CT07 : Giay chung nhan nghi viec huong BHXH
+   - CT03 : Giay ra vien
+   - CT04 : Tom tat ho so benh an (HSBA)
+   - CT05 : Giay chung sinh
+   - CT06 : Giay nghi duong thai
+   - Mau 06 (GIAYDIEUTRINOITRU) : Giay xac nhan dieu tri noi tru
+   - Mau 09 (GIAYDIEUTRIVOSINH) : Giay xac nhan dieu tri vo sinh
+   - Mau 10 (GIAYSUCKHOEME)     : Giay xac nhan suc khoe nguoi me
+
+3.2. Cac buoc thuc hien:
+   - Buoc 1 - Thiet lap don vi & CKS (chi can lam 1 lan dau):
+     * Mo "Cau hinh CSKCB": Nhap Ma CSKCB, Ten don vi, Thu truong don vi...
+     * Mo "Cau hinh CKS / Lien thong": Cai dat VNPT SmartCA va tai khoan
+       ket noi Cong BHXH (Username / Password / API).
+   - Buoc 2 - Chon loai mau & Nap ho so:
+     * Chon mau can lap (VD: CT07, CT03...).
+     * Co the "Tai mau Excel" chuan de nhap lieu roi "Nhap Excel" hang loat,
+       hoac bam "+ Tao ho so" de nhap tay tung ca tren bieu mau.
+   - Buoc 3 - Kiem tra hop le (Validate):
+     * He thong tu dong kiem tra tung ho so; dong nao thieu truong bat buoc
+       hoac sai dinh dang ngay/the se hien canh bao de bam sua ngay.
+   - Buoc 4 - Xuat XML / Ky so / Gui Cong BHXH:
+     * Chon 1 hoac nhieu ho so -> Thuc hien:
+       - "Xuat XML": Tai file XML tung ho so hoac gop.
+       - "Ky so": Ky bang SmartCA hoac USB Token.
+       - "Gui Cong" / "Ky & Gui ngay": Ky so va gui thang len Cong BHXH, theo
+         doi trang thai phan hoi (Thanh cong / Loi tra ve) ngay tren danh sach.
+
+================================================================================
+PHAN 4: DOC VA KY XML 3176 - 3556 (15 BANG) & MAU 09/BH
+================================================================================
+Muc dich: Doc file XML giam dinh BHYT da xuat tu HIS, kiem tra loi theo chuan
+QD 3176 / QD 3556 tren du 15 bang, sua truc tiep, lap Mau 09/BH thu hoi/dieu
+chinh, ky so va gui len Cong giam dinh BHXH.
+
+4.1. Danh sach 15 Bang XML ho tro:
+   - XML1  (Bang 1): Tong hop KCB          - XML9  (Bang 9): Giay chung sinh
+   - XML2  (Bang 2): Chi tiet Thuoc        - XML10 (Bang 10): Nghi duong thai
+   - XML3  (Bang 3): Chi tiet DVKT & VTYT  - XML11 (Bang 11): Nghi huong BHXH
+   - XML4  (Bang 4): Dich vu Can lam sang  - XML12 (Bang 12): Giam dinh Y khoa
+   - XML5  (Bang 5): Dien bien lam sang    - XML13 (Bang 13): Giay chuyen tuyen
+   - XML6  (Bang 6): Ho so HIV/AIDS        - XML14 (Bang 14): Phieu hen kham lai
+   - XML7  (Bang 7): Giay ra vien          - XML15 (Bang 15): Dieu tri benh Lao
+   - XML8  (Bang 8): Tom tat HSBA
+
+4.2. Quy trinh thuc hien:
+   - Buoc 1 - Nap file XML:
+     * Bam tai file XML giam dinh (co the chon nhieu file, phan mem tu giai ma
+       Base64 ben trong `<NOIDUNGFILE>` va gop thanh 1 bo ho so).
+   - Buoc 2 - Chon chuan kiem tra & Tab "Bao loi":
+     * Chon phien ban chuan: `QD 3176` hoac `QD 3556`.
+     * Mo tab "Bao loi" de xem danh sach cac truong thieu/sai quy tac; bam vao
+       loi de nhay thang den bang va dong bi loi.
+   - Buoc 3 - Chinh sua & Tinh lai chi phi:
+     * Chuyen qua lai giua 15 tab Bang 1..15, loc/tim theo MA_LK/ten benh nhan,
+       sua truc tiep gia tri tren bang, them hoac xoa dong chi tiet.
+     * Khi sua tien/so luong o XML2, XML3 -> bam nut "Tinh lai chi phi" de he
+       thong tu dong cong lai cac cot tien tong hop tren XML1 cho khop.
+   - Buoc 4 - Lap & Gui "Mau 09/BH" (Dieu chinh / Thu hoi):
+     * Mo tab "Mau 09/BH" (hoac tao nhap nhanh tu ho so XML1 dang chon).
+     * Ghi ro noi dung dieu chinh/thu hoi (co danh dau so sanh truong bi sua).
+     * Ho tro: "Xuat Excel Mau 09/BH", "In PDF Mau 09/BH", va "Gui Mau 09/BH"
+       len Cong BHXH.
+   - Buoc 5 - Xuat XML / Ky so & Gui Cong Giam dinh:
+     * Bam "Xuat XML" de tai file XML da sua, hoac mo hop thoai Ky so -> chon
+       VNPT SmartCA (chon ho so CKS tuong ung) hoac USB Token -> Ky so XML va
+       bam Gui ho so len Cong BHXH.
+
+================================================================================
+PHAN 5: KHAM SUC KHOE (EMRHUB / API)
+================================================================================
+Muc dich: Nhap lieu, in giay/Word/Excel, dong goi XML chuan Bo Y te (7 bang),
+ky so 2 buoc va lien thong API len Cong KSK Quoc gia (EMRHub).
+
+5.1. Ho tro 3 nhom tuoi theo chuan BYT:
+   - Nguoi tu 18 tuoi tro len        (File mau: `Import_KSK_Tren 18.xlsm`)
+   - Tre em tu 6 den duoi 18 tuoi   (File mau: `Import_KSK_6 den Duoi 18.xlsm`)
+   - Tre em duoi 6 tuoi             (File mau: `Import_KSK_Duoi 6.xlsm`)
+
+5.2. Cac buoc thuc hien:
+   - Buoc 1 - Cau hinh EMRHub & CKS:
+     * Mo "Cau hinh KSK / EMRHub": Nhap thong tin ket noi API EMRHub va co so
+       kham benh.
+     * Mo "Cau hinh CKS": Thiet lap VNPT SmartCA neu ky tu xa.
+   - Buoc 2 - Nhap du lieu ho so KSK (3 cach):
+     * Cach 1 - Import Excel: Chon file Excel theo dung 1 trong 3 mau nhom tuoi.
+       Neu trong file co sheet Can lam sang (`DM_CanLamSang`, `CLS Nguoi lon`,
+       `CLS 6-18T`...), phan mem TU DONG doc va ghep ket qua CLS vao tung nguoi
+       theo `MA_LK`, `SO_CCCD` hoac `HO_TEN`.
+     * Cach 2 - Import XML: Nap file XML KSK da co de xem/sua/gui lai.
+     * Cach 3 - Nhap truc tiep tren Form dong & Danh sach cho kham:
+       Bam mo Form KSK theo nhom tuoi, dung nut dien nhanh cac chi so kham
+       binh thuong de nhap nhanh, luu vao Danh sach cho hoac Danh sach chinh.
+   - Buoc 3 - Xuat giay to, Word, In A4 & Excel:
+     * Chon ho so de: "Xuat Word (.docx)", "In giay KSK" (mau chuan A4),
+       hoac "Xuat Excel" (kem day du sheet Can lam sang).
+   - Buoc 4 - Dong goi XML, Ky so 2 buoc & Day API EMRHub:
+     * He thong tu dong xuat du 7 bang XML cho tung nhom tuoi (chuan hoa ngay
+       `yyyyMMddHHmm`, dung the `<BMI>` / `<CHI_SO_BMI>` tuy nhom tuoi, boc
+       `<![CDATA[...]]>` dung chuan XML9/XML11).
+     * Chon 1 hoac nhieu ho so -> Chon "Ky so" / "Gui EMRHub" / "Ky & Gui":
+       Thuc hien ky so 2 buoc chuan BYT bang SmartCA hoac USB Token va day
+       truc tiep len Cong EMRHub, nhan ket qua tra ve ngay tren bang.
+
+================================================================================
+PHU LUC: XU LY SU CO THUONG GAP
+================================================================================
+1. Khong ket noi duoc USB Token khi bam ky so:
+   - Kiem tra da cam USB Token va cai Driver cua nha cung cap CKS chua.
+   - Chay file `Chay_Ky_So_USB_Token.bat` voi quyen binh thuong/Administrator
+     va giu cua so den (terminal) do mo trong suot qua trinh ky so.
+
+2. Ky VNPT SmartCA khong thay thong bao xac nhan tren dien thoai:
+   - Kiem tra lai ho so SmartCA dang chon (neu don vi co nhieu CKS), kiem tra
+     User ID (CCCD/MST) trong "Cau hinh CKS" va mang Internet tren dien thoai.
+
+3. Day File Chuan BH01 sang Chung tu TT12 nhung chua thay du lieu:
+   - Dam bao bam nut "Day thang sang Chung tu TT12 (Mau 01/BH)" trong hop thoai
+     "Xuat File Chuan BH01"; he thong se tu dong mo dung Tab XML va chon san
+     "Mau 01/BH (C79)".
+
+4. Nho bam nham F5 khi dang lam do viec:
+   - Khong can nhap lai: du lieu cac phan van con trong bo nho tam cua phien.
+   - Chi khi tat han trinh duyet (hoac bam "Xoa tat ca") du lieu tam moi xoa.
+================================================================================
