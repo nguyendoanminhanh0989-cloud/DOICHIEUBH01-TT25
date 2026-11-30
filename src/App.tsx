@@ -368,7 +368,15 @@ export interface LoadedFileInfo {
 
 export type SortConfig = { key: keyof TemplateRow, dir: 'asc' | 'desc' } | null;
 
-const TableHeaders21 = ({ sortConfig, onSort }: { sortConfig?: SortConfig, onSort?: (key: keyof TemplateRow) => void }) => {
+const TableHeaders21 = ({
+  sortConfig,
+  onSort,
+  compact = false,
+}: {
+  sortConfig?: SortConfig;
+  onSort?: (key: keyof TemplateRow) => void;
+  compact?: boolean;
+}) => {
   const Header = ({
     title,
     columnKey,
@@ -385,7 +393,9 @@ const TableHeaders21 = ({ sortConfig, onSort }: { sortConfig?: SortConfig, onSor
     <th
       title={tooltip || String(columnKey)}
       className={cn(
-        'px-1.5 py-1.5 font-bold text-slate-600 whitespace-nowrap cursor-pointer hover:bg-slate-200 transition-colors text-[10px]',
+        compact
+          ? 'px-1 py-1.5 font-bold text-slate-600 whitespace-nowrap cursor-pointer hover:bg-slate-200 transition-colors text-[9.5px]'
+          : 'px-1.5 py-1.5 font-bold text-slate-600 whitespace-nowrap cursor-pointer hover:bg-slate-200 transition-colors text-[10px]',
         align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left',
         widthClass
       )}
@@ -409,27 +419,27 @@ const TableHeaders21 = ({ sortConfig, onSort }: { sortConfig?: SortConfig, onSor
 
   return (
     <>
-      <Header title="STT" columnKey="STT" align="center" widthClass="w-[38px]" />
-      <Header title="MA_LK" columnKey="MA_LK" widthClass="w-[86px]" />
-      <Header title="HO_TEN" columnKey="HO_TEN" widthClass="w-[152px]" />
-      <Header title="N.SINH" columnKey="NGAY_SINH" widthClass="w-[66px]" tooltip="NGAY_SINH" />
-      <Header title="GT" columnKey="GIOI_TINH" align="center" widthClass="w-[40px]" tooltip="GIOI_TINH" />
-      <Header title="MA_THE_BHYT" columnKey="MA_THE_BHYT" widthClass="w-[118px]" />
-      <Header title="MÃ BỆNH" columnKey="MA_BENH_CHINH" widthClass="w-[58px]" tooltip="MA_BENH_CHINH" />
-      <Header title="NGAY_VAO" columnKey="NGAY_VAO" widthClass="w-[88px]" />
-      <Header title="VAO_NT" columnKey="NGAY_VAO_NOI_TRU" widthClass="w-[88px]" tooltip="NGAY_VAO_NOI_TRU" />
-      <Header title="NGAY_RA" columnKey="NGAY_RA" widthClass="w-[88px]" />
-      <Header title="N_ĐT" columnKey="SO_NGAY_DTRI" align="center" widthClass="w-[44px]" tooltip="SO_NGAY_DTRI" />
-      <Header title="LOẠI" columnKey="MA_LOAI_KCB" align="center" widthClass="w-[42px]" tooltip="MA_LOAI_KCB" />
-      <Header title="T_CHI_BV" columnKey="T_TONGCHI_BV" align="right" widthClass="w-[78px]" tooltip="T_TONGCHI_BV" />
-      <Header title="T_CHI_BH" columnKey="T_TONGCHI_BH" align="right" widthClass="w-[78px]" tooltip="T_TONGCHI_BH" />
-      <Header title="T_BHTT" columnKey="T_BHTT" align="right" widthClass="w-[78px]" />
-      <Header title="T_BNCCT" columnKey="T_BNCCT" align="right" widthClass="w-[72px]" />
-      <Header title="T_BNTT" columnKey="T_BNTT" align="right" widthClass="w-[72px]" />
-      <Header title="N.KHÁC" columnKey="T_NGUONKHAC" align="right" widthClass="w-[64px]" tooltip="T_NGUONKHAC" />
-      <Header title="CSKCB" columnKey="MA_CSKCB" align="center" widthClass="w-[52px]" tooltip="MA_CSKCB" />
-      <Header title="NĂM" columnKey="NAM_QT" align="center" widthClass="w-[44px]" tooltip="NAM_QT" />
-      <Header title="THÁNG" columnKey="THANG_QT" align="center" widthClass="w-[44px]" tooltip="THANG_QT" />
+      <Header title="STT" columnKey="STT" align="center" widthClass={compact ? 'w-[30px]' : 'w-[38px]'} />
+      <Header title="MA_LK" columnKey="MA_LK" widthClass={compact ? 'max-w-[64px]' : 'w-[86px]'} />
+      <Header title="HO_TEN" columnKey="HO_TEN" widthClass={compact ? 'min-w-[116px]' : 'w-[152px]'} />
+      <Header title="N.SINH" columnKey="NGAY_SINH" widthClass={compact ? 'w-[58px]' : 'w-[66px]'} tooltip="NGAY_SINH" />
+      <Header title="GT" columnKey="GIOI_TINH" align="center" widthClass={compact ? 'w-[28px]' : 'w-[40px]'} tooltip="GIOI_TINH" />
+      <Header title="MA_THE_BHYT" columnKey="MA_THE_BHYT" widthClass={compact ? 'w-[104px]' : 'w-[118px]'} />
+      <Header title="MÃ BỆNH" columnKey="MA_BENH_CHINH" widthClass={compact ? 'w-[46px]' : 'w-[58px]'} tooltip="MA_BENH_CHINH" />
+      <Header title="NGAY_VAO" columnKey="NGAY_VAO" widthClass={compact ? 'w-[78px]' : 'w-[88px]'} />
+      <Header title="VAO_NT" columnKey="NGAY_VAO_NOI_TRU" widthClass={compact ? 'w-[78px]' : 'w-[88px]'} tooltip="NGAY_VAO_NOI_TRU" />
+      <Header title="NGAY_RA" columnKey="NGAY_RA" widthClass={compact ? 'w-[78px]' : 'w-[88px]'} />
+      <Header title="N_ĐT" columnKey="SO_NGAY_DTRI" align="center" widthClass={compact ? 'w-[32px]' : 'w-[44px]'} tooltip="SO_NGAY_DTRI" />
+      <Header title="LOẠI" columnKey="MA_LOAI_KCB" align="center" widthClass={compact ? 'w-[32px]' : 'w-[42px]'} tooltip="MA_LOAI_KCB" />
+      <Header title="T_CHI_BV" columnKey="T_TONGCHI_BV" align="right" widthClass={compact ? 'w-[64px]' : 'w-[78px]'} tooltip="T_TONGCHI_BV" />
+      <Header title="T_CHI_BH" columnKey="T_TONGCHI_BH" align="right" widthClass={compact ? 'w-[64px]' : 'w-[78px]'} tooltip="T_TONGCHI_BH" />
+      <Header title="T_BHTT" columnKey="T_BHTT" align="right" widthClass={compact ? 'w-[64px]' : 'w-[78px]'} />
+      <Header title="T_BNCCT" columnKey="T_BNCCT" align="right" widthClass={compact ? 'w-[54px]' : 'w-[72px]'} />
+      <Header title="T_BNTT" columnKey="T_BNTT" align="right" widthClass={compact ? 'w-[54px]' : 'w-[72px]'} />
+      <Header title="N.KHÁC" columnKey="T_NGUONKHAC" align="right" widthClass={compact ? 'w-[46px]' : 'w-[64px]'} tooltip="T_NGUONKHAC" />
+      <Header title="CSKCB" columnKey="MA_CSKCB" align="center" widthClass={compact ? 'w-[44px]' : 'w-[52px]'} tooltip="MA_CSKCB" />
+      <Header title="NĂM" columnKey="NAM_QT" align="center" widthClass={compact ? 'w-[36px]' : 'w-[44px]'} tooltip="NAM_QT" />
+      <Header title="THÁNG" columnKey="THANG_QT" align="center" widthClass={compact ? 'w-[36px]' : 'w-[44px]'} tooltip="THANG_QT" />
     </>
   );
 };
@@ -437,34 +447,39 @@ const TableHeaders21 = ({ sortConfig, onSort }: { sortConfig?: SortConfig, onSor
 const TableRow21 = ({
   row,
   onEdit,
+  compact = false,
 }: {
   row: TemplateRow;
   onEdit?: (field: keyof TemplateRow, value: string | number | null) => void;
+  compact?: boolean;
 }) => {
   if (!onEdit) {
+    const tdBase = compact
+      ? 'px-1 py-1 whitespace-nowrap text-[10px]'
+      : 'px-1.5 py-1 whitespace-nowrap';
     return (
       <>
-        <td className="px-1.5 py-1 whitespace-nowrap font-mono text-center w-[38px]">{row.STT}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap font-mono text-slate-500 max-w-[86px] truncate" title={row.MA_LK || ''}>{row.MA_LK}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap font-bold w-[152px]" title={row.HO_TEN || ''}>{row.HO_TEN}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap font-mono w-[66px]">{row.NGAY_SINH}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap text-center w-[40px]">{row.GIOI_TINH}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap font-mono w-[118px]">{row.MA_THE_BHYT}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap font-mono w-[58px]">{row.MA_BENH_CHINH}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap font-mono w-[88px]">{row.NGAY_VAO}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap font-mono w-[88px]">{row.NGAY_VAO_NOI_TRU}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap font-mono w-[88px]">{row.NGAY_RA}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap text-center w-[44px]">{row.SO_NGAY_DTRI}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap text-center w-[42px]">{row.MA_LOAI_KCB}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap text-right tabular-nums w-[78px]">{row.T_TONGCHI_BV !== null ? roundBh01Money(row.T_TONGCHI_BV).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap text-right tabular-nums font-bold text-indigo-600 w-[78px]">{row.T_TONGCHI_BH !== null ? roundBh01Money(row.T_TONGCHI_BH).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap text-right tabular-nums font-bold text-emerald-600 w-[78px]">{row.T_BHTT !== null ? roundBh01Money(row.T_BHTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap text-right tabular-nums w-[72px]">{row.T_BNCCT !== null ? roundBh01Money(row.T_BNCCT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap text-right tabular-nums w-[72px]">{row.T_BNTT !== null ? roundBh01Money(row.T_BNTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap text-right tabular-nums w-[64px]">{row.T_NGUONKHAC !== null ? roundBh01Money(row.T_NGUONKHAC).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap text-center font-mono w-[52px]">{row.MA_CSKCB}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap text-center w-[44px]">{row.NAM_QT}</td>
-        <td className="px-1.5 py-1 whitespace-nowrap text-center w-[44px]">{row.THANG_QT}</td>
+        <td className={cn(tdBase, 'font-mono text-center', compact ? 'w-[30px]' : 'w-[38px]')}>{row.STT}</td>
+        <td className={cn(tdBase, 'font-mono text-slate-500 truncate', compact ? 'max-w-[64px]' : 'max-w-[86px]')} title={row.MA_LK || ''}>{row.MA_LK}</td>
+        <td className={cn(tdBase, 'font-bold', compact ? 'min-w-[116px]' : 'w-[152px]')} title={row.HO_TEN || ''}>{row.HO_TEN}</td>
+        <td className={cn(tdBase, 'font-mono', compact ? 'w-[58px]' : 'w-[66px]')}>{row.NGAY_SINH}</td>
+        <td className={cn(tdBase, 'text-center', compact ? 'w-[28px]' : 'w-[40px]')}>{row.GIOI_TINH}</td>
+        <td className={cn(tdBase, 'font-mono', compact ? 'w-[104px]' : 'w-[118px]')}>{row.MA_THE_BHYT}</td>
+        <td className={cn(tdBase, 'font-mono', compact ? 'w-[46px]' : 'w-[58px]')}>{row.MA_BENH_CHINH}</td>
+        <td className={cn(tdBase, 'font-mono', compact ? 'w-[78px]' : 'w-[88px]')}>{row.NGAY_VAO}</td>
+        <td className={cn(tdBase, 'font-mono', compact ? 'w-[78px]' : 'w-[88px]')}>{row.NGAY_VAO_NOI_TRU}</td>
+        <td className={cn(tdBase, 'font-mono', compact ? 'w-[78px]' : 'w-[88px]')}>{row.NGAY_RA}</td>
+        <td className={cn(tdBase, 'text-center', compact ? 'w-[32px]' : 'w-[44px]')}>{row.SO_NGAY_DTRI}</td>
+        <td className={cn(tdBase, 'text-center', compact ? 'w-[32px]' : 'w-[42px]')}>{row.MA_LOAI_KCB}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[64px]' : 'w-[78px]')}>{row.T_TONGCHI_BV !== null ? roundBh01Money(row.T_TONGCHI_BV).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums font-bold text-indigo-600', compact ? 'w-[64px]' : 'w-[78px]')}>{row.T_TONGCHI_BH !== null ? roundBh01Money(row.T_TONGCHI_BH).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums font-bold text-emerald-600', compact ? 'w-[64px]' : 'w-[78px]')}>{row.T_BHTT !== null ? roundBh01Money(row.T_BHTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[54px]' : 'w-[72px]')}>{row.T_BNCCT !== null ? roundBh01Money(row.T_BNCCT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[54px]' : 'w-[72px]')}>{row.T_BNTT !== null ? roundBh01Money(row.T_BNTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[46px]' : 'w-[64px]')}>{row.T_NGUONKHAC !== null ? roundBh01Money(row.T_NGUONKHAC).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className={cn(tdBase, 'text-center font-mono', compact ? 'w-[44px]' : 'w-[52px]')}>{row.MA_CSKCB}</td>
+        <td className={cn(tdBase, 'text-center', compact ? 'w-[36px]' : 'w-[44px]')}>{row.NAM_QT}</td>
+        <td className={cn(tdBase, 'text-center', compact ? 'w-[36px]' : 'w-[44px]')}>{row.THANG_QT}</td>
       </>
     );
   }
@@ -3024,35 +3039,58 @@ export default function App() {
               {/* Data Table */}
               <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left border-collapse">
+                  <table className="w-full text-[10px] text-left border-collapse">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200">
-                        <th className="px-3 py-4 font-bold text-slate-600 uppercase tracking-widest text-[11px] sticky left-0 bg-slate-50 z-20 whitespace-nowrap">Trạng thái Lỗi</th>
-                        <th className="px-3 py-4 font-bold text-slate-600 uppercase tracking-widest text-[11px] whitespace-nowrap">Chi tiết (Dòng 1: HIS | Dòng 2: BHXH)</th>
-                        <TableHeaders21 />
+                        <th
+                          title="Trạng thái đối chiếu & Nút sửa"
+                          className="px-1.5 py-1.5 font-bold text-slate-600 uppercase text-[9.5px] sticky left-0 bg-slate-50 z-20 whitespace-nowrap"
+                        >
+                          Trạng thái
+                        </th>
+                        <th
+                          title="Chi tiết đối chiếu (Dòng 1: HIS | Dòng 2: BHXH)"
+                          className="px-1.5 py-1.5 font-bold text-slate-600 uppercase text-[9.5px] whitespace-nowrap"
+                        >
+                          Chi tiết
+                        </th>
+                        <TableHeaders21 compact />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {resultsDisplayMeta.items.map((res, i) => {
                         const item = res.hisItem || res.bhxhItem;
+                        const statusFullLabel =
+                          res.type === 'MATCH'
+                            ? 'KHỚP DỮ LIỆU'
+                            : res.type === 'MISSING_BHXH'
+                            ? 'BHXH THIẾU (CHỈ CÓ HIS)'
+                            : res.type === 'MISSING_HIS'
+                            ? 'HIS THIẾU (BHXH DƯ)'
+                            : res.type === 'DISCREPANCY'
+                            ? 'SAI LỆCH'
+                            : 'CẢNH BÁO';
                         return (
                           <React.Fragment key={resultsDisplayMeta.start + i}>
                             <tr className="hover:bg-slate-50/50 transition-colors bg-white">
-                              <td className="px-3 py-4 sticky left-0 bg-white z-10 shadow-[1px_0_0_0_#f1f5f9]">
-                                <div className="flex items-center gap-1.5">
-                                  <span className={cn(
-                                    "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest whitespace-nowrap",
-                                    res.type === 'MATCH' && "bg-emerald-50 text-emerald-700",
-                                    res.type === 'MISSING_BHXH' && "bg-rose-50 text-rose-700",
-                                    res.type === 'MISSING_HIS' && "bg-amber-50 text-amber-700",
-                                    res.type === 'DISCREPANCY' && "bg-blue-50 text-blue-700",
-                                  )}>
-                                    {res.type === 'MATCH' && <CheckCircle2 className="w-3 h-3" />}
-                                    {res.type === 'MISSING_BHXH' && <XCircle className="w-3 h-3" />}
-                                    {res.type === 'MISSING_HIS' && <AlertCircle className="w-3 h-3" />}
+                              <td className="px-1.5 py-1 sticky left-0 bg-white z-10 shadow-[1px_0_0_0_#f1f5f9]">
+                                <div className="flex items-center gap-1">
+                                  <span
+                                    title={statusFullLabel}
+                                    className={cn(
+                                      "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-normal whitespace-nowrap",
+                                      res.type === 'MATCH' && "bg-emerald-50 text-emerald-700",
+                                      res.type === 'MISSING_BHXH' && "bg-rose-50 text-rose-700",
+                                      res.type === 'MISSING_HIS' && "bg-amber-50 text-amber-700",
+                                      res.type === 'DISCREPANCY' && "bg-blue-50 text-blue-700",
+                                    )}
+                                  >
+                                    {res.type === 'MATCH' && <CheckCircle2 className="w-2.5 h-2.5" />}
+                                    {res.type === 'MISSING_BHXH' && <XCircle className="w-2.5 h-2.5" />}
+                                    {res.type === 'MISSING_HIS' && <AlertCircle className="w-2.5 h-2.5" />}
                                     {res.type === 'MATCH' && 'KHỚP'}
-                                    {res.type === 'MISSING_BHXH' && 'BHXH THIẾU (CHỈ CÓ HIS)'}
-                                    {res.type === 'MISSING_HIS' && 'HIS THIẾU (BHXH DƯ)'}
+                                    {res.type === 'MISSING_BHXH' && 'THIẾU BHXH'}
+                                    {res.type === 'MISSING_HIS' && 'THIẾU HIS'}
                                     {res.type === 'DISCREPANCY' && 'SAI LỆCH'}
                                     {res.type === 'WARNING' && 'CẢNH BÁO'}
                                   </span>
@@ -3065,27 +3103,27 @@ export default function App() {
                                         setHisSearch(query);
                                         setActiveTab('upload');
                                       }}
-                                      className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-bold whitespace-nowrap cursor-pointer"
+                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[9.5px] font-bold whitespace-nowrap cursor-pointer"
                                       title="Chuyển về tab Nhập File Dữ Liệu và lọc đúng bệnh nhân này để chỉnh sửa"
                                     >
-                                      <Edit3 className="w-3 h-3" />
+                                      <Edit3 className="w-2.5 h-2.5" />
                                       Sửa
                                     </button>
                                   )}
                                 </div>
                               </td>
-                              <td className="px-3 py-3 text-[11px] max-w-md leading-snug align-top">
+                              <td className="px-1.5 py-1 text-[10px] max-w-[160px] leading-tight align-middle">
                                 {res.type === 'MATCH' ? (
                                   <span className="text-emerald-700 font-medium italic">
                                     {res.details.join(', ')}
                                   </span>
                                 ) : (
-                                  <div className="flex flex-col gap-1">
+                                  <div className="flex flex-col gap-0.5">
                                     {res.details.map((d, dIdx) => (
                                       <span
                                         key={dIdx}
                                         className={cn(
-                                          'inline-block px-2 py-0.5 rounded-md border text-[11px] font-medium leading-snug',
+                                          'inline-block px-1.5 py-0.5 rounded border text-[9.5px] font-medium leading-tight',
                                           res.type === 'MISSING_BHXH'
                                             ? 'bg-rose-50/80 border-rose-200 text-rose-800'
                                             : res.type === 'MISSING_HIS'
@@ -3099,19 +3137,19 @@ export default function App() {
                                   </div>
                                 )}
                               </td>
-                              {item && <TableRow21 row={item} />}
+                              {item && <TableRow21 row={item} compact />}
                             </tr>
                             
                             {/* Nếu là sai lệch, in thêm dòng thứ 2 cho rõ */}
                             {res.type === 'DISCREPANCY' && res.hisItem && res.bhxhItem && (
                               <tr className="bg-red-50/30 hover:bg-red-50/50 transition-colors">
-                                <td className="px-3 py-2 sticky left-0 bg-red-50/30 z-10 shadow-[1px_0_0_0_#f1f5f9] text-[10px] text-slate-400 italic text-right border-t border-dashed border-red-100">
-                                  Dòng đối chiếu BHXH ↳
+                                <td className="px-1.5 py-1 sticky left-0 bg-red-50/30 z-10 shadow-[1px_0_0_0_#f1f5f9] text-[9.5px] text-slate-400 italic text-right border-t border-dashed border-red-100 whitespace-nowrap">
+                                  Dòng BHXH ↳
                                 </td>
-                                <td className="px-3 py-2 text-[10px] text-slate-400 italic border-t border-dashed border-red-100">
-                                  Chỉ ra sự khác biệt
+                                <td className="px-1.5 py-1 text-[9.5px] text-slate-400 italic border-t border-dashed border-red-100 whitespace-nowrap">
+                                  Đối chiếu BHXH
                                 </td>
-                                <TableRow21 row={res.bhxhItem} />
+                                <TableRow21 row={res.bhxhItem} compact />
                               </tr>
                             )}
                           </React.Fragment>
