@@ -4,6 +4,7 @@ import {
   normalizeLoaiKcb,
   normalizeMaLk,
   normalizeNameForKey,
+  roundBh01Money,
 } from './data-utils';
 
 export interface Bh01RowMeta {
@@ -31,7 +32,7 @@ export const getBh01RowMeta = (row: TemplateRow): Bh01RowMeta => {
   const ngayRaDay = ngayRaFull.substring(0, 8);
   const ngayVaoDay = (row.NGAY_VAO || '').replace(/\D/g, '').substring(0, 8);
   const loaiKcb = normalizeLoaiKcb(row.MA_LOAI_KCB);
-  const tongChi = Math.round(getRowTongChi(row));
+  const tongChi = roundBh01Money(getRowTongChi(row));
   const maThe = (row.MA_THE_BHYT || '').trim().toUpperCase();
   return {
     maLk,

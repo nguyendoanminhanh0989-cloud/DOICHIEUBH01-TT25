@@ -15,6 +15,7 @@ import {
 } from './vnptSmartCaService';
 import { signXmlWithUsbToken } from './localTokenSignerService';
 import { prepareXmlForSigning } from './xmlBuilder';
+import { parseLocaleNumber, roundBh01Money } from './data-utils';
 
 export interface TT12TableConfig {
   tableCode: string;
@@ -396,6 +397,28 @@ function isNumericMoneyColumn(colName: string): boolean {
     u.includes('LIEU_') ||
     u.includes('TL_')
   );
+}
+
+const BH01_MONEY_COL_SET = new Set([
+  'T_TONGCHI_BV',
+  'T_TONGCHI_BH',
+  'T_BHTT',
+  'T_BNCCT',
+  'T_BNTT',
+  'T_NGUONKHAC',
+]);
+
+/**
+ * Làm tròn chuẩn số tiền BH01 về số nguyên (< 0.5 -> 0, >= 0.5 -> 1, không có số lẻ).
+ */
+export function format01BhMoneyValue(rawVal: any): string {
+  const s = String(rawVal ?? '').trim();
+  if (!s) return '';
+  const parsed = parseLocaleNumber(rawVal);
+  if (parsed !== null) {
+    return String(roundBh01Money(parsed));
+  }
+  return s;
 }
 
 function formatNumericValue(rawVal: any): string {
@@ -910,22 +933,25 @@ export function normalizeAndEnrichRow(
   }
 
   // 2. Chuẩn hóa từng trường dữ liệu theo quy định
+  const is01Bh = config.tableCode.includes('01BH');
   for (const col of Object.keys(mapped)) {
     let val = mapped[col] ?? '';
-    if (isNumericMoneyColumn(col)) {
+    if (is01Bh && BH01_MONEY_COL_SET.has(col.toUpperCase())) {
+      val = format01BhMoneyValue(val);
+    } else if (isNumericMoneyColumn(col)) {
       val = formatNumericValue(val);
     }
     if (col.toUpperCase() === 'MA_LOAI_KCB' && val.length === 1 && /^\d$/.test(val)) {
       val = '0' + val;
     }
-    if (config.tableCode.includes('01BH') && col.toUpperCase().startsWith('NGAY_') && val) {
+    if (is01Bh && col.toUpperCase().startsWith('NGAY_') && val) {
       val = format01BhDateValue(val);
     }
     mapped[col] = val;
   }
 
   // 3. Tự động chuẩn hóa & bù đắp dữ liệu thiếu cho cả Mẫu 01/BH (C79) và Mẫu 01/BH (7980a)
-  if (config.tableCode.includes('01BH')) {
+  if (is01Bh) {
     // GIOI_TINH: chuẩn hóa Nam -> 1, Nữ -> 2 nếu người dùng nhập chữ
     const gt = (mapped.GIOI_TINH || '').trim().toUpperCase();
     if (gt === 'NAM' || gt === 'M') mapped.GIOI_TINH = '1';
@@ -946,7 +972,7 @@ export function normalizeAndEnrichRow(
       mapped.MA_LOAI_KCB = '0' + mlkcb;
     }
 
-    // Các trường số tiền của 01/BH: mặc định "0" nếu trống, định dạng số thập phân gọn chuẩn (0.##)
+    // Các trường số tiền của 01/BH: mặc định "0" nếu trống, làm tròn về số nguyên (< 0.5 -> 0, >= 0.5 -> 1)
     const moneyFields = [
       'T_TONGCHI_BV',
       'T_TONGCHI_BH',
@@ -956,7 +982,7 @@ export function normalizeAndEnrichRow(
       'T_NGUONKHAC',
     ] as const;
     for (const mf of moneyFields) {
-      const formatted = formatNumericValue(mapped[mf]);
+      const formatted = format01BhMoneyValue(mapped[mf]);
       mapped[mf] = formatted !== '' ? formatted : '0';
     }
 
@@ -969,9 +995,9 @@ export function normalizeAndEnrichRow(
     if (curTongChiBh === 0) {
       const sumBh = bhtt + bncct;
       if (sumBh > 0) {
-        mapped.T_TONGCHI_BH = formatNumericValue(sumBh);
+        mapped.T_TONGCHI_BH = format01BhMoneyValue(sumBh);
       } else if (tongChiBv > 0) {
-        mapped.T_TONGCHI_BH = formatNumericValue(tongChiBv);
+        mapped.T_TONGCHI_BH = format01BhMoneyValue(tongChiBv);
       } else {
         mapped.T_TONGCHI_BH = '0';
       }
@@ -1632,7 +1658,12 @@ export function buildTt12Xml(
       const thuocPxTags: { tag: string; val: string }[] = [];
 
       for (const colName of columns) {
-        const val = colName in row ? String(row[colName] ?? '').trim() : (normalized[colName] ?? '');
+        const is01BhMoney = config.tableCode.includes('01BH') && BH01_MONEY_COL_SET.has(colName.toUpperCase());
+        const val = is01BhMoney
+          ? (normalized[colName] ?? '0')
+          : colName in row
+            ? String(row[colName] ?? '').trim()
+            : (normalized[colName] ?? '');
         if (colName.startsWith('THUOCPX_')) {
           const actualTagName = colName.substring('THUOCPX_'.length);
           thuocPxTags.push({ tag: actualTagName, val });

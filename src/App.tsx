@@ -44,6 +44,9 @@ import {
   normalizeNameForKey,
   extractBirthYear,
   normalizeLoaiKcb,
+  roundBh01Money,
+  roundBh01MoneyNullable,
+  roundTemplateRowMoney,
 } from './lib/data-utils';
 import { getRowTongChi, matchBh01Records } from './lib/bh01Matcher';
 import {
@@ -171,13 +174,10 @@ const parseEditedNumber = (raw: string): number | null => {
   return isNaN(num) ? null : num;
 };
 
-const formatBh01Amount = (val: number): string => {
-  const rounded = Math.round(val * 100) / 100 || 0;
-  return rounded.toLocaleString('vi-VN', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+const formatBh01Amount = (val: number): string =>
+  roundBh01Money(val).toLocaleString('vi-VN', {
+    maximumFractionDigits: 0,
   });
-};
 
 interface Bh01PaymentSummary {
   count: number;
@@ -193,23 +193,24 @@ interface Bh01PaymentSummary {
 const computeBh01PaymentSummary = (rows: TemplateRow[]): Bh01PaymentSummary =>
   rows.reduce<Bh01PaymentSummary>(
     (acc, row) => {
-      const chiBv =
+      const chiBv = roundBh01Money(
         row.T_TONGCHI_BV !== null && row.T_TONGCHI_BV !== undefined
           ? row.T_TONGCHI_BV
-          : (row.T_TONGCHI_BH ?? 0);
-      const chiBh = row.T_TONGCHI_BH ?? 0;
-      const bnttRaw = row.T_BNTT ?? 0;
-      const bncct = row.T_BNCCT ?? 0;
-      const bhtt = row.T_BHTT ?? 0;
-      const nguonKhac = row.T_NGUONKHAC ?? 0;
+          : (row.T_TONGCHI_BH ?? 0)
+      );
+      const chiBh = roundBh01Money(row.T_TONGCHI_BH ?? 0);
+      const bnttRaw = roundBh01Money(row.T_BNTT ?? 0);
+      const bncct = roundBh01Money(row.T_BNCCT ?? 0);
+      const bhtt = roundBh01Money(row.T_BHTT ?? 0);
+      const nguonKhac = roundBh01Money(row.T_NGUONKHAC ?? 0);
       acc.count += 1;
-      acc.tongChiBv += Number.isFinite(chiBv) ? chiBv : 0;
-      acc.tongChiBh += Number.isFinite(chiBh) ? chiBh : 0;
-      acc.bnttRaw += Number.isFinite(bnttRaw) ? bnttRaw : 0;
-      acc.bncct += Number.isFinite(bncct) ? bncct : 0;
-      acc.bntt += (Number.isFinite(bnttRaw) ? bnttRaw : 0) + (Number.isFinite(bncct) ? bncct : 0);
-      acc.bhtt += Number.isFinite(bhtt) ? bhtt : 0;
-      acc.nguonKhac += Number.isFinite(nguonKhac) ? nguonKhac : 0;
+      acc.tongChiBv += chiBv;
+      acc.tongChiBh += chiBh;
+      acc.bnttRaw += bnttRaw;
+      acc.bncct += bncct;
+      acc.bntt += bnttRaw + bncct;
+      acc.bhtt += bhtt;
+      acc.nguonKhac += nguonKhac;
       return acc;
     },
     { count: 0, tongChiBv: 0, tongChiBh: 0, bnttRaw: 0, bncct: 0, bntt: 0, bhtt: 0, nguonKhac: 0 }
@@ -315,13 +316,13 @@ const NumericEditableCell = ({
         isFocused
           ? draft
           : value !== null && value !== undefined
-            ? value.toLocaleString('vi-VN')
+            ? roundBh01Money(value).toLocaleString('vi-VN', { maximumFractionDigits: 0 })
             : ''
       }
       placeholder="-"
       onFocus={() => {
         setIsFocused(true);
-        setDraft(value !== null && value !== undefined ? String(value) : '');
+        setDraft(value !== null && value !== undefined ? String(roundBh01Money(value)) : '');
       }}
       onChange={e => {
         const raw = e.target.value;
@@ -335,7 +336,15 @@ const NumericEditableCell = ({
           }
         }
       }}
-      onBlur={() => setIsFocused(false)}
+      onBlur={() => {
+        setIsFocused(false);
+        if (draft.trim() !== '') {
+          const parsed = parseEditedNumber(draft);
+          if (parsed !== null) {
+            onChange(roundBh01Money(parsed));
+          }
+        }
+      }}
       className={cn(
         'w-full min-w-[82px] text-right bg-transparent focus:bg-amber-50 focus:outline-none focus:ring-1 focus:ring-indigo-500 rounded px-1 py-0.5 tabular-nums',
         className
@@ -424,12 +433,12 @@ const TableRow21 = ({
         <td className="px-3 py-1.5 whitespace-nowrap font-mono">{row.NGAY_RA}</td>
         <td className="px-3 py-1.5 whitespace-nowrap">{row.SO_NGAY_DTRI}</td>
         <td className="px-3 py-1.5 whitespace-nowrap">{row.MA_LOAI_KCB}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap text-right">{row.T_TONGCHI_BV !== null ? row.T_TONGCHI_BV.toLocaleString() : '-'}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap text-right font-bold text-indigo-600">{row.T_TONGCHI_BH !== null ? row.T_TONGCHI_BH.toLocaleString() : '-'}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap text-right font-bold text-emerald-600">{row.T_BHTT !== null ? row.T_BHTT.toLocaleString() : '-'}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap text-right">{row.T_BNCCT !== null ? row.T_BNCCT.toLocaleString() : '-'}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap text-right">{row.T_BNTT !== null ? row.T_BNTT.toLocaleString() : '-'}</td>
-        <td className="px-3 py-1.5 whitespace-nowrap text-right">{row.T_NGUONKHAC !== null ? row.T_NGUONKHAC.toLocaleString() : '-'}</td>
+        <td className="px-3 py-1.5 whitespace-nowrap text-right">{row.T_TONGCHI_BV !== null ? roundBh01Money(row.T_TONGCHI_BV).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className="px-3 py-1.5 whitespace-nowrap text-right font-bold text-indigo-600">{row.T_TONGCHI_BH !== null ? roundBh01Money(row.T_TONGCHI_BH).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className="px-3 py-1.5 whitespace-nowrap text-right font-bold text-emerald-600">{row.T_BHTT !== null ? roundBh01Money(row.T_BHTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className="px-3 py-1.5 whitespace-nowrap text-right">{row.T_BNCCT !== null ? roundBh01Money(row.T_BNCCT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className="px-3 py-1.5 whitespace-nowrap text-right">{row.T_BNTT !== null ? roundBh01Money(row.T_BNTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className="px-3 py-1.5 whitespace-nowrap text-right">{row.T_NGUONKHAC !== null ? roundBh01Money(row.T_NGUONKHAC).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
         <td className="px-3 py-1.5 whitespace-nowrap">{row.MA_CSKCB}</td>
         <td className="px-3 py-1.5 whitespace-nowrap">{row.NAM_QT}</td>
         <td className="px-3 py-1.5 whitespace-nowrap">{row.THANG_QT}</td>
@@ -702,7 +711,7 @@ export default function App() {
   const [bhxhData, setBhxhData] = useState<any[]>([]);
   const [hisData, setHisData] = useState<any[]>([]);
   const [showBh01StandardModal, setShowBh01StandardModal] = useState(false);
-  const [includeMissingHisInBh01, setIncludeMissingHisInBh01] = useState(false);
+  const [includeMissingBhxhInBh01, setIncludeMissingBhxhInBh01] = useState(false);
 
   useEffect(() => {
     setSessionSync('app_main_tab', mainTab);
@@ -953,13 +962,25 @@ export default function App() {
         if (cached) {
           if (Array.isArray(cached.bhxhData)) setBhxhData(cached.bhxhData);
           if (Array.isArray(cached.hisData)) setHisData(cached.hisData);
-          if (Array.isArray(cached.bhxhConverted)) setBhxhConverted(ensureSequentialStt(cached.bhxhConverted));
-          if (Array.isArray(cached.hisConverted)) setHisConverted(ensureSequentialStt(cached.hisConverted));
+          if (Array.isArray(cached.bhxhConverted)) {
+            setBhxhConverted(ensureSequentialStt(cached.bhxhConverted.map(roundTemplateRowMoney)));
+          }
+          if (Array.isArray(cached.hisConverted)) {
+            setHisConverted(ensureSequentialStt(cached.hisConverted.map(roundTemplateRowMoney)));
+          }
           if (cached.bhxhMapping) setBhxhMapping(cached.bhxhMapping);
           if (cached.hisMapping) setHisMapping(cached.hisMapping);
           if (Array.isArray(cached.bhxhFiles)) setBhxhFiles(cached.bhxhFiles);
           if (Array.isArray(cached.hisFiles)) setHisFiles(cached.hisFiles);
-          if (Array.isArray(cached.results)) setResults(cached.results);
+          if (Array.isArray(cached.results)) {
+            setResults(
+              cached.results.map(r => ({
+                ...r,
+                hisItem: r.hisItem ? roundTemplateRowMoney(r.hisItem) : undefined,
+                bhxhItem: r.bhxhItem ? roundTemplateRowMoney(r.bhxhItem) : undefined,
+              }))
+            );
+          }
           if (cached.summary) setSummary(cached.summary);
           if (cached.activeTab) setActiveTab(cached.activeTab);
           if (cached.filterType) setFilterType(cached.filterType);
@@ -1346,12 +1367,14 @@ export default function App() {
         const discrepancies: string[] = [];
 
         const compareNum = (a: number | null, b: number | null, label: string) => {
-          const diff = (a ?? 0) - (b ?? 0);
-          if ((a !== null || b !== null) && Math.abs(diff) > 0.01) {
-            const diffFormatted = Math.round(Math.abs(diff) * 100) / 100;
+          const rA = roundBh01MoneyNullable(a);
+          const rB = roundBh01MoneyNullable(b);
+          const diff = (rA ?? 0) - (rB ?? 0);
+          if ((rA !== null || rB !== null) && diff !== 0) {
+            const diffFormatted = Math.abs(diff);
             const sign = diff > 0 ? '+' : '-';
             discrepancies.push(
-              `${label} lệch: HIS(${a !== null ? a.toLocaleString('vi-VN') : 'trống'}) vs BHXH(${b !== null ? b.toLocaleString('vi-VN') : 'trống'}) (Lệch: ${sign}${diffFormatted.toLocaleString('vi-VN')})`
+              `${label} lệch: HIS(${rA !== null ? rA.toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : 'trống'}) vs BHXH(${rB !== null ? rB.toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : 'trống'}) (Lệch: ${sign}${diffFormatted.toLocaleString('vi-VN', { maximumFractionDigits: 0 })})`
             );
           }
         };
@@ -1489,7 +1512,7 @@ export default function App() {
           const otherTypes = dayKey
             ? [...(bhxhLoaiByPatientDay.get(dayKey) || [])].filter(t => t !== m.loaiKcb)
             : [];
-          const baseMsg = `Bên BHXH thiếu hồ sơ này (chỉ có trên HIS) — ${hisRow.HO_TEN || '—'} | Thẻ: ${hisRow.MA_THE_BHYT || '—'} | Loại KCB: ${m.loaiKcb || '—'} | Ngày ra: ${formatDateForDisplay(hisRow.NGAY_RA || hisRow.NGAY_VAO)} | Tổng chi: ${getRowTongChi(hisRow).toLocaleString('vi-VN')}`;
+          const baseMsg = `Bên BHXH thiếu hồ sơ này (chỉ có trên HIS) — ${hisRow.HO_TEN || '—'} | Thẻ: ${hisRow.MA_THE_BHYT || '—'} | Loại KCB: ${m.loaiKcb || '—'} | Ngày ra: ${formatDateForDisplay(hisRow.NGAY_RA || hisRow.NGAY_VAO)} | Tổng chi: ${formatBh01Amount(getRowTongChi(hisRow))}`;
           const msg =
             otherTypes.length > 0
               ? `${baseMsg} (Lưu ý: trên BHXH cùng ngày có Loại KCB: ${otherTypes.join(', ')})`
@@ -1514,7 +1537,7 @@ export default function App() {
           const otherTypes = dayKey
             ? [...(hisLoaiByPatientDay.get(dayKey) || [])].filter(t => t !== m.loaiKcb)
             : [];
-          const baseMsg = `Bên HIS thiếu hồ sơ này (bên BHXH đang dư) — ${bhxhRow.HO_TEN || '—'} | Thẻ: ${bhxhRow.MA_THE_BHYT || '—'} | Loại KCB: ${m.loaiKcb || '—'} | Ngày ra: ${formatDateForDisplay(bhxhRow.NGAY_RA || bhxhRow.NGAY_VAO)} | Tổng chi: ${getRowTongChi(bhxhRow).toLocaleString('vi-VN')}`;
+          const baseMsg = `Bên HIS thiếu hồ sơ này (bên BHXH đang dư) — ${bhxhRow.HO_TEN || '—'} | Thẻ: ${bhxhRow.MA_THE_BHYT || '—'} | Loại KCB: ${m.loaiKcb || '—'} | Ngày ra: ${formatDateForDisplay(bhxhRow.NGAY_RA || bhxhRow.NGAY_VAO)} | Tổng chi: ${formatBh01Amount(getRowTongChi(bhxhRow))}`;
           const msg =
             otherTypes.length > 0
               ? `${baseMsg} (Lưu ý: trên HIS cùng ngày có Loại KCB: ${otherTypes.join(', ')})`
@@ -1605,12 +1628,12 @@ export default function App() {
           NGAY_RA: item.NGAY_RA,
           SO_NGAY_DTRI: item.SO_NGAY_DTRI,
           MA_LOAI_KCB: item.MA_LOAI_KCB,
-          T_TONGCHI_BV: item.T_TONGCHI_BV,
-          T_TONGCHI_BH: item.T_TONGCHI_BH,
-          T_BHTT: item.T_BHTT,
-          T_BNCCT: item.T_BNCCT,
-          T_BNTT: item.T_BNTT,
-          T_NGUONKHAC: item.T_NGUONKHAC,
+          T_TONGCHI_BV: roundBh01MoneyNullable(item.T_TONGCHI_BV),
+          T_TONGCHI_BH: roundBh01MoneyNullable(item.T_TONGCHI_BH),
+          T_BHTT: roundBh01MoneyNullable(item.T_BHTT),
+          T_BNCCT: roundBh01MoneyNullable(item.T_BNCCT),
+          T_BNTT: roundBh01MoneyNullable(item.T_BNTT),
+          T_NGUONKHAC: roundBh01MoneyNullable(item.T_NGUONKHAC),
           MA_CSKCB: item.MA_CSKCB,
           NAM_QT: item.NAM_QT,
           THANG_QT: item.THANG_QT,
@@ -1741,8 +1764,8 @@ export default function App() {
 
   const bh01StandardDataset = useMemo(() => {
     if (!showBh01StandardModal || results.length === 0) return null;
-    return buildStandardBh01Dataset(results, includeMissingHisInBh01);
-  }, [showBh01StandardModal, results, includeMissingHisInBh01]);
+    return buildStandardBh01Dataset(results, includeMissingBhxhInBh01);
+  }, [showBh01StandardModal, results, includeMissingBhxhInBh01]);
 
   const handlePushStandardBh01ToTt12 = async () => {
     if (!bh01StandardDataset || bh01StandardDataset.rows.length === 0) return;
@@ -2623,8 +2646,7 @@ export default function App() {
                 const diffChi = bhxhTotalPayment.tongChiBv - hisTotalPayment.tongChiBv;
                 const diffBntt = bhxhTotalPayment.bntt - hisTotalPayment.bntt;
                 const diffBhtt = bhxhTotalPayment.bhtt - hisTotalPayment.bhtt;
-                const hasDiff =
-                  Math.abs(diffChi) > 0.01 || Math.abs(diffBntt) > 0.01 || Math.abs(diffBhtt) > 0.01;
+                const hasDiff = diffChi !== 0 || diffBntt !== 0 || diffBhtt !== 0;
                 return (
                   <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2634,13 +2656,13 @@ export default function App() {
                       {hasDiff ? (
                         <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg tabular-nums">
                           <span>Chênh lệch (BHXH - HIS):</span>
-                          {Math.abs(diffChi) > 0.01 && (
+                          {diffChi !== 0 && (
                             <span>Tổng chi: {diffChi > 0 ? '+' : ''}{formatBh01Amount(diffChi)}</span>
                           )}
-                          {Math.abs(diffBntt) > 0.01 && (
+                          {diffBntt !== 0 && (
                             <span>BNTT: {diffBntt > 0 ? '+' : ''}{formatBh01Amount(diffBntt)}</span>
                           )}
-                          {Math.abs(diffBhtt) > 0.01 && (
+                          {diffBhtt !== 0 && (
                             <span>BHTT: {diffBhtt > 0 ? '+' : ''}{formatBh01Amount(diffBhtt)}</span>
                           )}
                         </div>
@@ -2801,10 +2823,11 @@ export default function App() {
                   const renderMissingItem = (res: ComparisonResult, idx: number, accent: 'rose' | 'amber') => {
                     const row = res.hisItem || res.bhxhItem;
                     if (!row) return null;
-                    const tongChi =
+                    const tongChi = roundBh01Money(
                       row.T_TONGCHI_BV !== null && row.T_TONGCHI_BV !== undefined
                         ? row.T_TONGCHI_BV
-                        : (row.T_TONGCHI_BH ?? 0);
+                        : (row.T_TONGCHI_BH ?? 0)
+                    );
                     return (
                       <div
                         key={idx}
@@ -2940,7 +2963,7 @@ export default function App() {
                   <button
                     onClick={() => setShowBh01StandardModal(true)}
                     className="flex items-center gap-2 px-5 py-2 bg-indigo-600 text-white rounded-xl font-bold text-sm shadow-lg shadow-indigo-200 transition-all hover:bg-indigo-700 cursor-pointer"
-                    title="Gộp đủ dữ liệu HIS, tự động sửa cột sai lệch theo BHXH, cảnh báo thiếu để xuất file chuẩn 20 cột đẩy cổng"
+                    title="Lấy BHXH làm gốc, trường nào BHXH thiếu sẽ lấy từ HIS bù qua, và tự động loại bỏ hồ sơ dư bên HIS để xuất file chuẩn 20 cột đẩy cổng"
                   >
                     <ShieldCheck className="w-4 h-4" />
                     Xuất File Chuẩn BH01
@@ -3127,7 +3150,7 @@ export default function App() {
                     XUẤT FILE CHUẨN BH01 (MẪU 01/BH - 20 CỘT ĐẨY CỔNG)
                   </h3>
                   <p className="text-xs text-slate-600 font-medium">
-                    Nguyên tắc: Giữ đủ số lượng hồ sơ bên HIS • Nếu lệch cột giữa HIS và BHXH → lấy bên BHXH làm gốc, bỏ giá trị sai bên HIS
+                    Nguyên tắc: Lấy BHXH làm gốc (đủ số lượng hồ sơ BHXH) • HIS sai → lấy BHXH • BHXH thiếu trường → lấy HIS bù qua • Hồ sơ dư bên HIS (BHXH không có) → tự động loại bỏ
                   </p>
                 </div>
               </div>
@@ -3161,13 +3184,15 @@ export default function App() {
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
-                  <div className="text-[11px] font-bold text-amber-700">BHXH thiếu (lấy HIS)</div>
+                  <div className="text-[11px] font-bold text-amber-700">
+                    {includeMissingBhxhInBh01 ? 'Gộp thêm (HIS dư)' : 'Đã bỏ (HIS dư)'}
+                  </div>
                   <div className="text-xl font-black text-amber-800 mt-0.5">
                     {bh01StandardDataset.stats.missingBhxhCount.toLocaleString('vi-VN')}
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
-                  <div className="text-[11px] font-bold text-rose-700">Thiếu cột / HIS thiếu</div>
+                  <div className="text-[11px] font-bold text-rose-700">Thiếu cột / Chỉ có BHXH</div>
                   <div className="text-xl font-black text-rose-800 mt-0.5">
                     {bh01StandardDataset.stats.incompleteRowCount} / {bh01StandardDataset.stats.missingHisCount}
                   </div>
@@ -3184,24 +3209,32 @@ export default function App() {
                     CẢNH BÁO KIỂM TRA &amp; BỔ SUNG DỮ LIỆU:
                   </div>
                   {bh01StandardDataset.stats.missingBhxhCount > 0 && (
-                    <div>
-                      • Có <b>{bh01StandardDataset.stats.missingBhxhCount}</b> hồ sơ có ở HIS nhưng <b>thiếu trên file BHXH</b> → Hệ thống vẫn giữ đầy đủ từ HIS để không thiếu số lượng đẩy cổng.
-                    </div>
-                  )}
-                  {bh01StandardDataset.stats.missingHisCount > 0 && (
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span>
-                        • Có <b>{bh01StandardDataset.stats.missingHisCount}</b> hồ sơ có trên file BHXH nhưng <b>thiếu bên HIS</b> (cần kiểm tra lại HIS để bổ sung nếu cần).
+                        {includeMissingBhxhInBh01 ? (
+                          <>
+                            • Có <b>{bh01StandardDataset.stats.missingBhxhCount}</b> hồ sơ dư bên HIS (không có trên file BHXH) → <b>Đã chọn gộp thêm</b> vào file xuất chuẩn.
+                          </>
+                        ) : (
+                          <>
+                            • Có <b>{bh01StandardDataset.stats.missingBhxhCount}</b> hồ sơ dư bên HIS (không có trên file BHXH) → <b>Đã tự động loại bỏ</b> khỏi file xuất chuẩn để tránh dư khi đẩy cổng.
+                          </>
+                        )}
                       </span>
                       <label className="inline-flex items-center gap-1.5 font-bold text-indigo-800 cursor-pointer bg-white px-2.5 py-1 rounded-lg border border-amber-300">
                         <input
                           type="checkbox"
-                          checked={includeMissingHisInBh01}
-                          onChange={e => setIncludeMissingHisInBh01(e.target.checked)}
+                          checked={includeMissingBhxhInBh01}
+                          onChange={e => setIncludeMissingBhxhInBh01(e.target.checked)}
                           className="accent-indigo-600"
                         />
-                        Gộp thêm {bh01StandardDataset.stats.missingHisCount} hồ sơ này vào file chuẩn
+                        Gộp thêm {bh01StandardDataset.stats.missingBhxhCount} hồ sơ dư bên HIS vào file chuẩn
                       </label>
+                    </div>
+                  )}
+                  {bh01StandardDataset.stats.missingHisCount > 0 && (
+                    <div>
+                      • Có <b>{bh01StandardDataset.stats.missingHisCount}</b> hồ sơ chỉ có trên file BHXH (thiếu bên HIS) → Đã giữ vào file chuẩn theo gốc BHXH (kiểm tra bổ sung cột thiếu nếu có).
                     </div>
                   )}
                   {bh01StandardDataset.stats.incompleteRowCount > 0 && (
@@ -3218,9 +3251,7 @@ export default function App() {
                   ...bh01StandardDataset.logs.filter(
                     l => l.status !== 'MATCH' || l.missingRequiredFields.length > 0
                   ),
-                  ...bh01StandardDataset.missingHisLogs.filter(
-                    m => !bh01StandardDataset.logs.some(l => l === m)
-                  ),
+                  ...bh01StandardDataset.excludedHisLogs,
                 ];
 
                 if (attentionItems.length === 0) {
@@ -3265,14 +3296,19 @@ export default function App() {
                                     Sửa theo BHXH
                                   </span>
                                 )}
+                                {item.status === 'MISSING_BHXH_EXCLUDED' && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">
+                                    Đã bỏ (HIS dư)
+                                  </span>
+                                )}
                                 {item.status === 'MISSING_BHXH_KEEP_HIS' && (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                                    BHXH thiếu (lấy HIS)
+                                    HIS dư (gộp thêm)
                                   </span>
                                 )}
                                 {item.status === 'MISSING_HIS_ONLY' && (
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">
-                                    HIS thiếu (BHXH dư)
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800">
+                                    Chỉ có BHXH
                                   </span>
                                 )}
                                 {item.status === 'MATCH' && (

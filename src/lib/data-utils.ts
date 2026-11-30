@@ -175,16 +175,37 @@ export const parseShortDateStr = (val: any): string => {
   return digits.padEnd(8, '0');
 };
 
-export const getNumericValue = (item: any, column: string): number | null => {
-  if (!column) return null;
-  let val = item[column];
+/**
+ * Làm tròn chuẩn số tiền BH01 về số nguyên (< 0.5 làm tròn xuống 0, >= 0.5 làm tròn lên 1).
+ */
+export const roundBh01Money = (val: number): number => {
+  if (!Number.isFinite(val)) return 0;
+  const rounded = val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+  return rounded === 0 ? 0 : rounded;
+};
+
+export const roundBh01MoneyNullable = (val: number | null | undefined): number | null => {
+  if (val === null || val === undefined) return null;
+  return roundBh01Money(val);
+};
+
+export const roundTemplateRowMoney = (row: TemplateRow): TemplateRow => ({
+  ...row,
+  T_TONGCHI_BV: roundBh01MoneyNullable(row.T_TONGCHI_BV),
+  T_TONGCHI_BH: roundBh01MoneyNullable(row.T_TONGCHI_BH),
+  T_BHTT: roundBh01MoneyNullable(row.T_BHTT),
+  T_BNCCT: roundBh01MoneyNullable(row.T_BNCCT),
+  T_BNTT: roundBh01MoneyNullable(row.T_BNTT),
+  T_NGUONKHAC: roundBh01MoneyNullable(row.T_NGUONKHAC),
+});
+
+export const parseLocaleNumber = (val: unknown): number | null => {
   if (val === null || val === undefined || val === '') return null;
-  
-  if (typeof val === 'number') return val;
-  
+  if (typeof val === 'number') return Number.isFinite(val) ? val : null;
+
   let cleanStr = String(val).trim();
   if (cleanStr === '') return null;
-  
+
   if (cleanStr.includes('.') && cleanStr.includes(',')) {
     const lastComma = cleanStr.lastIndexOf(',');
     const lastDot = cleanStr.lastIndexOf('.');
@@ -200,13 +221,23 @@ export const getNumericValue = (item: any, column: string): number | null => {
       cleanStr = cleanStr.replace(',', '.');
     }
   } else if (cleanStr.includes('.')) {
-     if (cleanStr.split('.').length > 2 || cleanStr.length - cleanStr.lastIndexOf('.') === 4) {
-       cleanStr = cleanStr.replace(/\./g, '');
-     }
+    if (cleanStr.split('.').length > 2 || cleanStr.length - cleanStr.lastIndexOf('.') === 4) {
+      cleanStr = cleanStr.replace(/\./g, '');
+    }
   }
 
   const parsed = parseFloat(cleanStr);
-  return isNaN(parsed) ? 0 : parsed;
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+export const getNumericValue = (item: any, column: string): number | null => {
+  if (!column) return null;
+  const val = item[column];
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'string' && val.trim() === '') return null;
+
+  const parsed = parseLocaleNumber(val);
+  return parsed === null ? 0 : parsed;
 };
 
 export const mapExcelToRow = (data: any[], mapping: ColumnMapping, source: 'BHXH' | 'HIS'): TemplateRow[] => {
@@ -217,18 +248,17 @@ export const mapExcelToRow = (data: any[], mapping: ColumnMapping, source: 'BHXH
     (rawSttList.some(s => !s) || new Set(rawSttList).size < data.length);
 
   return data.map((item, index) => {
-    let t_tongchi_bv = getNumericValue(item, mapping.T_TONGCHI_BV);
-    let t_bhtt = getNumericValue(item, mapping.T_BHTT);
-    let t_bncct = getNumericValue(item, mapping.T_BNCCT);
-    let t_bntt = getNumericValue(item, mapping.T_BNTT);
-    let original_t_tongchi_bh = getNumericValue(item, mapping.T_TONGCHI_BH);
-    
-    let t_tongchi_bh: number | null = null;
-    if (original_t_tongchi_bh !== null) {
-      t_tongchi_bh = original_t_tongchi_bh;
-    } else {
-      t_tongchi_bh = (t_bhtt || 0) + (t_bncct || 0);
-    }
+    const t_tongchi_bv = roundBh01MoneyNullable(getNumericValue(item, mapping.T_TONGCHI_BV));
+    const t_bhtt = roundBh01MoneyNullable(getNumericValue(item, mapping.T_BHTT));
+    const t_bncct = roundBh01MoneyNullable(getNumericValue(item, mapping.T_BNCCT));
+    const t_bntt = roundBh01MoneyNullable(getNumericValue(item, mapping.T_BNTT));
+    const t_nguonkhac = roundBh01MoneyNullable(getNumericValue(item, mapping.T_NGUONKHAC));
+    const original_t_tongchi_bh = roundBh01MoneyNullable(getNumericValue(item, mapping.T_TONGCHI_BH));
+
+    const t_tongchi_bh =
+      original_t_tongchi_bh !== null
+        ? original_t_tongchi_bh
+        : (t_bhtt ?? 0) + (t_bncct ?? 0);
 
     const maThe = normalizeValue(item[mapping.MA_THE_BHYT]);
     const ngaySinh = parseShortDateStr(item[mapping.NGAY_SINH]);
@@ -253,9 +283,9 @@ export const mapExcelToRow = (data: any[], mapping: ColumnMapping, source: 'BHXH
       T_TONGCHI_BV: t_tongchi_bv,
       T_TONGCHI_BH: t_tongchi_bh,
       T_BHTT: t_bhtt,
-      T_BNCCT: getNumericValue(item, mapping.T_BNCCT),
-      T_BNTT: getNumericValue(item, mapping.T_BNTT),
-      T_NGUONKHAC: getNumericValue(item, mapping.T_NGUONKHAC),
+      T_BNCCT: t_bncct,
+      T_BNTT: t_bntt,
+      T_NGUONKHAC: t_nguonkhac,
       MA_CSKCB: normalizeValue(item[mapping.MA_CSKCB]),
       NAM_QT: normalizeValue(item[mapping.NAM_QT]),
       THANG_QT: normalizeValue(item[mapping.THANG_QT]),
@@ -338,7 +368,7 @@ export const generateKey = (row: TemplateRow): string => {
     row.T_TONGCHI_BV !== null && row.T_TONGCHI_BV !== undefined
       ? row.T_TONGCHI_BV
       : (row.T_TONGCHI_BH ?? 0);
-  const tongChi = Math.round(rawTongChi);
+  const tongChi = roundBh01Money(rawTongChi);
   return `COMP:${hoTen}|${namSinh}|${ngayRa}|${loaiKcb}|${tongChi}`;
 };
 

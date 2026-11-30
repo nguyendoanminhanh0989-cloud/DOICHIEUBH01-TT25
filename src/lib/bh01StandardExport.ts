@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import { ComparisonResult, TemplateRow } from '../types';
-import { normalizeLoaiKcb } from './data-utils';
+import { normalizeLoaiKcb, roundBh01Money } from './data-utils';
 
 export const BH01_STANDARD_20_COLUMNS = [
   'STT',
@@ -53,6 +53,7 @@ const REQUIRED_COLS: Bh01StandardCol[] = [
 export type Bh01AuditStatus =
   | 'MATCH'
   | 'ADJUSTED_FROM_BHXH'
+  | 'MISSING_BHXH_EXCLUDED'
   | 'MISSING_BHXH_KEEP_HIS'
   | 'MISSING_HIS_ONLY';
 
@@ -69,7 +70,7 @@ export interface Bh01AuditLogItem {
 export interface Bh01StandardDataset {
   rows: Record<Bh01StandardCol, string | number>[];
   logs: Bh01AuditLogItem[];
-  missingHisLogs: Bh01AuditLogItem[];
+  excludedHisLogs: Bh01AuditLogItem[];
   stats: {
     totalOutputRows: number;
     matchCount: number;
@@ -104,16 +105,22 @@ function pickMergedRow(
     if (NUMERIC_COLS.has(col)) {
       const hisVal = hisItem?.[col] as number | null | undefined;
       const bhxhVal = bhxhItem?.[col] as number | null | undefined;
+      const rHis = hisVal !== null && hisVal !== undefined ? roundBh01Money(hisVal) : null;
+      const rBhxh = bhxhVal !== null && bhxhVal !== undefined ? roundBh01Money(bhxhVal) : null;
 
-      if (bhxhItem && bhxhVal !== null && bhxhVal !== undefined) {
-        row[col] = bhxhVal;
-        if (hisItem && hisVal !== null && hisVal !== undefined && Math.abs(hisVal - bhxhVal) > 0.01) {
-          adjustedFields.push(`${col}: HIS(${hisVal.toLocaleString('vi-VN')}) → BHXH(${bhxhVal.toLocaleString('vi-VN')})`);
-        } else if (hisItem && (hisVal === null || hisVal === undefined)) {
-          adjustedFields.push(`${col}: HIS(trống) → BHXH(${bhxhVal.toLocaleString('vi-VN')})`);
+      if (bhxhItem && rBhxh !== null) {
+        row[col] = rBhxh;
+        if (hisItem && rHis !== null && rHis !== rBhxh) {
+          adjustedFields.push(
+            `${col}: HIS(${rHis.toLocaleString('vi-VN', { maximumFractionDigits: 0 })}) → BHXH(${rBhxh.toLocaleString('vi-VN', { maximumFractionDigits: 0 })})`
+          );
+        } else if (hisItem && rHis === null) {
+          adjustedFields.push(
+            `${col}: HIS(trống) → BHXH(${rBhxh.toLocaleString('vi-VN', { maximumFractionDigits: 0 })})`
+          );
         }
       } else {
-        row[col] = hisVal ?? 0;
+        row[col] = rHis ?? 0;
       }
       continue;
     }
@@ -124,8 +131,8 @@ function pickMergedRow(
       col === 'GIOI_TINH'
         ? normalizeGenderVal(v)
         : col === 'MA_LOAI_KCB'
-        ? normalizeLoaiKcb(v)
-        : v;
+          ? normalizeLoaiKcb(v)
+          : v;
 
     if (bhxhItem && rawBhxh !== '') {
       const finalVal = normVal(rawBhxh);
@@ -156,17 +163,17 @@ function findMissingRequiredFields(row: Record<Bh01StandardCol, string | number>
 
 /**
  * Xây dựng bộ dữ liệu Chuẩn BH01 (20 cột) từ kết quả đối chiếu:
- * - Giữ đủ toàn bộ hồ sơ bên HIS (bao gồm cả hồ sơ thiếu bên BHXH).
- * - Khi có sai lệch giữa HIS và BHXH: lấy giá trị bên BHXH làm gốc, bỏ qua giá trị sai bên HIS.
- * - Cảnh báo rõ hồ sơ thiếu bên BHXH, hồ sơ thiếu bên HIS, và hồ sơ thiếu cột bắt buộc.
+ * - Lấy BHXH làm gốc (đủ số lượng hồ sơ bên BHXH, bao gồm cả hồ sơ chỉ có trên BHXH).
+ * - Khi có sai lệch giữa HIS và BHXH: lấy giá trị bên BHXH làm gốc; trường nào bên BHXH trống thì lấy bên HIS bù qua.
+ * - Hồ sơ dư bên HIS (BHXH không có): tự động loại bỏ khỏi file xuất chuẩn để tránh dư khi đẩy cổng (có tùy chọn gộp thêm).
  */
 export function buildStandardBh01Dataset(
   results: ComparisonResult[],
-  includeMissingHis = false
+  includeMissingBhxh = false
 ): Bh01StandardDataset {
   const rows: Record<Bh01StandardCol, string | number>[] = [];
   const logs: Bh01AuditLogItem[] = [];
-  const missingHisLogs: Bh01AuditLogItem[] = [];
+  const excludedHisLogs: Bh01AuditLogItem[] = [];
 
   let matchCount = 0;
   let adjustedCount = 0;
@@ -175,28 +182,58 @@ export function buildStandardBh01Dataset(
   let incompleteRowCount = 0;
 
   for (const res of results) {
+    if (res.type === 'MISSING_BHXH') {
+      missingBhxhCount++;
+      const hisOnly = res.hisItem;
+      if (hisOnly) {
+        const nextStt = rows.length + 1;
+        const { row } = pickMergedRow(hisOnly, undefined, nextStt);
+        const missingReq = findMissingRequiredFields(row);
+        if (!includeMissingBhxh) {
+          excludedHisLogs.push({
+            stt: missingBhxhCount,
+            hoTen: String(row.HO_TEN || ''),
+            maTheBhyt: String(row.MA_THE_BHYT || ''),
+            ngayVao: String(row.NGAY_VAO || ''),
+            status: 'MISSING_BHXH_EXCLUDED',
+            adjustedFields: ['Hồ sơ dư bên HIS (BHXH không có) — đã loại bỏ khỏi file chuẩn'],
+            missingRequiredFields: missingReq,
+          });
+        } else {
+          if (missingReq.length > 0) incompleteRowCount++;
+          rows.push(row);
+          logs.push({
+            stt: nextStt,
+            hoTen: String(row.HO_TEN || ''),
+            maTheBhyt: String(row.MA_THE_BHYT || ''),
+            ngayVao: String(row.NGAY_VAO || ''),
+            status: 'MISSING_BHXH_KEEP_HIS',
+            adjustedFields: ['Hồ sơ dư bên HIS — đã chọn gộp thêm vào file chuẩn'],
+            missingRequiredFields: missingReq,
+          });
+        }
+      }
+      continue;
+    }
+
     if (res.type === 'MISSING_HIS') {
       missingHisCount++;
       const bhxhOnly = res.bhxhItem;
       if (bhxhOnly) {
-        const nextStt = rows.length + 1;
-        const { row } = pickMergedRow(undefined, bhxhOnly, nextStt);
+        const stt = rows.length + 1;
+        const { row } = pickMergedRow(undefined, bhxhOnly, stt);
         const missingReq = findMissingRequiredFields(row);
-        const logItem: Bh01AuditLogItem = {
-          stt: includeMissingHis ? nextStt : missingHisCount,
+        if (missingReq.length > 0) incompleteRowCount++;
+        rows.push(row);
+        logs.push({
+          stt,
           hoTen: String(row.HO_TEN || ''),
           maTheBhyt: String(row.MA_THE_BHYT || ''),
           ngayVao: String(row.NGAY_VAO || ''),
           status: 'MISSING_HIS_ONLY',
-          adjustedFields: ['Chỉ có trên BHXH, thiếu bên HIS'],
+          adjustedFields: ['Chỉ có trên BHXH (thiếu bên HIS) — giữ theo gốc BHXH'],
           missingRequiredFields: missingReq,
-        };
-        missingHisLogs.push(logItem);
-        if (includeMissingHis) {
-          rows.push(row);
-          logs.push(logItem);
-          if (missingReq.length > 0) incompleteRowCount++;
-        }
+        });
       }
       continue;
     }
@@ -207,10 +244,7 @@ export function buildStandardBh01Dataset(
     if (missingReq.length > 0) incompleteRowCount++;
 
     let status: Bh01AuditStatus = 'MATCH';
-    if (res.type === 'MISSING_BHXH') {
-      status = 'MISSING_BHXH_KEEP_HIS';
-      missingBhxhCount++;
-    } else if (res.type === 'DISCREPANCY' || adjustedFields.length > 0) {
+    if (res.type === 'DISCREPANCY' || adjustedFields.length > 0) {
       status = 'ADJUSTED_FROM_BHXH';
       adjustedCount++;
     } else {
@@ -232,7 +266,7 @@ export function buildStandardBh01Dataset(
   return {
     rows,
     logs,
-    missingHisLogs,
+    excludedHisLogs,
     stats: {
       totalOutputRows: rows.length,
       matchCount,
@@ -253,6 +287,7 @@ export async function exportStandardBh01Workbook(dataset: Bh01StandardDataset, f
     header: col,
     key: col,
     width: col === 'HO_TEN' ? 24 : col === 'MA_THE_BHYT' ? 18 : col === 'STT' ? 8 : 14,
+    ...(NUMERIC_COLS.has(col) ? { style: { numFmt: '#,##0' } } : {}),
   }));
 
   dataset.rows.forEach(r => {
@@ -279,13 +314,14 @@ export async function exportStandardBh01Workbook(dataset: Bh01StandardDataset, f
   const statusLabel: Record<Bh01AuditStatus, string> = {
     MATCH: 'Khớp dữ liệu',
     ADJUSTED_FROM_BHXH: 'Đã sửa sai lệch theo BHXH',
-    MISSING_BHXH_KEEP_HIS: 'BHXH thiếu (lấy từ HIS)',
-    MISSING_HIS_ONLY: 'HIS thiếu (bên BHXH dư)',
+    MISSING_BHXH_EXCLUDED: 'Đã loại bỏ (HIS dư / BHXH không có)',
+    MISSING_BHXH_KEEP_HIS: 'HIS dư (đã chọn gộp thêm)',
+    MISSING_HIS_ONLY: 'Chỉ có trên BHXH (giữ theo gốc BHXH)',
   };
 
   const allAuditItems = [
     ...dataset.logs.filter(l => l.status !== 'MATCH' || l.missingRequiredFields.length > 0),
-    ...dataset.missingHisLogs.filter(m => !dataset.logs.some(l => l === m)),
+    ...dataset.excludedHisLogs,
   ];
 
   allAuditItems.forEach(item => {
