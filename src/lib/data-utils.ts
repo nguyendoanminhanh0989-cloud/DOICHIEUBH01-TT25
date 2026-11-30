@@ -256,19 +256,35 @@ export const getNumericValue = (item: any, column: string): number | null => {
 };
 
 export const mapExcelToRow = (data: any[], mapping: ColumnMapping, source: 'BHXH' | 'HIS'): TemplateRow[] => {
+  const resolveCol = (item: any, key: keyof ColumnMapping): string => {
+    const primary = mapping[key];
+    if (primary && Object.prototype.hasOwnProperty.call(item, primary)) {
+      return primary;
+    }
+    const rowMapping = item?.__rowMapping as Partial<ColumnMapping> | undefined;
+    const fallback = rowMapping?.[key];
+    if (fallback && Object.prototype.hasOwnProperty.call(item, fallback)) {
+      return fallback;
+    }
+    if (Object.prototype.hasOwnProperty.call(item, key)) {
+      return key;
+    }
+    return primary || fallback || '';
+  };
+
   // Đánh lại STT liên tục 1..N nếu cột STT bị trống hoặc bị trùng lặp / khởi động lại từ 1 khi gộp nhiều file
-  const rawSttList = data.map(item => normalizeValue(item[mapping.STT]));
+  const rawSttList = data.map(item => normalizeValue(item[resolveCol(item, 'STT')]));
   const needsSequentialStt =
     data.length > 1 &&
     (rawSttList.some(s => !s) || new Set(rawSttList).size < data.length);
 
   return data.map((item, index) => {
-    const t_tongchi_bv = normalizeBh01RawMoneyNullable(getNumericValue(item, mapping.T_TONGCHI_BV));
-    const t_bhtt = normalizeBh01RawMoneyNullable(getNumericValue(item, mapping.T_BHTT));
-    const t_bncct = normalizeBh01RawMoneyNullable(getNumericValue(item, mapping.T_BNCCT));
-    const t_bntt = normalizeBh01RawMoneyNullable(getNumericValue(item, mapping.T_BNTT));
-    const t_nguonkhac = normalizeBh01RawMoneyNullable(getNumericValue(item, mapping.T_NGUONKHAC));
-    const original_t_tongchi_bh = normalizeBh01RawMoneyNullable(getNumericValue(item, mapping.T_TONGCHI_BH));
+    const t_tongchi_bv = normalizeBh01RawMoneyNullable(getNumericValue(item, resolveCol(item, 'T_TONGCHI_BV')));
+    const t_bhtt = normalizeBh01RawMoneyNullable(getNumericValue(item, resolveCol(item, 'T_BHTT')));
+    const t_bncct = normalizeBh01RawMoneyNullable(getNumericValue(item, resolveCol(item, 'T_BNCCT')));
+    const t_bntt = normalizeBh01RawMoneyNullable(getNumericValue(item, resolveCol(item, 'T_BNTT')));
+    const t_nguonkhac = normalizeBh01RawMoneyNullable(getNumericValue(item, resolveCol(item, 'T_NGUONKHAC')));
+    const original_t_tongchi_bh = normalizeBh01RawMoneyNullable(getNumericValue(item, resolveCol(item, 'T_TONGCHI_BH')));
 
     const rawSumBh = normalizeBh01RawMoney((t_bhtt ?? 0) + (t_bncct ?? 0));
     const derivedFromBv =
@@ -282,35 +298,35 @@ export const mapExcelToRow = (data: any[], mapping: ColumnMapping, source: 'BHXH
           ? derivedFromBv
           : rawSumBh;
 
-    const maThe = normalizeValue(item[mapping.MA_THE_BHYT]);
-    const ngaySinh = parseShortDateStr(item[mapping.NGAY_SINH]);
-    const ngayVao = parseDateStr(item[mapping.NGAY_VAO]);
+    const maThe = normalizeValue(item[resolveCol(item, 'MA_THE_BHYT')]);
+    const ngaySinh = parseShortDateStr(item[resolveCol(item, 'NGAY_SINH')]);
+    const ngayVao = parseDateStr(item[resolveCol(item, 'NGAY_VAO')]);
     
-    let maLk = normalizeValue(item[mapping.MA_LK]);
-    const rawStt = normalizeValue(item[mapping.STT]);
+    let maLk = normalizeValue(item[resolveCol(item, 'MA_LK')]);
+    const rawStt = normalizeValue(item[resolveCol(item, 'STT')]);
 
     return {
       STT: needsSequentialStt || !rawStt ? String(index + 1) : rawStt,
       MA_LK: maLk,
-      HO_TEN: normalizeValue(item[mapping.HO_TEN]),
+      HO_TEN: normalizeValue(item[resolveCol(item, 'HO_TEN')]),
       NGAY_SINH: ngaySinh,
-      GIOI_TINH: normalizeValue(item[mapping.GIOI_TINH]),
+      GIOI_TINH: normalizeValue(item[resolveCol(item, 'GIOI_TINH')]),
       MA_THE_BHYT: maThe,
-      MA_BENH_CHINH: normalizeValue(item[mapping.MA_BENH_CHINH]),
+      MA_BENH_CHINH: normalizeValue(item[resolveCol(item, 'MA_BENH_CHINH')]),
       NGAY_VAO: ngayVao,
-      NGAY_VAO_NOI_TRU: parseDateStr(item[mapping.NGAY_VAO_NOI_TRU]),
-      NGAY_RA: parseDateStr(item[mapping.NGAY_RA]),
-      SO_NGAY_DTRI: normalizeValue(item[mapping.SO_NGAY_DTRI]),
-      MA_LOAI_KCB: normalizeValue(item[mapping.MA_LOAI_KCB]),
+      NGAY_VAO_NOI_TRU: parseDateStr(item[resolveCol(item, 'NGAY_VAO_NOI_TRU')]),
+      NGAY_RA: parseDateStr(item[resolveCol(item, 'NGAY_RA')]),
+      SO_NGAY_DTRI: normalizeValue(item[resolveCol(item, 'SO_NGAY_DTRI')]),
+      MA_LOAI_KCB: normalizeValue(item[resolveCol(item, 'MA_LOAI_KCB')]),
       T_TONGCHI_BV: t_tongchi_bv,
       T_TONGCHI_BH: t_tongchi_bh,
       T_BHTT: t_bhtt,
       T_BNCCT: t_bncct,
       T_BNTT: t_bntt,
       T_NGUONKHAC: t_nguonkhac,
-      MA_CSKCB: normalizeValue(item[mapping.MA_CSKCB]),
-      NAM_QT: normalizeValue(item[mapping.NAM_QT]),
-      THANG_QT: normalizeValue(item[mapping.THANG_QT]),
+      MA_CSKCB: normalizeValue(item[resolveCol(item, 'MA_CSKCB')]),
+      NAM_QT: normalizeValue(item[resolveCol(item, 'NAM_QT')]),
+      THANG_QT: normalizeValue(item[resolveCol(item, 'THANG_QT')]),
       source,
       originalData: item
     };

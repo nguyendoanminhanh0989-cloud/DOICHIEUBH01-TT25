@@ -1167,7 +1167,12 @@ export default function App() {
                   currentHisMapping = { ...currentHisMapping, ...smartMapping };
                 }
                 xmlRows.forEach(r => {
-                  fileRows.push({ ...r, __sourceFile: file.name, __sheetName: 'XML1' });
+                  fileRows.push({
+                    ...r,
+                    __sourceFile: file.name,
+                    __sheetName: 'XML1',
+                    __rowMapping: smartMapping,
+                  });
                 });
                 fileSheets.push({ name: 'XML1', count: xmlRows.length, enabled: true });
               }
@@ -1223,7 +1228,12 @@ export default function App() {
                 if (validRows.length === 0) continue;
 
                 validRows.forEach(r => {
-                  fileRows.push({ ...r, __sourceFile: file.name, __sheetName: wsname });
+                  fileRows.push({
+                    ...r,
+                    __sourceFile: file.name,
+                    __sheetName: wsname,
+                    __rowMapping: smartMapping,
+                  });
                 });
                 fileSheets.push({ name: wsname, count: validRows.length, enabled: true });
               }
