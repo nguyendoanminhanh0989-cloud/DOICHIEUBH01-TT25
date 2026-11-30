@@ -45,10 +45,8 @@ import {
   extractBirthYear,
   normalizeLoaiKcb,
   normalizeBh01RawMoney,
-  roundBh01Money,
-  roundBh01MoneyNullable,
 } from './lib/data-utils';
-import { getRowTongChi, matchBh01Records } from './lib/bh01Matcher';
+import { compareBh01MoneyPair, getRowTongChi, matchBh01Records } from './lib/bh01Matcher';
 import {
   buildStandardBh01Dataset,
   exportStandardBh01Workbook,
@@ -176,8 +174,8 @@ const parseEditedNumber = (raw: string): number | null => {
 };
 
 const formatBh01Amount = (val: number): string =>
-  roundBh01Money(val).toLocaleString('vi-VN', {
-    maximumFractionDigits: 0,
+  normalizeBh01RawMoney(val).toLocaleString('vi-VN', {
+    maximumFractionDigits: 2,
   });
 
 interface Bh01PaymentSummary {
@@ -311,7 +309,7 @@ const NumericEditableCell = ({
 
   const formattedDisplay =
     value !== null && value !== undefined
-      ? roundBh01Money(value).toLocaleString('vi-VN', { maximumFractionDigits: 0 })
+      ? formatBh01Amount(value)
       : '';
 
   return (
@@ -471,12 +469,12 @@ const TableRow21 = ({
         <td className={cn(tdBase, 'font-mono', compact ? 'w-[80px]' : 'w-[88px]')}>{row.NGAY_RA}</td>
         <td className={cn(tdBase, 'text-center', compact ? 'w-[34px]' : 'w-[44px]')}>{row.SO_NGAY_DTRI}</td>
         <td className={cn(tdBase, 'text-center', compact ? 'w-[34px]' : 'w-[42px]')}>{row.MA_LOAI_KCB}</td>
-        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[68px]' : 'w-[78px]')}>{row.T_TONGCHI_BV !== null ? roundBh01Money(row.T_TONGCHI_BV).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className={cn(tdBase, 'text-right tabular-nums font-bold text-indigo-600', compact ? 'w-[68px]' : 'w-[78px]')}>{row.T_TONGCHI_BH !== null ? roundBh01Money(row.T_TONGCHI_BH).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className={cn(tdBase, 'text-right tabular-nums font-bold text-emerald-600', compact ? 'w-[68px]' : 'w-[78px]')}>{row.T_BHTT !== null ? roundBh01Money(row.T_BHTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[58px]' : 'w-[72px]')}>{row.T_BNCCT !== null ? roundBh01Money(row.T_BNCCT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[58px]' : 'w-[72px]')}>{row.T_BNTT !== null ? roundBh01Money(row.T_BNTT).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
-        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[48px]' : 'w-[64px]')}>{row.T_NGUONKHAC !== null ? roundBh01Money(row.T_NGUONKHAC).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[68px]' : 'w-[78px]')}>{row.T_TONGCHI_BV !== null ? formatBh01Amount(row.T_TONGCHI_BV) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums font-bold text-indigo-600', compact ? 'w-[68px]' : 'w-[78px]')}>{row.T_TONGCHI_BH !== null ? formatBh01Amount(row.T_TONGCHI_BH) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums font-bold text-emerald-600', compact ? 'w-[68px]' : 'w-[78px]')}>{row.T_BHTT !== null ? formatBh01Amount(row.T_BHTT) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[58px]' : 'w-[72px]')}>{row.T_BNCCT !== null ? formatBh01Amount(row.T_BNCCT) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[58px]' : 'w-[72px]')}>{row.T_BNTT !== null ? formatBh01Amount(row.T_BNTT) : '-'}</td>
+        <td className={cn(tdBase, 'text-right tabular-nums', compact ? 'w-[48px]' : 'w-[64px]')}>{row.T_NGUONKHAC !== null ? formatBh01Amount(row.T_NGUONKHAC) : '-'}</td>
         <td className={cn(tdBase, 'text-center font-mono', compact ? 'w-[46px]' : 'w-[52px]')}>{row.MA_CSKCB}</td>
         <td className={cn(tdBase, 'text-center', compact ? 'w-[38px]' : 'w-[44px]')}>{row.NAM_QT}</td>
         <td className={cn(tdBase, 'text-center', compact ? 'w-[38px]' : 'w-[44px]')}>{row.THANG_QT}</td>
@@ -1432,20 +1430,6 @@ export default function App() {
       const comparePair = (hisRow: TemplateRow, bhxhRow: TemplateRow): ComparisonResult => {
         const discrepancies: string[] = [];
 
-        const compareNum = (a: number | null, b: number | null, label: string) => {
-          if (a !== null && b !== null && Math.abs(a - b) < 0.01) return;
-          const rA = roundBh01MoneyNullable(a);
-          const rB = roundBh01MoneyNullable(b);
-          const diff = (rA ?? 0) - (rB ?? 0);
-          if ((rA !== null || rB !== null) && diff !== 0) {
-            const diffFormatted = Math.abs(diff);
-            const sign = diff > 0 ? '+' : '-';
-            discrepancies.push(
-              `${label} lệch: HIS(${rA !== null ? rA.toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : 'trống'}) vs BHXH(${rB !== null ? rB.toLocaleString('vi-VN', { maximumFractionDigits: 0 }) : 'trống'}) (Lệch: ${sign}${diffFormatted.toLocaleString('vi-VN', { maximumFractionDigits: 0 })})`
-            );
-          }
-        };
-
         const compareStr = (
           a: string | null | undefined,
           b: string | null | undefined,
@@ -1533,13 +1517,11 @@ export default function App() {
           discrepancies.push(`Loại KCB lệch: HIS(${hLoai}) vs BHXH(${bLoai})`);
         }
 
-        // Đối chiếu Tài chính
-        compareNum(hisRow.T_TONGCHI_BV, bhxhRow.T_TONGCHI_BV, 'T_TONGCHI_BV');
-        compareNum(hisRow.T_TONGCHI_BH, bhxhRow.T_TONGCHI_BH, 'T_TONGCHI_BH');
-        compareNum(hisRow.T_BHTT, bhxhRow.T_BHTT, 'T_BHTT');
-        compareNum(hisRow.T_BNCCT, bhxhRow.T_BNCCT, 'T_BNCCT');
-        compareNum(hisRow.T_BNTT, bhxhRow.T_BNTT, 'T_BNTT');
-        compareNum(hisRow.T_NGUONKHAC, bhxhRow.T_NGUONKHAC, 'T_NGUONKHAC');
+        // Đối chiếu Tài chính (giữ nguyên số thập phân, không báo lỗi giả cho chênh lệch làm tròn <= 1đ)
+        const moneyCheck = compareBh01MoneyPair(hisRow, bhxhRow);
+        if (moneyCheck.discrepancies.length > 0) {
+          discrepancies.push(...moneyCheck.discrepancies);
+        }
 
         // Đối chiếu Khác
         compareStr(hisRow.MA_CSKCB, bhxhRow.MA_CSKCB, 'Mã CSKCB');
@@ -1558,7 +1540,10 @@ export default function App() {
         return {
           match: true,
           type: 'MATCH',
-          details: ['Khớp dữ liệu'],
+          details:
+            moneyCheck.roundingNotes.length > 0
+              ? [`Khớp (lệch làm tròn số lẻ HIS ↔ BHXH ≤ 1đ: ${moneyCheck.roundingNotes.join('; ')})`]
+              : ['Khớp dữ liệu'],
           hisItem: hisRow,
           bhxhItem: bhxhRow,
         };
@@ -1661,12 +1646,12 @@ export default function App() {
         { header: 'NGAY_RA', key: 'NGAY_RA', width: 15 },
         { header: 'SO_NGAY_DTRI', key: 'SO_NGAY_DTRI', width: 10 },
         { header: 'MA_LOAI_KCB', key: 'MA_LOAI_KCB', width: 10 },
-        { header: 'T_TONGCHI_BV', key: 'T_TONGCHI_BV', width: 15, style: { numFmt: '#,##0' } },
-        { header: 'T_TONGCHI_BH', key: 'T_TONGCHI_BH', width: 15, style: { numFmt: '#,##0' } },
-        { header: 'T_BHTT', key: 'T_BHTT', width: 15, style: { numFmt: '#,##0' } },
-        { header: 'T_BNCCT', key: 'T_BNCCT', width: 15, style: { numFmt: '#,##0' } },
-        { header: 'T_BNTT', key: 'T_BNTT', width: 15, style: { numFmt: '#,##0' } },
-        { header: 'T_NGUONKHAC', key: 'T_NGUONKHAC', width: 15, style: { numFmt: '#,##0' } },
+        { header: 'T_TONGCHI_BV', key: 'T_TONGCHI_BV', width: 15 },
+        { header: 'T_TONGCHI_BH', key: 'T_TONGCHI_BH', width: 15 },
+        { header: 'T_BHTT', key: 'T_BHTT', width: 15 },
+        { header: 'T_BNCCT', key: 'T_BNCCT', width: 15 },
+        { header: 'T_BNTT', key: 'T_BNTT', width: 15 },
+        { header: 'T_NGUONKHAC', key: 'T_NGUONKHAC', width: 15 },
         { header: 'MA_CSKCB', key: 'MA_CSKCB', width: 15 },
         { header: 'NAM_QT', key: 'NAM_QT', width: 10 },
         { header: 'THANG_QT', key: 'THANG_QT', width: 10 },
@@ -1680,7 +1665,7 @@ export default function App() {
         nguonHoSo: string,
         ketQua: string
       ) => {
-        sheet.addRow({
+        const addedRow = sheet.addRow({
           STT: item.STT || idx + 1,
           TRANG_THAI: trangThai,
           NGUON_HOSO: nguonHoSo,
@@ -1706,6 +1691,13 @@ export default function App() {
           THANG_QT: item.THANG_QT,
           KET_QUA: ketQua,
         });
+        const moneyColKeys = ['T_TONGCHI_BV', 'T_TONGCHI_BH', 'T_BHTT', 'T_BNCCT', 'T_BNTT', 'T_NGUONKHAC'] as const;
+        for (const mk of moneyColKeys) {
+          const v = item[mk];
+          if (typeof v === 'number' && Number.isFinite(v)) {
+            addedRow.getCell(mk).numFmt = Math.abs(v - Math.round(v)) >= 1e-6 ? '#,##0.0#' : '#,##0';
+          }
+        }
       };
 
       dataToExport.forEach((r, idx) => {
@@ -2731,10 +2723,16 @@ export default function App() {
 
               {/* Payment Summary Comparison (BHXH vs HIS) */}
               {(bhxhConverted.length > 0 || hisConverted.length > 0) && (() => {
-                const diffChi = roundBh01Money(bhxhTotalPayment.tongChiBv) - roundBh01Money(hisTotalPayment.tongChiBv);
-                const diffBntt = roundBh01Money(bhxhTotalPayment.bntt) - roundBh01Money(hisTotalPayment.bntt);
-                const diffBhtt = roundBh01Money(bhxhTotalPayment.bhtt) - roundBh01Money(hisTotalPayment.bhtt);
+                const diffChi = normalizeBh01RawMoney(bhxhTotalPayment.tongChiBv - hisTotalPayment.tongChiBv);
+                const diffBntt = normalizeBh01RawMoney(bhxhTotalPayment.bntt - hisTotalPayment.bntt);
+                const diffBhtt = normalizeBh01RawMoney(bhxhTotalPayment.bhtt - hisTotalPayment.bhtt);
                 const hasDiff = diffChi !== 0 || diffBntt !== 0 || diffBhtt !== 0;
+                const isOnlyRoundingDiff =
+                  hasDiff &&
+                  summary !== null &&
+                  summary.discrepancies === 0 &&
+                  summary.missingBHXH === 0 &&
+                  summary.missingHIS === 0;
                 return (
                   <div className="bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-xs space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2742,8 +2740,19 @@ export default function App() {
                         Tổng hợp thanh toán BHXH vs HIS
                       </span>
                       {hasDiff ? (
-                        <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-lg tabular-nums">
-                          <span>Chênh lệch (BHXH - HIS):</span>
+                        <div
+                          className={cn(
+                            'flex flex-wrap items-center gap-2 text-[10.5px] font-bold border px-2 py-0.5 rounded-lg tabular-nums',
+                            isOnlyRoundingDiff
+                              ? 'text-amber-800 bg-amber-50 border-amber-200'
+                              : 'text-rose-700 bg-rose-50 border-rose-200'
+                          )}
+                        >
+                          <span>
+                            {isOnlyRoundingDiff
+                              ? 'Chênh làm tròn số lẻ file HIS (BHXH - HIS):'
+                              : 'Chênh lệch (BHXH - HIS):'}
+                          </span>
                           {diffChi !== 0 && (
                             <span>Tổng chi: {diffChi > 0 ? '+' : ''}{formatBh01Amount(diffChi)}</span>
                           )}
@@ -2752,6 +2761,9 @@ export default function App() {
                           )}
                           {diffBhtt !== 0 && (
                             <span>BHTT: {diffBhtt > 0 ? '+' : ''}{formatBh01Amount(diffBhtt)}</span>
+                          )}
+                          {isOnlyRoundingDiff && (
+                            <span className="text-emerald-700">• 100% HS khớp (giữ số thập phân Cổng BHXH)</span>
                           )}
                         </div>
                       ) : (
@@ -2911,7 +2923,7 @@ export default function App() {
                   const renderMissingItem = (res: ComparisonResult, idx: number, accent: 'rose' | 'amber') => {
                     const row = res.hisItem || res.bhxhItem;
                     if (!row) return null;
-                    const tongChi = roundBh01Money(
+                    const tongChi = normalizeBh01RawMoney(
                       row.T_TONGCHI_BV !== null && row.T_TONGCHI_BV !== undefined
                         ? row.T_TONGCHI_BV
                         : (row.T_TONGCHI_BH ?? 0)
@@ -2936,7 +2948,7 @@ export default function App() {
                             Ngày ra: {formatDateForDisplay(row.NGAY_RA || row.NGAY_VAO) || '—'}
                           </span>
                           <span className="font-bold tabular-nums">
-                            Tổng chi: {tongChi.toLocaleString('vi-VN')}
+                            Tổng chi: {formatBh01Amount(tongChi)}
                           </span>
                         </div>
                         <button

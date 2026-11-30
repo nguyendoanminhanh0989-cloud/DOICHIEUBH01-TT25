@@ -1,11 +1,85 @@
 import { TemplateRow } from '../types';
 import {
   extractBirthYear,
+  normalizeBh01RawMoney,
   normalizeLoaiKcb,
   normalizeMaLk,
   normalizeNameForKey,
   roundBh01Money,
 } from './data-utils';
+
+export const BH01_MONEY_COMPARE_KEYS = [
+  'T_TONGCHI_BV',
+  'T_TONGCHI_BH',
+  'T_BHTT',
+  'T_BNCCT',
+  'T_BNTT',
+  'T_NGUONKHAC',
+] as const;
+
+const fmtExactBh01Money = (val: number): string =>
+  normalizeBh01RawMoney(val).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+
+/**
+ * Đối chiếu 6 cột tiền giữa 2 dòng HIS ↔ BHXH theo đúng số thực (giữ nguyên số thập phân, không ép làm tròn):
+ * - Nếu chỉ 1 bên có số thập phân (thường là file Cổng BHXH) và bên kia đã làm tròn về số nguyên (file HIS):
+ *   + Chênh < 1đ trên từng cột: nhận diện là chênh làm tròn số lẻ (đưa vào roundingNotes, không báo lỗi sai lệch).
+ *   + Chênh <= 1.01đ trên cột tổng hợp (T_TONGCHI_BH / T_TONGCHI_BV) khi toàn bộ cột thành phần đều khớp trong biên độ < 1đ:
+ *     nhận diện là chênh do cộng tổng các thành phần đã làm tròn.
+ */
+export function compareBh01MoneyPair(
+  hisRow: TemplateRow,
+  bhxhRow: TemplateRow
+): { discrepancies: string[]; roundingNotes: string[] } {
+  const discrepancies: string[] = [];
+  const roundingNotes: string[] = [];
+
+  const hasFraction = (v: number | null | undefined): boolean =>
+    v !== null && v !== undefined && Math.abs(v - Math.round(v)) >= 0.01;
+
+  const hisHasDecimal = BH01_MONEY_COMPARE_KEYS.some(k => hasFraction(hisRow[k]));
+  const bhxhHasDecimal = BH01_MONEY_COMPARE_KEYS.some(k => hasFraction(bhxhRow[k]));
+  const oneSideDecimalOnly = hisHasDecimal !== bhxhHasDecimal;
+
+  const componentsMatchWithinRounding = (
+    ['T_BHTT', 'T_BNCCT', 'T_BNTT', 'T_NGUONKHAC'] as const
+  ).every(k => {
+    const hv = hisRow[k];
+    const bv = bhxhRow[k];
+    if (hv === null && bv === null) return true;
+    if (hv === null || bv === null) return false;
+    return Math.abs(hv - bv) < 1;
+  });
+
+  for (const key of BH01_MONEY_COMPARE_KEYS) {
+    const a = hisRow[key];
+    const b = bhxhRow[key];
+    if (a === null && b === null) continue;
+
+    if (a !== null && b !== null) {
+      const absDiff = Math.abs(a - b);
+      if (absDiff < 0.01) continue;
+
+      if (oneSideDecimalOnly) {
+        const isTotalCol = key === 'T_TONGCHI_BH' || key === 'T_TONGCHI_BV';
+        if (absDiff < 1 || (isTotalCol && absDiff <= 1.01 && componentsMatchWithinRounding)) {
+          roundingNotes.push(`${key}: HIS(${fmtExactBh01Money(a)}) vs BHXH(${fmtExactBh01Money(b)})`);
+          continue;
+        }
+      }
+    }
+
+    const diff = normalizeBh01RawMoney((a ?? 0) - (b ?? 0));
+    if (Math.abs(diff) >= 0.01) {
+      const sign = diff > 0 ? '+' : '-';
+      discrepancies.push(
+        `${key} lệch: HIS(${a !== null ? fmtExactBh01Money(a) : 'trống'}) vs BHXH(${b !== null ? fmtExactBh01Money(b) : 'trống'}) (Lệch: ${sign}${fmtExactBh01Money(Math.abs(diff))})`
+      );
+    }
+  }
+
+  return { discrepancies, roundingNotes };
+}
 
 export interface Bh01RowMeta {
   maLk: string;

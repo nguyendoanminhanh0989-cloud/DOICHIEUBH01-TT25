@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import { ComparisonResult, TemplateRow } from '../types';
-import { normalizeBh01RawMoneyNullable, normalizeLoaiKcb, roundBh01Money } from './data-utils';
+import { normalizeBh01RawMoneyNullable, normalizeLoaiKcb } from './data-utils';
 import { format01BhDateValue } from './tt12Service';
 
 export const BH01_STANDARD_20_COLUMNS = [
@@ -115,18 +115,17 @@ function pickMergedRow(
       const bhxhVal = bhxhItem?.[col] as number | null | undefined;
       const rawHis = normalizeBh01RawMoneyNullable(hisVal);
       const rawBhxh = normalizeBh01RawMoneyNullable(bhxhVal);
-      const rHis = rawHis !== null ? roundBh01Money(rawHis) : null;
-      const rBhxh = rawBhxh !== null ? roundBh01Money(rawBhxh) : null;
+      const fmtVnd = (v: number) => v.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 
       if (bhxhItem && rawBhxh !== null) {
         row[col] = rawBhxh;
-        if (hisItem && rawHis !== null && rHis !== rBhxh && Math.abs(rawHis - rawBhxh) >= 0.01) {
+        if (hisItem && rawHis !== null && Math.abs(rawHis - rawBhxh) >= 0.01) {
           adjustedFields.push(
-            `${col}: HIS(${rHis!.toLocaleString('vi-VN', { maximumFractionDigits: 0 })}) → BHXH(${rBhxh!.toLocaleString('vi-VN', { maximumFractionDigits: 0 })})`
+            `${col}: HIS(${fmtVnd(rawHis)}) → BHXH(${fmtVnd(rawBhxh)})`
           );
         } else if (hisItem && rawHis === null) {
           adjustedFields.push(
-            `${col}: HIS(trống) → BHXH(${rBhxh!.toLocaleString('vi-VN', { maximumFractionDigits: 0 })})`
+            `${col}: HIS(trống) → BHXH(${fmtVnd(rawBhxh)})`
           );
         }
       } else {
@@ -305,11 +304,16 @@ export async function exportStandardBh01Workbook(dataset: Bh01StandardDataset, f
     header: col,
     key: col,
     width: col === 'HO_TEN' ? 24 : col === 'MA_THE_BHYT' ? 18 : col === 'STT' ? 8 : 14,
-    ...(NUMERIC_COLS.has(col) ? { style: { numFmt: '#,##0' } } : {}),
   }));
 
   dataset.rows.forEach(r => {
-    sheetData.addRow(r);
+    const addedRow = sheetData.addRow(r);
+    for (const col of NUMERIC_COLS) {
+      const v = r[col];
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        addedRow.getCell(col).numFmt = Math.abs(v - Math.round(v)) >= 1e-6 ? '#,##0.0#' : '#,##0';
+      }
+    }
   });
 
   // Format header hàng 1
