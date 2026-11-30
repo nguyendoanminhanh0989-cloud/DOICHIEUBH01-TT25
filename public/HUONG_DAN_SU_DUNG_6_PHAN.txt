@@ -1,0 +1,572 @@
+================================================================================
+       HƯỚNG DẪN SỬ DỤNG CHI TIẾT PHẦN MỀM ĐỐI CHIẾU & CHỨNG TỪ BHYT (6 PHẦN)
+    (File Note .txt siêu nhẹ — Cầm tay chỉ việc từng cú click: BẤM GÌ -> ĐƯỢC GÌ)
+================================================================================
+
+MỤC LỤC (6 PHẦN ĐẦY ĐỦ):
+  0. ĐĂNG NHẬP, TÀI KHOẢN & LƯU PHIÊN F5
+  PHẦN 1: ĐỐI CHIẾU BH01 (HIS ↔ BHXH -> XUẤT 21 CỘT / XUẤT CHUẨN 01 -> ĐẨY TT12)
+  PHẦN 2: CHỨNG TỪ TT12 – MẪU 01/BH (XML) – KÝ SỐ PDF MẪU 02/BH
+  PHẦN 3: HỒ SƠ CHỨNG TỪ TT25 (CT03..CT07, MẪU 06/09/10 -> KÝ & GỬI CỔNG)
+  PHẦN 4: ĐỌC & KÝ XML 3176 – 3556 (15 BẢNG) & LẬP MẪU 09/BH
+  PHẦN 5: KHÁM SỨC KHỎE (EMRHUB / API — QĐ 2062/QĐ-BYT)
+  PHẦN 6: HƯỚNG DẪN CẤU HÌNH CHỮ KÝ SỐ (VNPT SMARTCA & CỔNG BHYT) VÀ CÁCH KÝ
+          BẰNG USB TOKEN (.BAT)
+  PHỤ LỤC: XỬ LÝ NHANH 8 LỖI HAY GẶP
+
+================================================================================
+0. ĐĂNG NHẬP, TÀI KHOẢN & LƯU PHIÊN F5
+================================================================================
+- Đăng nhập bằng tài khoản được cấp (nếu tự đăng ký mới thì báo Admin duyệt).
+  + Tài khoản ADMIN: Bấm "Quản lý User" (trên Header) hoặc "Quản lý Người dùng"
+    (ở Trang chủ) để duyệt, tạo mới, reset mật khẩu, tạm ngưng hoặc xóa User.
+  + Tài khoản User thường: Bấm "Đổi MK" / "Đổi mật khẩu" để đổi mật khẩu.
+- Lưu phiên tự động:
+  + Các phần 1, 2, 4, 5 tự lưu tạm theo phiên trình duyệt (bấm F5 không mất;
+    tắt hẳn trình duyệt mới tự xóa).
+  + Riêng Phần 3 (Hồ sơ chứng từ TT25) lưu tạm RAM (F5 sẽ xóa sạch để bảo mật,
+    nên Xuất XML hoặc Gửi Cổng ngay sau khi làm xong từng đợt).
+- Cần tải lại file hướng dẫn này: Bấm "HDSD (.txt)" ở góc trên phải Header hoặc
+  "Tải HDSD 6 phần (.txt)" ở màn hình Trang chủ.
+
+================================================================================
+PHẦN 1: ĐỐI CHIẾU BH01 (HIS ↔ BHXH -> KIỂM TRA -> XUẤT CHUẨN -> CHUYỂN TT12)
+================================================================================
+>>> QUY TRÌNH TÓM TẮT:
+    Nạp File BHXH (trái) + Nạp File HIS (phải) -> Bấm "Chạy đối soát" ->
+    Kiểm tra Bước 1 (Thiếu/Dư) & Bước 2 (Sai lệch) ->
+    Cần kiểm tra nội bộ: bấm "Xuất File 21 Cột" |
+    Cần chốt nộp Cổng: bấm "Xuất File Chuẩn BH01" -> "Đẩy thẳng sang Chứng từ TT12".
+
+BƯỚC 1 — Nạp file BHXH & HIS (Tab "Nhập File Dữ Liệu"):
+  1.1. Khung bên trái — "File BHXH (Từ Cổng/Excel thô)":
+       - Bấm khung chọn file -> chọn 1 hoặc nhiều file Excel tải từ Cổng BHXH
+         (VD: `TKDLXMLDADNTT...`, C79, 7980a) hoặc file XML BHXH.
+       - Nếu file Excel có nhiều sheet, tích chọn đúng sheet cần đối chiếu.
+       - (Nếu cần mẫu chuẩn, bấm "Tải mẫu chuẩn 01BH" ngay cạnh tiêu đề).
+       => ĐƯỢC GÌ: Hiện bảng 20 cột BHXH + hộp "Tổng hợp thanh toán" 4 ô
+          (`Tổng HS chọn`, `Tổng BNTT`, `Tổng chi`, `Tổng BHTT`).
+
+  1.2. Khung bên phải — "File HIS (Bệnh viện)":
+       - Xuất file XML Giám định từ HIS HOẶC file Excel mẫu BH01 từ HIS -> bấm
+         chọn 1 hoặc nhiều file đưa vào khung bên phải.
+       - Lưu ý ô tích "Gộp thêm file":
+         + BỎ TÍCH (mặc định): Nạp file mới sẽ XÓA dữ liệu cũ, tránh cộng dồn.
+         + TÍCH CHỌN: Nối thêm đợt file mới vào bảng đang có (STT tự đánh lại).
+       - Muốn làm lại từ đầu cho một bên -> bấm "Xóa tất cả".
+       => ĐƯỢC GÌ: Toàn bộ hồ sơ HIS gom về 1 bảng + tính ngay hộp 4 ô Tổng hợp
+          thanh toán của HIS.
+
+  1.3. Kiểm tra cột & sửa nhanh (nếu cần):
+       - Nếu file Excel có tên cột lạ (báo trống cột), mở Tab "Cấu hình cột"
+         chọn lại đúng tên cột cho từng trường.
+       - Gõ tên/mã thẻ vào ô tìm kiếm rồi bấm "Tìm cả 2 bên" để so cùng 1 bệnh
+         nhân trên cả 2 bảng. Có thể bấm trực tiếp vào ô trên bảng để sửa số.
+
+BƯỚC 2 — Bấm "Chạy đối soát" & Đọc kết quả 2 bước:
+  - Bấm nút "Chạy đối soát" ở góc trên phải (nếu vừa sửa tay trên bảng thì bấm
+    "Chạy đối soát lại (có chỉnh sửa)").
+  - Cơ chế ghép cặp thông minh:
+    + Ưu tiên tạo khóa gộp từ [Họ tên + Năm sinh + Ngày ra + Mã loại KCB +
+      Tổng chi] (bên nào thiếu cột nào tự trừ cột đó ra rồi ghép phần còn lại),
+      sau đó mới xét MA_LK. Tuyệt đối KHÔNG ghép nhầm Ngoại trú ("01") với
+      Nội trú ("03") của cùng 1 bệnh nhân.
+    + Cả 6 cột tiền (`T_TONGCHI_BV`, `T_TONGCHI_BH`, `T_BHTT`, `T_BNCCT`,
+      `T_BNTT`, `T_NGUONKHAC`) tự làm tròn về SỐ NGUYÊN VNĐ (`< 0.5 -> 0`,
+      `>= 0.5 -> 1`), không có số lẻ `,20` / `,80`.
+  - Đọc kết quả:
+    + BƯỚC 1 (Thiếu / Đủ hồ sơ): Báo rõ "BHXH thiếu (chỉ có HIS)" và "HIS thiếu
+      (BHXH dư)". Bấm nút "Xem dòng" tại từng ca để nhảy thẳng đến dòng đó.
+    + BƯỚC 2 (Sai lệch chi tiết): Phân rõ [Lệch tiền], [Lệch ngày/thời gian],
+      [Lệch hành chính/KCB]. Bấm các nút lọc nhanh (Tất cả / Thiếu BHXH /
+      Thiếu HIS / Sai lệch / Trùng khớp) để xem theo nhóm.
+
+BƯỚC 3 — Chọn đầu ra phù hợp nhu cầu:
+  - Lựa chọn A — Bấm nút xanh lá "Xuất File 21 Cột" (ĐỂ KIỂM TRA NỘI BỘ):
+    => ĐƯỢC GÌ: File Excel kiểm tra chi tiết có cột `TRẠNG THÁI ĐỐI CHIẾU`,
+       `NGUỒN HỒ SƠ`, `MA_LK`, các cột dữ liệu và `KẾT QUẢ ĐỐI CHIẾU` (tách
+       sheet riêng cho ca thiếu nếu có; ca lệch xếp cặp 2 dòng HIS + BHXH liền
+       kề) để kế toán/BHYT rà soát.
+  - Lựa chọn B — Bấm nút tím "Xuất File Chuẩn BH01" (ĐỂ ĐẨY CỔNG & KÝ XML):
+    + Nguyên tắc tự động: Lấy BHXH làm GỐC -> HIS sai lấy theo BHXH -> BHXH
+      thiếu cột tự lấy HIS bù qua -> Hồ sơ dư bên HIS (BHXH không có) MẶC ĐỊNH
+      BỎ QUA (chỉ gộp khi bạn tự tích ô giữ HIS dư).
+    + Trong hộp thoại hiện ra, chọn 1 trong 2 nút:
+      1) Bấm "Tải Excel Chuẩn BH01 (20 cột)":
+         => ĐƯỢC GÌ: File `.xlsx` gồm Sheet 1 `MAU_01BH` (20 cột chuẩn, tiền
+            định dạng nguyên `#,##0`) + Sheet 2 `Canh_Bao_Dieu_Chinh` để lưu.
+      2) Bấm "Đẩy thẳng sang Chứng từ TT12 (Mẫu 01/BH)":
+         => ĐƯỢC GÌ: Chuyển thẳng sang Phần 2, mở sẵn Tab XML và bảng
+            `Mẫu 01/BH (C79)` đã nạp sẵn đủ dữ liệu -> qua Bước 4 của Phần 2A
+            bấm ký số XML ngay!
+
+================================================================================
+PHẦN 2: CHỨNG TỪ TT12 – MẪU 01/BH (XML) – KÝ SỐ PDF MẪU 02/BH
+================================================================================
+Khi vào phân hệ "CHỨNG TỪ TT12", nhìn góc trên phải có 2 Tab lớn:
+  - Tab 1: "1. DANH MỤC TT12 & MẪU 01/BH (XML)"  -> Tạo & Ký số XML nộp Cổng.
+  - Tab 2: "2. KÝ SỐ PDF (MẪU 02/BH)"            -> Đóng chữ ký tay & Ký PDF.
+
+--------------------------------------------------------------------------------
+2A. CHI TIẾT TỪNG BƯỚC Ở TAB 1 — "1. DANH MỤC TT12 & MẪU 01/BH (XML)"
+--------------------------------------------------------------------------------
+BƯỚC 1 — Chọn biểu mẫu cần làm (hàng nút ngang phía trên):
+  - Bấm chọn 1 trong 8 nút:
+    + Bảng 1 (Khoa/Phòng) | Bảng 2 (Nhân lực) | Bảng 3 (Thuốc/Máu)
+    + Bảng 4 (TBYT)       | Bảng 5 (DVKT)     | Bảng 6 (TBYT-DV)
+    + Mẫu 01/BH (C79)     | Mẫu 01/BH (7980a)
+  - LƯU Ý: Nếu bạn vừa bấm "Đẩy thẳng sang Chứng từ TT12" từ Phần 1, nút
+    "Mẫu 01/BH (C79)" đã sáng sẵn kèm số dòng hồ sơ -> BỎ QUA BƯỚC 2, đi thẳng
+    sang Bước 3 hoặc Bước 4!
+
+BƯỚC 2 — Nạp dữ liệu vào bảng (khi chưa có dữ liệu):
+  - Cách 1 (Nhập từ Excel mới):
+    1) Nếu chưa có file mẫu: Bấm nút xám "Mẫu Trống" -> tải file `.xlsx` đúng
+       tên cột về máy -> điền dữ liệu vào Excel rồi lưu lại.
+    2) Bấm nút xanh dương "Nhập Excel (.xlsx/.xls)" -> chọn 1 hoặc nhiều file
+       Excel vừa điền (hoặc file 7980a/C79 xuất từ HIS).
+  - Cách 2 (Nhập từ XML sẵn có):
+    + Bấm nút cam "Import XML" -> chọn 1 hoặc nhiều file `.xml` (hỗ trợ cả XML
+      danh mục, XML 01BH và XML Giám định có Base64 XML1).
+  - Muốn nối thêm file vào bảng đang có (không ghi đè):
+    + Tích ô "Gộp nối tiếp" TRƯỚC khi bấm "Nhập Excel" hoặc "Import XML".
+  => ĐƯỢC GÌ: Toàn bộ dòng hiện lên bảng lưới; riêng `Mẫu 01/BH` tự chuẩn hóa
+     ngày về 12 số `yyyyMMddHHmm`, tự điền `NAM_QT/THANG_QT`, chuẩn `MA_LOAI_KCB`
+     2 số (`01`, `03`...) và làm tròn số nguyên 6 cột tiền. Bảng 1–6 vẫn giữ
+     nguyên số thập phân (`SO_LUONG`, `DON_GIA`, `TL_TT`...).
+
+BƯỚC 3 — Kiểm tra & sửa trực tiếp trên bảng (nếu cần):
+  - Tìm nhanh: Gõ vào ô "Tìm kiếm nhanh..." góc phải hoặc gõ vào ô "Lọc" ngay
+    dưới từng tên cột.
+  - Sửa dữ liệu: Click trực tiếp vào ô cần sửa và gõ lại.
+  - Thêm / xóa dòng: Bấm nút "+ Thêm dòng" ở góc phải bảng để thêm 1 dòng trống
+    ở cuối, hoặc bấm biểu tượng xóa ở cột "Xóa" đầu mỗi dòng.
+
+BƯỚC 4 — Xuất XML hoặc Ký số XML (Tự động chia file <= 4.999 HS/file):
+  - Nếu bảng có > 4.999 hồ sơ, phần mềm tự động chia thành nhiều bộ file (Bộ 1,
+    Bộ 2... mỗi bộ tối đa 4.999 HS để Cổng BHXH tiếp nhận không lỗi dung lượng).
+  - Chọn 1 trong 3 nút trên thanh công cụ:
+    1) Muốn xuất XML KHÔNG ký số (để lưu hoặc ký tool ngoài):
+       -> Bấm nút xanh lá "XUẤT XML".
+    2) Muốn Ký số bằng VNPT SmartCA:
+       -> Nếu chưa cài SmartCA, bấm nút xanh "⚙ Cấu hình CKS" góc trên phải và
+          làm theo Mục 6.1 ở Phần 6.
+       -> Chọn đúng tên/User ID chữ ký số ở ô thả xuống màu xanh nhạt ngay cạnh
+          nút ký -> bấm nút "KÝ SMARTCA".
+       -> Nếu dùng chế độ APP: Mở điện thoại bấm Xác nhận trên App VNPT SmartCA.
+       -> Nếu dùng chế độ TOTP: Hệ thống tự ký liên tục tất cả các bộ.
+    3) Muốn Ký số bằng USB Token:
+       -> Cắm USB Token và đảm bảo đã chạy `Chay_Ky_So_USB_Token.bat` (xem Mục
+          6.2 ở Phần 6).
+       -> Bấm nút "KÝ USB TOKEN" -> nhập mã PIN USB Token khi hộp thoại hỏi PIN
+          hiện lên.
+
+BƯỚC 5 — Tải file XML đã xuất/ký về máy:
+  - Ngay khi ký/xuất xong, cửa sổ "XEM TRƯỚC MÃ NGUỒN XML" bật lên:
+    + Nếu có 1 bộ: Bấm nút xanh "Tải về" để lưu file `.xml` (tên dạng
+      `HSTH01BH_...xml` hoặc `BANG_1_...xml`).
+    + Nếu có nhiều bộ (Bộ 1/N, Bộ 2/N...): Bấm nút "Tải về" ở TỪNG BỘ để tải
+      đủ tất cả các file về nộp lên Cổng BHXH.
+
+--------------------------------------------------------------------------------
+2B. CHI TIẾT TỪNG BƯỚC Ở TAB 2 — "2. KÝ SỐ PDF (MẪU 02/BH)"
+--------------------------------------------------------------------------------
+BƯỚC 1 — Chọn file PDF cần ký:
+  - Bấm nút "Mở Biểu Mẫu Trống 02/BH.pdf" (để nạp mẫu 02/BH chuẩn có sẵn) HOẶC
+    bấm nút chọn file PDF từ máy tính (chọn file `.pdf` bất kỳ cần ký).
+  - Nếu file PDF có nhiều trang, bấm nút "Trang trước" / "Trang sau" để mở đúng
+    trang có ô ký.
+
+BƯỚC 2 — Chuẩn bị ảnh chữ ký tay & con dấu trong "Kho 4 chữ ký":
+  1) Ở thanh "Kho 4 chữ ký", chọn 1 trong 4 ô `#1`, `#2`, `#3`, `#4` (VD: #1 là
+     Người lập biểu, #2 là Kế toán trưởng, #3 là Thủ trưởng đơn vị, #4 là Dấu).
+  2) Gõ vào ô "Ghi chú" (tên gợi nhớ cho ô) và ô "Tên dưới ảnh" (VD: NGUYỄN VĂN
+     A — phần mềm tự in dòng tên này ngay dưới ảnh chữ ký khi đóng lên PDF).
+  3) Bấm nút tải ảnh chữ ký (chọn file ảnh chụp chữ ký tay/con dấu JPG/PNG/BMP
+     dưới 5MB):
+     - Phần mềm TỰ ĐỘNG xóa nền trắng/xám chuyển thành ảnh PNG nền trong suốt.
+     - Quan sát ô "Xem trước chữ ký" bên trái: nếu thấy nền ca-rô xám trắng
+       trong suốt là đẹp (đóng lên PDF không bị khung trắng che chữ). Nếu còn
+       viền xám hoặc nét mờ, kéo thanh chỉnh độ mạnh xóa nền rồi bấm xóa lại.
+
+BƯỚC 3 — Kéo khung đỏ đặt vị trí ký trên trang PDF:
+  - Nhìn vào trang PDF bên dưới có 1 khung viền màu đỏ:
+    + Giữ chuột trái kéo khung đỏ tới đúng vị trí muốn đóng chữ ký.
+    + Nắm kéo chấm vuông màu đỏ ở góc dưới-phải khung để phóng to hoặc thu nhỏ
+      khung chữ ký cho vừa khít ô giấy.
+
+BƯỚC 4 — Ký số (hỗ trợ ký nhiều người liên tiếp trên cùng 1 file PDF):
+  - Chọn ký bằng VNPT SmartCA (chọn đúng hồ sơ CKS ở ô thả xuống) hoặc USB Token
+    -> bấm nút Ký số PDF.
+  - Sau khi ký xong lần #1, khung màu đỏ sẽ TỰ ĐỘNG DỊCH nhẹ sang bên cạnh:
+    + Nếu cần ký thêm chữ ký #2, #3 (VD: Kế toán trưởng -> Thủ trưởng đơn vị):
+      Chọn ô chữ ký tiếp theo trong "Kho 4 chữ ký" -> kéo khung đỏ sang ô ký
+      tiếp theo -> chọn đúng CKS của người đó -> bấm Ký số PDF tiếp!
+
+BƯỚC 5 — Lưu file PDF đã ký về máy:
+  - Khi đã ký đủ chữ ký cần thiết, bấm nút tím "💾 XUẤT PDF ĐÃ KÝ".
+  => ĐƯỢC GÌ: Tải về máy file `.pdf` đã gắn đủ chữ ký số hợp lệ + hình ảnh
+     chữ ký tay/tên người ký, dùng lưu trữ hoặc nộp Cổng BHXH.
+
+================================================================================
+PHẦN 3: HỒ SƠ CHỨNG TỪ TT25 (CT03..CT07, MẪU 06/09/10 -> KÝ & GỬI CỔNG)
+================================================================================
+>>> QUY TRÌNH 5 BƯỚC (hiển thị ngay trên thanh công cụ của phân hệ):
+    1. Nhập Excel/XML (hoặc Tạo mới) -> 2. Kiểm tra Rule TT25 -> 3. Ký số ->
+    4. Gửi Cổng BHXH -> 5. Nhận Mã GD (200).
+
+BƯỚC 1 — Thiết lập đơn vị & cấu hình kết nối (chỉ làm 1 lần đầu):
+  1.1. Bấm nút "Đổi CSKCB" (màu xanh nhạt) -> gõ tìm và chọn đúng Mã CSKCB &
+       Tên cơ sở của đơn vị -> Lưu. (Nếu file Excel nạp vào có mã CSKCB khác
+       với cấu hình này, phần mềm sẽ hiện cảnh báo màu vàng để bạn biết).
+  1.2. Bấm nút "Cấu hình" (màu tím indigo) -> cài đặt Chữ ký số (VNPT SmartCA)
+       và tài khoản liên thông Cổng BHYT (chi tiết xem Mục 6.1 ở Phần 6).
+
+BƯỚC 2 — Đưa hồ sơ vào danh sách (hỗ trợ đủ 8 loại chứng từ TT25):
+  8 loại gồm: `CT07` (Nghỉ việc BHXH), `CT03` (Giấy ra viện), `CT04` (Tóm tắt
+  HSBA), `CT05` (Giấy chứng sinh), `CT06` (Nghỉ dưỡng thai), `Mẫu 06` (Điều trị
+  nội trú), `Mẫu 09` (Điều trị vô sinh), `Mẫu 10` (Sức khỏe người mẹ).
+
+  Chọn 1 trong 3 cách đưa hồ sơ vào:
+  - Cách A — Nhập hàng loạt từ Excel:
+    1) Bấm nút "Mẫu Excel" -> chọn tải đúng file mẫu chuẩn (`Template_CT07...`,
+       `Template_CT03...`) về máy -> điền danh sách bệnh nhân rồi lưu.
+    2) Bấm nút "Nhập Excel" -> chọn file Excel vừa điền.
+  - Cách B — Nhập từ file XML có sẵn:
+    + Bấm nút "Nhúng XML" -> chọn file `.xml` chứng từ.
+  - Cách C — Nhập tay từng tờ giấy chứng từ:
+    + Bấm nút xanh dương "+ Tạo Hồ Sơ Mới" -> chọn loại mẫu chứng từ -> điền
+      các ô trên biểu mẫu -> bấm Lưu.
+  - MẸO HỮU ÍCH:
+    + Bấm các thẻ mẫu ở dòng "Mẫu chứng từ" phía trên bảng (`CT07`, `CT03`...)
+      để mở đủ toàn bộ cột của riêng mẫu đó.
+    + Nếu nạp nhầm sang loại mẫu khác: tích chọn hồ sơ -> chọn ô thả xuống màu
+      vàng "🔄 Đổi mẫu..." để đổi nhanh loại chứng từ.
+
+BƯỚC 3 — Kiểm tra & sửa "Lỗi Rule TT25":
+  - Nhìn thẻ "Lỗi Rule" ở dòng thống kê (nếu số > 0 sẽ hiện màu đỏ):
+    1) Chọn bộ lọc trạng thái -> chọn "Lỗi Rule TT25" để lọc riêng các dòng sai.
+    2) Bấm vào từng dòng lỗi để sửa/bổ sung trường còn thiếu (CCCD, mã thẻ BHYT,
+       ngày sinh, ngày cấp, mã ICD10, mã CCHN bác sĩ...) cho đến khi `Lỗi Rule: 0`.
+
+BƯỚC 4 — Chọn hồ sơ & Thực hiện Ký số / Xuất XML / Gửi Cổng BHXH:
+  - Tích ô vuông đầu dòng chọn 1 hoặc nhiều hồ sơ (hoặc tích ô đầu cột để chọn
+    tất cả các dòng trên trang) -> các nút hành động sẽ bật sáng:
+    1) Nút "Ký số (N)":
+       -> Mở hộp thoại Ký số -> chọn VNPT SmartCA hoặc USB Token -> bấm Ký.
+       -> ĐƯỢC GÌ: Hồ sơ chuyển trạng thái sang "Đã ký số" (chưa gửi Cổng).
+    2) Nút "Gửi BHXH (N)" (chỉ sáng khi đã có hồ sơ "Đã ký số"):
+       -> Đẩy các hồ sơ đã ký ở trên lên Cổng BHXH.
+    3) Nút "Ký & Gửi (N)" (khuyên dùng cho nhanh):
+       -> Mở hộp thoại Ký số -> chọn SmartCA hoặc USB Token -> hệ thống tự làm
+          trọn gói: Ký số xong tự đẩy thẳng lên Cổng BHXH.
+       -> ĐƯỢC GÌ: Hồ sơ gửi thành công chuyển sang "Đã gửi (200)" kèm Mã giao
+          dịch trả về từ Cổng; nếu Cổng từ chối sẽ hiện rõ lý do lỗi để sửa.
+    4) Nút "Xuất XML (N)":
+       -> Tải file `.xml` chuẩn Phụ lục 02 về máy: nếu chọn 1 hồ sơ sẽ tải 1
+          file XML lẻ; nếu chọn nhiều hồ sơ sẽ đóng gói thành 1 file
+          `HSCHUNGTU_...xml` (dùng lưu trữ hoặc nộp thủ công).
+    5) Nút "Xuất Excel (N)":
+       -> Tải file Excel danh sách hiện có kèm cột cuối `TRANG_THAI_KY_SO`
+          ("Đã ký số" / "Chưa ký") để báo cáo, lưu sổ.
+  - LƯU Ý: Phân hệ TT25 lưu tạm RAM ("Lưu tạm RAM • F5 tự hủy"), nhớ Xuất XML
+    hoặc Gửi Cổng xong trước khi F5 hoặc tắt trang!
+
+================================================================================
+PHẦN 4: ĐỌC & KÝ XML 3176 – 3556 (15 BẢNG) & LẬP MẪU 09/BH
+================================================================================
+>>> QUY TRÌNH TÓM TẮT:
+    Mở file XML 3176/3556 -> Soi Tab "Báo lỗi" & sửa trên 15 Bảng ->
+    Nếu sửa thuốc/DVKT bấm "Tính lại chi phí" -> (Nếu cần điều chỉnh/thu hồi:
+    tạo "Mẫu 09/BH") -> Ký số / Gửi Cổng / Xuất 3 loại XML.
+
+BƯỚC 1 — Mở file XML Giám định từ HIS:
+  - Bấm nút xanh dương "Mở XML 3176 / 3556" (hoặc bấm trực tiếp vào khung nét
+    đứt giữa màn hình) -> chọn 1 hoặc NHIỀU file `.xml` xuất từ HIS.
+  => ĐƯỢC GÌ: Phần mềm tự nhận diện file thuộc chuẩn QĐ 3176 hay QĐ 3556, tự
+     giải mã Base64 bên trong `<NOIDUNGFILE>` và tách gọn thành 15 Tab Bảng:
+     `XML1` (Tổng hợp KCB), `XML2` (Thuốc), `XML3` (DVKT & VTYT), `XML4` (CLS),
+     `XML5` (Diễn biến LS), `XML6` (HIV/AIDS), `XML7` (Giấy ra viện), `XML8`
+     (Tóm tắt HSBA), `XML9` (Giấy chứng sinh), `XML10` (Nghỉ dưỡng thai),
+     `XML11` (Nghỉ việc BHXH), `XML12` (GĐYK), `XML13` (Chuyển tuyến), `XML14`
+     (Hẹn khám lại), `XML15` (Bệnh Lao) + Tab `Báo lỗi` + Tab `Mẫu 09/BH`.
+  - Khi muốn đóng bộ cũ mở bộ khác -> bấm nút đỏ "Xóa".
+
+BƯỚC 2 — Chọn chuẩn đầu ra (3176 / 3556) & Soi Tab "Báo lỗi":
+  - Ở công tắc chuẩn góc trên trái, chọn chuẩn xuất mong muốn (`3176` hoặc `3556`)
+    — phần mềm tự kiểm tra lại toàn bộ quy tắc theo chuẩn vừa chọn.
+  - Bấm mở Tab "Báo lỗi":
+    + Xem danh sách toàn bộ trường thiếu/sai quy định.
+    + Bấm trực tiếp vào dòng lỗi -> phần mềm nhảy thẳng tới đúng Bảng và dòng
+      đang bị lỗi để bạn sửa ngay.
+
+BƯỚC 3 — Xem, chỉnh sửa 15 Bảng & Bấm "Tính lại chi phí":
+  - Bấm chọn các tab `Bảng 1`..`Bảng 15` để kiểm tra dữ liệu chi tiết.
+  - Tìm nhanh theo `MA_LK` / Họ tên, bấm nút sửa trên dòng để chỉnh giá trị,
+    hoặc thêm/xóa dòng chi tiết.
+  - QUAN TRỌNG: Sau khi sửa số lượng, đơn giá, tỷ lệ hoặc xóa bớt dòng ở
+    `Bảng 2 (XML2 Thuốc)` hoặc `Bảng 3 (XML3 DVKT & VTYT)`:
+    -> Bấm nút "Tính lại chi phí" (biểu tượng máy tính) để hệ thống TỰ ĐỘNG
+       cộng lại các cột tiền tổng hợp lên `Bảng 1 (XML1)`, đảm bảo tổng tiền
+       XML1 khớp tuyệt đối với XML2 + XML3.
+
+BƯỚC 4 — Lập & Gửi "Mẫu 09/BH" (chỉ dùng khi cần Điều chỉnh / Thu hồi ĐNTT):
+  1) Quay về `Bảng 1 (XML1)` -> tích ô vuông đầu dòng chọn các hồ sơ cần điều
+     chỉnh hoặc thu hồi.
+  2) Bấm nút xanh đậm "Tạo Hồ sơ 09/BH (N HS)".
+  3) Trong cửa sổ lập Mẫu 09/BH:
+     - Chọn loại nghiệp vụ (Điều chỉnh / Thu hồi), nhập lý do và chỉnh sửa các
+       trường thông tin/chi phí cần điều chỉnh (các ô đã sửa được tô màu nổi bật).
+     - Tích tùy chọn đồng bộ ngược lại dữ liệu XML 3176 nếu muốn cập nhật luôn
+       bộ XML gốc -> bấm Lưu.
+  4) Bấm sang Tab "Mẫu 09/BH":
+     - Tại đây có đủ nút: Xuất Excel Mẫu 09/BH, In PDF Mẫu 09/BH, và Gửi thẳng
+       Mẫu 09/BH lên Cổng BHXH.
+
+BƯỚC 5 — Ký số, Gửi Cổng & Chọn đúng nút Xuất XML:
+  - Trước tiên, ở `Bảng 1 (XML1)`, tích ô vuông chọn các hồ sơ cần xử lý (hoặc
+    tích ô đầu bảng để chọn tất cả).
+  - Nếu chưa cài CKS/tài khoản Cổng -> bấm nút "Cấu hình CKS" (xem Mục 6.1).
+  - Chọn thao tác tương ứng:
+    1) Bấm "Ký số (N HS)" (hoặc "Ký tất cả"):
+       -> Mở hộp thoại Ký số -> chọn `VNPT SmartCA (TOTP / App)` hoặc `USB Token`
+          -> chọn chế độ đóng gói (từng hồ sơ lẻ hay gộp chung) -> bấm Ký.
+       -> ĐƯỢC GÌ: Gắn chữ ký số hợp lệ vào hồ sơ ngay trong phiên làm việc.
+    2) Bấm "Ký & Gửi Cổng (N)":
+       -> Mở hộp thoại Ký số -> ký xong phần mềm TỰ ĐỘNG đẩy từng hồ sơ lên
+          Cổng Giám định BHXH qua API `guiHoSoXmlQD3176` bằng tài khoản Cổng
+          đã lưu ở Cấu hình.
+    3) Phân biệt 3 nút tải file `.xml` về máy (tránh bấm nhầm!):
+       - "Xuất Đã Ký (N)" (nút xanh ngọc): Tải file `.xml` chuẩn Base64 ĐÃ CÓ
+         CHỮ KÝ SỐ để nộp lên Cổng. (Nếu hồ sơ chưa ký, mới sửa nội dung hoặc
+         mới đổi chuẩn 3176<->3556, phần mềm tự bật bảng ký trước rồi mới tải).
+       - "Xuất K.Ký (N)" (nút vàng nhạt): Tải file `.xml` chuẩn Base64 CHƯA KÝ
+         (dùng nộp thử nghiệm hoặc ký bằng file `.bat` ngoài).
+       - "Xuất Rõ (N)" (nút tím): Tải file `.xml` KHÔNG MÃ HÓA Base64 — mở bằng
+         Notepad đọc được rõ ràng toàn bộ thẻ con XML1..XML15 để kiểm tra lỗi.
+    4) Ngoài ra:
+       - Bấm nút đen "Excel" -> tải file `.xlsx` gồm toàn bộ các bảng đã chọn.
+       - Bấm nút "Xem XML" -> xem nhanh mã nguồn XML ngay trên màn hình.
+    5) MẸO: Ở cuối mỗi dòng trên `Bảng 1` còn có 3 nút nhỏ làm nhanh cho RIÊNG
+       1 hồ sơ đó: ký riêng, tải XML riêng và nút "Rõ" (tải XML không mã hóa
+       của riêng ca đó).
+
+================================================================================
+PHẦN 5: KHÁM SỨC KHỎE (EMRHUB / API — CHUẨN QĐ 2062/QĐ-BYT)
+================================================================================
+>>> QUY TRÌNH 4 BƯỚC (hiển thị sẵn ngay trên màn hình Danh sách hồ sơ):
+    [Cài Cấu hình EMRHub + CKS] -> Bước 1: Import Excel/XML/DS Đợi khám ->
+    (Điền nhanh Bình thường + In phiếu A4 / Xuất Word) ->
+    Bước 2: Chuyển XML -> Bước 3: Ký 2 bước BYT -> Bước 4: Đẩy cổng EMRHub.
+
+BƯỚC 1 — Cấu hình API EMRHub & Chữ ký số (chỉ làm 1 lần đầu):
+  1.1. Bấm nút "Cấu hình" (mở cửa sổ Cấu hình API EMRHub):
+       - Mở trình duyệt đăng nhập vào `https://admin.emrhub.vn/profile` để lấy
+         thông tin tài khoản và cặp khóa Public/Private Key của đơn vị.
+       - Điền đủ 5 ô bắt buộc (đánh số 1 đến 5 trên màn hình):
+         (1) `kskUsername`   : Username API cổng KSK toàn dân
+         (2) `kskPassword`   : Password API cổng KSK toàn dân
+         (3) `kskSenderId`   : Username chính / mã GLN của đơn vị trên EMRHub
+         (4) `kskPublicKey`  : Dán nguyên Public Key (GIỮ NGUYÊN 2 dòng đầu/cuối
+                               `-----BEGIN PUBLIC KEY-----` và `-----END PUBLIC KEY-----`)
+         (5) `kskPrivateKey` : Dán nguyên Private Key (GIỮ NGUYÊN 2 dòng đầu/cuối
+                               `-----BEGIN PRIVATE KEY-----` và `-----END PRIVATE KEY-----`)
+       - Bấm Lưu cấu hình.
+  1.2. Bấm nút cấu hình CKS để cài VNPT SmartCA (hoặc dùng USB Token ở Phần 6).
+
+BƯỚC 2 — Đưa danh sách người khám sức khỏe vào (chọn 1 trong 3 cách):
+  Hỗ trợ đủ 3 nhóm tuổi theo Phụ lục XXIV (QĐ 2062/QĐ-BYT):
+    + Mẫu 03: Người từ 18 tuổi trở lên   (`Import_KSK_Tren 18.xlsm`)
+    + Mẫu 02: Trẻ từ 6 đến dưới 18 tuổi  (`Import_KSK_6 den Duoi 18.xlsm`)
+    + Mẫu 01: Trẻ em dưới 6 tuổi         (`Import_KSK_Duoi 6.xlsm`)
+
+  - Cách A — Nhập hàng loạt từ file Excel đã có kết quả khám:
+    1) Nếu chưa có mẫu: Bấm "Tải file Excel mẫu gốc" ở dưới khung `Trên 18`,
+       `Từ 6-18` hoặc `Dưới 6` -> điền kết quả khám (có thể điền kèm sheet
+       Cận lâm sàng `DM_CanLamSang` / `CLS Người lớn` / `CLS 6-18T`).
+    2) Bấm "Import File Excel Đầy Đủ (.xlsm/.xlsx)" (hoặc bấm đúng khung của
+       từng nhóm tuổi). Muốn nạp thêm đợt nữa mà không xóa cũ -> bấm "+ Thêm file".
+    => ĐƯỢC GÌ: Toàn bộ người khám lên danh sách; phần mềm TỰ ĐỘNG đọc sheet
+       CLS và ghép đúng kết quả xét nghiệm/CĐHA vào từng người theo `MA_LK`,
+       `SO_CCCD` hoặc `HO_TEN`.
+
+  - Cách B — Dùng cho bàn khám trực tiếp (nhập từng ca):
+    + Nếu có sẵn file danh sách hành chính người đi khám: Bấm "Import DS Đợi
+      Khám (Cột trái)" -> danh sách bệnh nhân hiện ở cột trái -> bấm từng tên
+      để mở phiếu khám, điền kết quả rồi lưu sang danh sách chính.
+    + Hoặc bấm thẳng 1 trong 3 nút trên thanh công cụ: "Mẫu 03 (Trên 18 tuổi)",
+      "Mẫu 02 (6 - 18 tuổi)", "Mẫu 01 (Dưới 6 tuổi)" để nhập tay từng hồ sơ mới.
+
+  - Cách C — Đọc lại file XML KSK có sẵn:
+    + Bấm nút xanh dương "Đọc File XML KSK" -> chọn 1 hoặc nhiều file `.xml`
+      chuẩn QĐ 2062 để nạp lại vào bảng.
+
+BƯỚC 3 — Điền nhanh chỉ tiêu, Sửa trên Mẫu giấy & In phiếu A4 / Xuất Word:
+  - Tích chọn các hồ sơ cần thao tác trên bảng danh sách:
+    1) Bấm "Đặt Bình thường (Chuẩn 2062)":
+       -> Tự điền chữ "Bình thường" vào toàn bộ chỉ tiêu khám lâm sàng/thể lực/
+          tiền sử còn trống trên các hồ sơ đã chọn (giúp nhập cực nhanh).
+    2) Bấm "Xem & Sửa trên Mẫu KSK":
+       -> Mở giao diện giống hệt tờ giấy Mẫu KSK Phụ lục XXIV để rà từng mục.
+    3) Bấm "In Hàng Loạt theo Mẫu KSK (N phiếu A4)":
+       -> Mở hộp thoại in hàng loạt tờ giấy KSK chuẩn khổ A4.
+    4) Bấm "Xuất Word Hàng Loạt (N)":
+       -> Tải file Word (`.doc`) đúng mẫu 01/02/03 để lưu trữ/chỉnh sửa thêm.
+    5) Bấm "Xuất lại Excel":
+       -> Tải file Excel đầy đủ cột chuẩn + sheet Cận lâm sàng.
+
+BƯỚC 4 — Chuyển XML -> Ký số 2 bước BYT -> Đẩy cổng API EMRHub:
+  (Tích ô vuông chọn các hồ sơ cần gửi, sau đó đi lần lượt Bước 2 -> 3 -> 4
+  trên thanh quy trình 4 ô ngang):
+  - Ở ô "Bước 2: Chuyển thành XML":
+    + Bấm "Chuyển XML" để dựng XML chuẩn Bộ Y tế (đủ 7 bảng cho Người lớn/Trẻ
+      em, chuẩn ngày `yyyyMMddHHmm`, đúng `<BMI>`/`<CHI_SO_BMI>`, CDATA XML9/11).
+    + Muốn lưu file XML về máy tính -> bấm "Tải XML".
+  - Ở ô "Bước 3: Ký số XML (Token / SmartCA)":
+    + Bấm "Ký 2 bước BYT (N)" để ký đủ 2 lớp chuẩn QĐ 2062 (Bác sĩ kết luận +
+      Cơ sở KCB) ngay lập tức.
+    + HOẶC bấm "Token / SmartCA" để mở hộp thoại chọn ký bằng USB Token hay
+      VNPT SmartCA.
+  - Ở ô "Bước 4: Gửi XML (Đẩy cổng)":
+    + Nếu đã ký xong ở Bước 3 -> bấm "Gửi đã ký (Bước 3)" để đẩy lên EMRHub.
+    + Nếu muốn làm gộp 1 lần (vừa ký vừa đẩy) -> bấm "Ký & Gửi (Token/SmartCA)".
+    => ĐƯỢC GÌ: Hồ sơ được gửi trực tiếp lên Cổng KSK Quốc gia EMRHub, cập nhật
+       trạng thái "Đã gửi" và hiện thông báo tổng số hồ sơ thành công.
+
+================================================================================
+PHẦN 6: HƯỚNG DẪN CẤU HÌNH CHỮ KÝ SỐ (SMARTCA & CỔNG BHYT) & CÁCH KÝ USB TOKEN
+================================================================================
+
+--------------------------------------------------------------------------------
+6.1. CẤU HÌNH DÙNG CHUNG TRONG CỬA SỔ "Cấu hình CKS" / "Cấu hình" (3 TAB)
+--------------------------------------------------------------------------------
+Bạn có thể mở cửa sổ cấu hình này từ nút "⚙ Cấu hình CKS" (ở Phần 2, Phần 4)
+hoặc nút "Cấu hình" (ở Phần 3). Cửa sổ có 3 Tab:
+
+  [TAB 1 — CƠ SỞ KCB]:
+    - Gõ Mã CSKCB (VD: `48225`) hoặc tên cơ sở vào ô tìm kiếm -> chọn đúng đơn
+      vị của bạn -> phần mềm dùng mã này để gắn vào XML và cảnh báo sai mã.
+
+  [TAB 2 — VNPT SMARTCA (KÝ TỪ XA — HỖ TRỢ LƯU NHIỀU HỒ SƠ CKS)]:
+    1) Tạo & đặt tên nhiều hồ sơ CKS (rất tiện khi cơ sở có nhiều người ký):
+       - Bấm nút thêm hồ sơ mới ("+") -> gõ Tên hồ sơ dễ nhớ (VD: `Giám đốc`,
+         `Kế toán trưởng`, `Trưởng khoa`, `CKS Đơn vị`).
+       - Chọn chế độ lưu: "Lưu lâu dài" (nhớ trên máy này) hoặc "Chỉ phiên này"
+         (tắt trình duyệt tự xóa, an toàn khi dùng máy chung).
+    2) Chọn chế độ ký:
+       - Chế độ "APP": Mỗi lần bấm ký trên web, điện thoại cài App VNPT SmartCA
+         sẽ hiện thông báo -> bạn bấm "Xác nhận" trên điện thoại là ký xong.
+       - Chế độ "TOTP": Dán thêm mã `TOTP Secret` -> hệ thống tự động sinh mã
+         OTP để ký hàng loạt liên tục KHÔNG cần bấm xác nhận từng cái trên điện
+         thoại.
+    3) Nhập thông tin VNPT cấp cho từng hồ sơ:
+       - `Client ID`, `Client Secret` (thông số tích hợp SmartCA)
+       - `User ID` (số CCCD/CMND hoặc Mã số thuế đăng ký SmartCA)
+       - `Mật khẩu` SmartCA
+       - `Serial Number` (nếu có nhiều chứng thư số trong cùng 1 tài khoản)
+       - `TOTP Secret` (chỉ cần nhập khi chọn chế độ TOTP)
+    4) Bấm nút "Kiểm tra kết nối" / lấy danh sách Chứng thư số:
+       - Thấy hiện xanh báo kết nối thành công và hiển thị danh sách chứng thư
+         số còn hạn -> bấm chọn đúng chứng thư số -> bấm nút "Lưu cấu hình".
+    5) Khi ký ở các phân hệ:
+       - Chỉ cần chọn đúng tên hồ sơ CKS ở ô thả xuống SmartCA rồi bấm nút Ký.
+
+  [TAB 3 — CỔNG BHYT (DÙNG ĐỂ GỬI THẲNG API TT25 / XML 3176 / MẪU 09/BH)]:
+    - Nhập `Username` và `Password` tài khoản liên thông Cổng Giám định BHYT
+      của cơ sở (mật khẩu tự mã hóa bảo mật khi gọi API).
+    - Bấm nút kiểm tra đăng nhập lấy Token Cổng -> thấy báo kết nối thành công
+      -> bấm "Lưu cấu hình".
+
+--------------------------------------------------------------------------------
+6.2. CÁCH CÀI & MỞ USB TOKEN BẰNG FILE `Chay_Ky_So_USB_Token.bat` (KÝ TRÊN WEB)
+--------------------------------------------------------------------------------
+Công cụ này hỗ trợ đa số USB Token tại Việt Nam: Viettel-CA, VNPT-CA, BKAV-CA,
+FPT-CA, CA2 (Nacencomm), EasyCA, NewCA, Vina-CA (SmartSign), Safe-CA, MISA-CA...
+
+  BƯỚC 1 — Cắm USB Token vào máy tính Windows:
+    - Cắm chặt USB Token vào cổng USB máy tính.
+    - Đảm bảo máy tính đã cài Driver phần mềm quản lý Token của nhà cung cấp
+      (mở thử phần mềm Token Manager của hãng lên thấy nhận thiết bị).
+
+  BƯỚC 2 — Tải file `Chay_Ky_So_USB_Token.bat`:
+    - Vào Phần 3 ("HỒ SƠ CHỨNG TỪ") -> bấm nút "Mẫu Excel" -> kéo xuống mục
+      "CÔNG CỤ KÝ SỐ USB TOKEN (.BAT)" -> bấm tải `Chay_Ky_So_USB_Token.bat`
+      (hoặc bấm nút tải sẵn ngay trong Hộp thoại Ký số của Phần 2, 3, 4, 5).
+
+  BƯỚC 3 — Chạy file `Chay_Ky_So_USB_Token.bat`:
+    - Mở thư mục `Downloads` -> nháy đúp chuột chạy `Chay_Ky_So_USB_Token.bat`.
+    - Nếu Windows hiện màn hình xanh cảnh báo "Windows protected your PC":
+      -> Bấm dòng chữ "More info" -> sau đó bấm nút "Run anyway".
+    - Đợi 2–3 giây, cửa sổ màu đen hiện dòng chữ màu xanh lá:
+      `[OK] CONG CU KY SO USB TOKEN DA TICH HOP & DANG CHAY TAI: http://127.0.0.1:18088/`
+      => NHƯ VẬY LÀ ĐÃ KẾT NỐI THÀNH CÔNG!
+    - LƯU Ý QUAN TRỌNG:
+      + Trong lúc ký, chỉ bấm dấu trừ `(-)` thu nhỏ cửa sổ đen xuống thanh
+        taskbar, KHÔNG bấm dấu `X` tắt cửa sổ đen đi.
+      + Sau lần chạy đầu tiên này, công cụ đã tự đăng ký khởi động ngầm cùng
+        Windows (`%LOCALAPPDATA%\BhxhUsbTokenAgent`) và giao thức `bhxhtoken://`
+        nên những lần sau chỉ cần cắm USB Token vào là web tự gọi được!
+
+  BƯỚC 4 — Ký số trên trình duyệt web:
+    - Quay lại trang web, mở hộp thoại Ký số (hoặc bấm nút "KÝ USB TOKEN").
+    - Nếu web đang báo "Chưa kết nối", bấm nút "Kiểm tra lại" -> web sẽ hiện
+      xanh tên chứng thư số & tên đơn vị trong USB Token.
+    - Chọn đúng chứng thư số -> bấm nút Ký -> cửa sổ nhập mã PIN USB Token hiện
+      lên -> gõ đúng mã PIN rồi bấm OK -> Ký thành công!
+
+--------------------------------------------------------------------------------
+6.3. CÁCH KÝ HÀNG LOẠT XML NGOẠI TUYẾN BẰNG `Ky_XML_Bang_USB_Token.bat` (DỰ PHÒNG)
+--------------------------------------------------------------------------------
+Dùng khi bạn muốn xuất sẵn nhiều file XML chưa ký về máy tính rồi ký 1 lượt
+bằng USB Token mà không cần thao tác trên web:
+
+  BƯỚC 1: Tải file `Ky_XML_Bang_USB_Token.bat` (trong nút "Mẫu Excel" ở Phần 3)
+          và chép vào 1 thư mục riêng gọn gàng trên máy (VD: `D:\KY_XML\`).
+  BƯỚC 2: Nháy đúp chạy thử 1 lần -> công cụ tự động tạo sẵn 2 thư mục ngay bên
+          cạnh là `CAN_KY` và `DA_KY` (và tự mở thư mục `CAN_KY` cho bạn).
+  BƯỚC 3: Trên trang web, bấm xuất các file XML chưa ký ("XUẤT XML" / "Xuất K.Ký")
+          rồi copy toàn bộ file `.xml` vừa tải dán vào thư mục `CAN_KY`.
+  BƯỚC 4: Cắm USB Token -> nháy đúp chạy lại `Ky_XML_Bang_USB_Token.bat`:
+          - Nếu máy có nhiều chứng thư số, hộp thoại sẽ hiện lên để bạn chọn
+            đúng chứng thư số của đơn vị/cá nhân.
+          - Nhập mã PIN USB Token khi được hỏi.
+  BƯỚC 5: Chờ chạy xong -> mở thư mục `DA_KY` để lấy toàn bộ các file `.xml`
+          đã ký số nộp lên Cổng BHXH.
+
+================================================================================
+PHỤ LỤC: XỬ LÝ NHANH 8 LỖI HAY GẶP
+================================================================================
+1. Bấm ký USB Token nhưng web báo "Không kết nối được dịch vụ ký":
+   -> Chạy lại `Chay_Ky_So_USB_Token.bat`, kiểm tra cửa sổ đen có hiện dòng
+      `[OK] ... http://127.0.0.1:18088/` chưa, rồi bấm "Kiểm tra lại" trên web.
+
+2. Ký VNPT SmartCA nhưng điện thoại không hiện thông báo xác nhận:
+   -> Kiểm tra ở ô thả xuống SmartCA đã chọn đúng tên CKS/User ID chưa; kiểm
+      tra mạng điện thoại và mở sẵn App VNPT SmartCA.
+
+3. Đối chiếu BH01 bị khớp sai hoặc báo thiếu cột:
+   -> Mở Tab "Cấu hình cột" kiểm tra lại các cột `HO_TEN`, `NGAY_RA`,
+      `MA_LOAI_KCB`, `T_TONGCHI_BV`/`T_TONGCHI_BH`.
+
+4. Số tiền BH01 còn hiện số lẻ `,20` / `,80`:
+   -> Bấm F5 hoặc nạp lại file gốc: toàn bộ 6 cột tiền BH01 tự làm tròn số
+      nguyên (`< 0.5 -> 0`, `>= 0.5 -> 1`).
+
+5. Đẩy File Chuẩn BH01 sang Chứng từ TT12 nhưng thấy bảng trống:
+   -> Trong hộp thoại "Xuất File Chuẩn BH01", bấm đúng nút "Đẩy thẳng sang
+      Chứng từ TT12 (Mẫu 01/BH)"; kiểm tra đang đứng ở Tab 1 và thẻ "Mẫu 01/BH (C79)".
+
+6. Xuất XML Chứng từ TT12 / 01BH thấy chia nhiều file khi hơn 5.000 dòng:
+   -> Đúng quy định: hệ thống tự chia mỗi bộ tối đa `4.999` hồ sơ; nhớ bấm tải
+      đủ từng Bộ 1/N, 2/N... về nộp Cổng.
+
+7. Ảnh chữ ký tay đóng lên PDF Mẫu 02/BH bị nền trắng che chữ bên dưới:
+   -> Trong "Kho 4 chữ ký", dùng chức năng xóa nền sang PNG trong suốt và kéo
+      tăng độ mạnh xóa nền đến khi ô Xem trước hiện nền ca-rô trong suốt.
+
+8. Gửi Khám sức khỏe lên EMRHub báo thiếu khóa / sai cấu hình:
+   -> Vào "Cấu hình" KSK kiểm tra đủ 5 mục (`kskUsername`, `kskPassword`,
+      `kskSenderId`, `kskPublicKey`, `kskPrivateKey`) lấy từ
+      `https://admin.emrhub.vn/profile`, đảm bảo còn nguyên dòng `-----BEGIN...`
+      và `-----END...`.
+================================================================================
