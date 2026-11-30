@@ -420,8 +420,8 @@ const TableHeaders21 = ({
   return (
     <>
       <Header title="STT" columnKey="STT" align="center" widthClass={compact ? 'w-[30px]' : 'w-[38px]'} />
-      <Header title="MA_LK" columnKey="MA_LK" widthClass={compact ? 'max-w-[64px]' : 'w-[86px]'} />
-      <Header title="HO_TEN" columnKey="HO_TEN" widthClass={compact ? 'min-w-[116px]' : 'w-[152px]'} />
+      <Header title="MA_LK" columnKey="MA_LK" widthClass={compact ? 'w-[56px] max-w-[64px]' : 'w-[86px]'} />
+      <Header title="HO_TEN" columnKey="HO_TEN" widthClass={compact ? 'w-[130px] max-w-[145px]' : 'w-[152px]'} />
       <Header title="N.SINH" columnKey="NGAY_SINH" widthClass={compact ? 'w-[58px]' : 'w-[66px]'} tooltip="NGAY_SINH" />
       <Header title="GT" columnKey="GIOI_TINH" align="center" widthClass={compact ? 'w-[28px]' : 'w-[40px]'} tooltip="GIOI_TINH" />
       <Header title="MA_THE_BHYT" columnKey="MA_THE_BHYT" widthClass={compact ? 'w-[104px]' : 'w-[118px]'} />
@@ -460,8 +460,8 @@ const TableRow21 = ({
     return (
       <>
         <td className={cn(tdBase, 'font-mono text-center', compact ? 'w-[30px]' : 'w-[38px]')}>{row.STT}</td>
-        <td className={cn(tdBase, 'font-mono text-slate-500 truncate', compact ? 'max-w-[64px]' : 'max-w-[86px]')} title={row.MA_LK || ''}>{row.MA_LK}</td>
-        <td className={cn(tdBase, 'font-bold', compact ? 'min-w-[116px]' : 'w-[152px]')} title={row.HO_TEN || ''}>{row.HO_TEN}</td>
+        <td className={cn(tdBase, 'font-mono text-slate-500 truncate', compact ? 'w-[56px] max-w-[64px]' : 'max-w-[86px]')} title={row.MA_LK || ''}>{row.MA_LK}</td>
+        <td className={cn(tdBase, 'font-bold', compact ? 'w-[130px] max-w-[145px]' : 'w-[152px]')} title={row.HO_TEN || ''}>{row.HO_TEN}</td>
         <td className={cn(tdBase, 'font-mono', compact ? 'w-[58px]' : 'w-[66px]')}>{row.NGAY_SINH}</td>
         <td className={cn(tdBase, 'text-center', compact ? 'w-[28px]' : 'w-[40px]')}>{row.GIOI_TINH}</td>
         <td className={cn(tdBase, 'font-mono', compact ? 'w-[104px]' : 'w-[118px]')}>{row.MA_THE_BHYT}</td>
@@ -3039,18 +3039,18 @@ export default function App() {
               {/* Data Table */}
               <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-[10px] text-left border-collapse">
+                  <table className="w-auto text-[10px] text-left border-collapse">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200">
                         <th
                           title="Trạng thái đối chiếu & Nút sửa"
-                          className="px-1.5 py-1.5 font-bold text-slate-600 uppercase text-[9.5px] sticky left-0 bg-slate-50 z-20 whitespace-nowrap"
+                          className="w-[90px] px-1.5 py-1.5 font-bold text-slate-600 uppercase text-[9.5px] sticky left-0 bg-slate-50 z-20 whitespace-nowrap"
                         >
                           Trạng thái
                         </th>
                         <th
                           title="Chi tiết đối chiếu (Dòng 1: HIS | Dòng 2: BHXH)"
-                          className="px-1.5 py-1.5 font-bold text-slate-600 uppercase text-[9.5px] whitespace-nowrap"
+                          className="w-[82px] max-w-[160px] px-1.5 py-1.5 font-bold text-slate-600 uppercase text-[9.5px] whitespace-nowrap"
                         >
                           Chi tiết
                         </th>
@@ -3073,7 +3073,7 @@ export default function App() {
                         return (
                           <React.Fragment key={resultsDisplayMeta.start + i}>
                             <tr className="hover:bg-slate-50/50 transition-colors bg-white">
-                              <td className="px-1.5 py-1 sticky left-0 bg-white z-10 shadow-[1px_0_0_0_#f1f5f9]">
+                              <td className="w-[90px] whitespace-nowrap px-1.5 py-1 sticky left-0 bg-white z-10 shadow-[1px_0_0_0_#f1f5f9]">
                                 <div className="flex items-center gap-1">
                                   <span
                                     title={statusFullLabel}
@@ -3112,7 +3112,7 @@ export default function App() {
                                   )}
                                 </div>
                               </td>
-                              <td className="px-1.5 py-1 text-[10px] max-w-[160px] leading-tight align-middle">
+                              <td className="w-[82px] max-w-[160px] px-1.5 py-1 text-[10px] leading-tight align-middle">
                                 {res.type === 'MATCH' ? (
                                   <span className="text-emerald-700 font-medium italic">
                                     {res.details.join(', ')}
