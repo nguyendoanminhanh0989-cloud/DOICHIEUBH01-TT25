@@ -625,145 +625,45 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                 </div>
               </div>
 
-              {/* Cấu hình 3 đường link kết nối VNPT SmartCA */}
+              {/* 1. Thông tin Chữ ký số VNPT SmartCA (6 dòng gộp chung 1 khung gọn gàng) */}
               <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-800">
-                      Cấu hình đường dẫn kết nối VNPT SmartCA (3 Link Gateway)
-                    </label>
-                    <span className="text-[11px] text-slate-500">
-                      Hệ thống đã gán sẵn 3 link mặc định của VNPT. Vẫn cho phép chỉnh sửa nếu dùng proxy / cổng riêng.
-                    </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-100">
+                  <div className="text-xs font-black uppercase text-blue-700 tracking-wide">
+                    1. Thông tin Chữ ký số VNPT SmartCA (6 thông số)
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        setSmartcaBaseUrl(VNPT_SMARTCA_DEFAULTS.prod.baseUrl);
-                        setSmartcaUrlEseal(VNPT_SMARTCA_DEFAULTS.prod.urlEseal);
-                        setSmartcaUrlQd769(VNPT_SMARTCA_DEFAULTS.prod.urlQd769);
-                      }}
+                      onClick={() => setSmartcaSignMode('TOTP')}
                       className={cn(
-                        'px-2.5 py-1 rounded-lg text-xs font-bold border transition flex items-center gap-1 cursor-pointer',
-                        smartcaBaseUrl.includes('gwsca.vnpt.vn')
-                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                          : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                        'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer',
+                        smartcaSignMode === 'TOTP'
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                       )}
-                      title="Gán sẵn 3 link Production chính thức"
                     >
-                      Production (gwsca.vnpt.vn)
+                      Gói tích hợp v2 (Password + OTP/TOTP)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSmartcaSignMode('APP')}
+                      className={cn(
+                        'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer',
+                        smartcaSignMode === 'APP'
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      )}
+                    >
+                      Xác nhận qua App v1 (Không cần OTP)
                     </button>
                   </div>
                 </div>
 
-                <div className="space-y-2.5">
-                  {/* 1. Url */}
-                  <div className="flex items-center border border-teal-600/40 rounded-lg overflow-hidden bg-white focus-within:ring-2 focus-within:ring-teal-500 focus-within:border-teal-600 shadow-xs">
-                    <div className="flex items-center gap-2 px-3 py-2 bg-teal-50/50 text-teal-800 border-r border-teal-600/30 w-36 shrink-0 font-medium text-xs">
-                      <Network className="w-4 h-4 text-teal-600 shrink-0" />
-                      <span>Url</span>
-                    </div>
-                    <input
-                      type="text"
-                      value={smartcaBaseUrl}
-                      onChange={e => setSmartcaBaseUrl(e.target.value)}
-                      placeholder="https://gwsca.vnpt.vn/"
-                      className="flex-1 px-3 py-2 text-xs font-mono text-slate-800 outline-none bg-transparent"
-                    />
-                  </div>
-
-                  {/* 2. Url Eseal */}
-                  <div className="flex items-center border border-teal-600/40 rounded-lg overflow-hidden bg-white focus-within:ring-2 focus-within:ring-teal-500 focus-within:border-teal-600 shadow-xs">
-                    <div className="flex items-center gap-2 px-3 py-2 bg-teal-50/50 text-teal-800 border-r border-teal-600/30 w-36 shrink-0 font-medium text-xs">
-                      <Network className="w-4 h-4 text-teal-600 shrink-0" />
-                      <span>Url Eseal</span>
-                    </div>
-                    <input
-                      type="text"
-                      value={smartcaUrlEseal}
-                      onChange={e => setSmartcaUrlEseal(e.target.value)}
-                      placeholder="https://gwsca.vnpt.vn/esca"
-                      className="flex-1 px-3 py-2 text-xs font-mono text-slate-800 outline-none bg-transparent"
-                    />
-                  </div>
-
-                  {/* 3. Url QD769 */}
-                  <div className="flex items-center border border-teal-600/40 rounded-lg overflow-hidden bg-white focus-within:ring-2 focus-within:ring-teal-500 focus-within:border-teal-600 shadow-xs">
-                    <div className="flex items-center gap-2 px-3 py-2 bg-teal-50/50 text-teal-800 border-r border-teal-600/30 w-36 shrink-0 font-medium text-xs">
-                      <Network className="w-4 h-4 text-teal-600 shrink-0" />
-                      <span>Url QD769</span>
-                    </div>
-                    <input
-                      type="text"
-                      value={smartcaUrlQd769}
-                      onChange={e => setSmartcaUrlQd769(e.target.value)}
-                      placeholder="https://gwsca.vnpt.vn/sca/sp769"
-                      className="flex-1 px-3 py-2 text-xs font-mono text-slate-800 outline-none bg-transparent"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Thẻ trạng thái kết nối Agent ký số cục bộ (Cổng 18088) */}
-              <div
-                className={cn(
-                  'p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs transition-colors',
-                  isLocalAgentRunning
-                    ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
-                    : 'bg-amber-50/80 border-amber-300 text-amber-950'
-                )}
-              >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <div
-                    className={cn(
-                      'w-3.5 h-3.5 rounded-full shrink-0',
-                      isLocalAgentRunning ? 'bg-emerald-500 shadow-xs shadow-emerald-400 animate-pulse' : 'bg-amber-500'
-                    )}
-                  />
-                  <div>
-                    <span className="font-bold text-sm">
-                      {isLocalAgentRunning
-                        ? '🟢 Công cụ đổi IP về Việt Nam cho SmartCA đang chạy (Cổng 18088)'
-                        : '🌐 Công cụ đổi IP về Việt Nam cho VNPT SmartCA (Chỉ cần khi ký SmartCA)'}
-                    </span>
-                    <p className="text-[11px] text-slate-600 mt-0.5">
-                      {isLocalAgentRunning
-                        ? 'Đã định tuyến kết nối VNPT SmartCA qua mạng máy tính Việt Nam (bỏ qua chặn IP quốc tế trên Cloud Vercel).'
-                        : 'Chỉ cần chạy file .bat này khi ký VNPT SmartCA để đổi IP về Việt Nam. (Nếu ký bằng USB Token thì đã tích hợp sẵn trên phần mềm, không cần chạy file .bat).'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <a
-                    href="/tools/Chay_Ky_So_USB_Token.bat"
-                    download="Chay_Ky_So_USB_Token.bat"
-                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
-                    title="Tải công cụ đổi IP về Việt Nam cho VNPT SmartCA"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Tải công cụ đổi IP (.bat)</span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={checkLocalAgent}
-                    className="px-2.5 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-bold rounded-lg text-xs shadow-2xs cursor-pointer shrink-0 transition-colors"
-                  >
-                    Kiểm tra lại
-                  </button>
-                </div>
-              </div>
-
-              {/* Thông tin SP & Thuê bao */}
-              <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-4">
-                <div className="text-xs font-black uppercase text-blue-700 tracking-wide">
-                  1. Thông tin tích hợp SP & Thuê bao (Dùng để lấy chứng thư số - API 4.1)
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-3">
+                  {/* Dòng 1: Client ID */}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Client ID (sp_id do VNPT cấp) <span className="text-rose-500">*</span>
+                      1. Client ID (sp_id do VNPT cấp) <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="text"
@@ -773,9 +673,11 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                     />
                   </div>
+
+                  {/* Dòng 2: Client Secret */}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Client Secret (sp_password do VNPT cấp) <span className="text-rose-500">*</span>
+                      2. Client Secret (sp_password do VNPT cấp) <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="password"
@@ -785,12 +687,11 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                     />
                   </div>
-                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Dòng 3: User ID */}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      User ID (user_id: Số CCCD / CMND / MST thuê bao) <span className="text-rose-500">*</span>
+                      3. User ID (user_id: Số CCCD / CMND / MST thuê bao) <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="text"
@@ -801,18 +702,20 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                     />
                   </div>
+
+                  {/* Dòng 4: Serial Number + Lấy CKS & Nạp .CER */}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Serial Number (serial_number — Có thể để trống để tự lấy)
+                      4. Serial Number (serial_number — Có thể để trống để tự lấy)
                     </label>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap sm:flex-nowrap gap-2">
                       <input
                         type="text"
                         autoComplete="off"
                         value={smartcaSerialNumber}
                         onChange={e => setSmartcaSerialNumber(e.target.value)}
                         placeholder="Bấm 'Lấy CKS' để tự động điền..."
-                        className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-blue-500 outline-none"
+                        className="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-blue-500 outline-none"
                       />
                       <button
                         type="button"
@@ -861,6 +764,36 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                         />
                       </label>
                     </div>
+                  </div>
+
+                  {/* Dòng 5: Mật khẩu đăng nhập thuê bao */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      5. Mật khẩu đăng nhập thuê bao (password — Mục 4.5 v2)
+                    </label>
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      value={smartcaPassword}
+                      onChange={e => setSmartcaPassword(e.target.value)}
+                      placeholder="Nhập mật khẩu đăng nhập tài khoản SmartCA"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                    />
+                  </div>
+
+                  {/* Dòng 6: Khóa Secret (TOTP) / Mã OTP */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      6. Khóa Secret (TOTP) hoặc Mã OTP 6 số (otp — Mục 4.5 v2)
+                    </label>
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      value={smartcaTotpSecret}
+                      onChange={e => setSmartcaTotpSecret(e.target.value)}
+                      placeholder="Nhập chuỗi TOTP Secret (để tự sinh OTP) hoặc mã OTP 6 số"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                    />
                   </div>
                 </div>
 
@@ -920,84 +853,16 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                     </div>
                   </div>
                 )}
-              </div>
-
-              {/* Chế độ ký số: Gói tích hợp v2 (TOTP/OTP) hoặc Xác nhận qua App v1 */}
-              <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-black uppercase text-indigo-700 tracking-wide">
-                    2. Chế độ ký số VNPT SmartCA (Mục 4.2 App v1 / Mục 4.5 Gói tích hợp v2)
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSmartcaSignMode('TOTP')}
-                      className={cn(
-                        'px-3 py-1 rounded-lg text-xs font-bold border transition',
-                        smartcaSignMode === 'TOTP'
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                      )}
-                    >
-                      Gói tích hợp v2 (Ký tự động bằng Password + OTP/TOTP)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSmartcaSignMode('APP')}
-                      className={cn(
-                        'px-3 py-1 rounded-lg text-xs font-bold border transition',
-                        smartcaSignMode === 'APP'
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                      )}
-                    >
-                      Xác nhận qua App điện thoại v1 (Không cần OTP)
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Mật khẩu đăng nhập thuê bao (password — Mục 4.5 v2)
-                    </label>
-                    <input
-                      type="password"
-                      autoComplete="new-password"
-                      value={smartcaPassword}
-                      onChange={e => setSmartcaPassword(e.target.value)}
-                      placeholder="Nhập mật khẩu đăng nhập tài khoản SmartCA"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Khóa Secret (TOTP) hoặc Mã OTP 6 số (otp — Mục 4.5 v2)
-                    </label>
-                    <input
-                      type="password"
-                      autoComplete="new-password"
-                      value={smartcaTotpSecret}
-                      onChange={e => setSmartcaTotpSecret(e.target.value)}
-                      placeholder="Nhập chuỗi TOTP Secret (để tự sinh OTP) hoặc mã OTP 6 số"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
-                  </div>
-                </div>
 
                 <div className="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-                  💡 <b>Hướng dẫn theo tài liệu VNPT SmartCA v2.0:</b>
-                  <br />• Nếu dùng <b>Gói tích hợp v2 (`v2/signatures/sign` + `v2/signatures/confirm`)</b>: Nhập{' '}
-                  <b>Password</b> và <b>Secret (TOTP)</b> để ký hàng loạt tự động không cần bấm điện thoại.
-                  <br />• Nếu dùng <b>Ký xác nhận qua App (`v1/signatures/sign` + `status`)</b>: Chọn chế độ{' '}
-                  <b>Xác nhận qua App điện thoại v1</b>, khi bấm ký hệ thống sẽ gửi thông báo về ứng dụng VNPT SmartCA trên điện thoại để bạn bấm xác nhận.
+                  💡 <b>Hướng dẫn nhanh:</b> Mặc định kết nối sẵn 3 đường dẫn VNPT Production (<code>gwsca.vnpt.vn</code>). Chọn <b>Gói tích hợp v2</b> (nhập Password + Secret TOTP) để ký hàng loạt tự động, hoặc chọn <b>Xác nhận qua App v1</b> để xác nhận trên điện thoại.
                 </div>
               </div>
 
-              {/* 3. Tùy chọn lưu trữ: Lưu vĩnh viễn vs Chỉ lưu tạm (F5/tắt web tự xóa) */}
+              {/* 2. Tùy chọn lưu trữ: Lưu vĩnh viễn vs Chỉ lưu tạm (F5/tắt web tự xóa) */}
               <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
                 <div className="text-xs font-black uppercase text-slate-700 tracking-wide flex items-center justify-between">
-                  <span>3. Tùy chọn lưu trữ cấu hình trên trình duyệt</span>
+                  <span>2. Tùy chọn lưu trữ cấu hình trên trình duyệt</span>
                   <span
                     className={cn(
                       'text-[11px] font-bold px-2 py-0.5 rounded-full',
@@ -1062,12 +927,12 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                 </div>
               </div>
 
-              {/* 4. Ảnh chữ ký tay / Con dấu (Phục vụ Ký số PDF Mẫu 02/BH) */}
+              {/* 3. Ảnh chữ ký tay / Con dấu (Phục vụ Ký số PDF Mẫu 02/BH) */}
               <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-xs font-black uppercase text-indigo-700 tracking-wide">
-                      4. Ảnh chữ ký tay / Con dấu (Phục vụ Ký số PDF Mẫu 02/BH)
+                      3. Ảnh chữ ký tay / Con dấu (Phục vụ Ký số PDF Mẫu 02/BH)
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
                       Tự động tách nền trắng/xám thành trong suốt và ghép với thông tin chữ ký số màu đỏ ở độ phân giải cao (1200x400).
@@ -1134,6 +999,55 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                     Chưa chọn ảnh chữ ký tay (Nếu để trống, khi ký PDF sẽ chỉ hiển thị khung chữ đỏ thông tin Chứng thư số).
                   </div>
                 )}
+              </div>
+
+              {/* Thẻ trạng thái kết nối Agent đổi IP về Việt Nam (Cổng 18088) — đưa xuống dưới cùng */}
+              <div
+                className={cn(
+                  'p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs transition-colors',
+                  isLocalAgentRunning
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                    : 'bg-amber-50/80 border-amber-300 text-amber-950'
+                )}
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div
+                    className={cn(
+                      'w-3.5 h-3.5 rounded-full shrink-0',
+                      isLocalAgentRunning ? 'bg-emerald-500 shadow-xs shadow-emerald-400 animate-pulse' : 'bg-amber-500'
+                    )}
+                  />
+                  <div>
+                    <span className="font-bold text-sm">
+                      {isLocalAgentRunning
+                        ? '🟢 Công cụ đổi IP về Việt Nam cho SmartCA đang chạy (Cổng 18088)'
+                        : '🌐 Công cụ đổi IP về Việt Nam cho VNPT SmartCA (Chỉ cần khi ký SmartCA)'}
+                    </span>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      {isLocalAgentRunning
+                        ? 'Đã định tuyến kết nối VNPT SmartCA qua mạng máy tính Việt Nam (bỏ qua chặn IP quốc tế trên Cloud Vercel).'
+                        : 'Chỉ cần chạy file .bat này khi ký VNPT SmartCA để đổi IP về Việt Nam. (Nếu ký bằng USB Token thì đã tích hợp sẵn trên phần mềm, không cần chạy file .bat).'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href="/tools/Chay_Ky_So_USB_Token.bat"
+                    download="Chay_Ky_So_USB_Token.bat"
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                    title="Tải công cụ đổi IP về Việt Nam cho VNPT SmartCA"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Tải công cụ đổi IP (.bat)</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={checkLocalAgent}
+                    className="px-2.5 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-bold rounded-lg text-xs shadow-2xs cursor-pointer shrink-0 transition-colors"
+                  >
+                    Kiểm tra lại
+                  </button>
+                </div>
               </div>
 
               {testResult && activeTab === 'smartca' && (
