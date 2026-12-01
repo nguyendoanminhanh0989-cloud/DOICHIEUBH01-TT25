@@ -14,21 +14,35 @@
  * - Production: https://gwsca.vnpt.vn/sca/sp769
  */
 
+import {
+  VIETTEL_MYSIGN_DEFAULTS,
+  testMySignConnection,
+  signMySignHash,
+} from './viettelMySignService';
+
+export { VIETTEL_MYSIGN_DEFAULTS };
+
+export type RemoteSignProvider = 'VNPT_SMARTCA' | 'VIETTEL_MYSIGN';
+
 export interface SmartCAConfig {
+  provider?: RemoteSignProvider; // Mặc định 'VNPT_SMARTCA' (tương thích ngược 100%)
   signMode: 'TOTP' | 'APP';
   storageMode?: 'persistent' | 'session_only'; // 'persistent': lưu vĩnh viễn trên máy; 'session_only': chỉ lưu tạm, F5 hoặc tắt web tự xóa sạch
   baseUrl: string;            // Url (Root Gateway): https://gwsca.vnpt.vn/
   urlEseal?: string;          // Url Eseal: https://gwsca.vnpt.vn/esca
   urlQd769?: string;          // Url QD769: https://gwsca.vnpt.vn/sca/sp769
-  clientId: string;           // sp_id: Tên tài khoản của SP do CA cung cấp
-  clientSecret: string;       // sp_password: Mật khẩu do CA cung cấp cho SP
+  mysignBaseUrl?: string;     // Viettel MySign Base URL (mặc định https://remotesigning.viettel.vn)
+  mysignProfileId?: string;   // Viettel MySign profile_id (VD: adss:ras:profile:001)
+  mysignCredentialId?: string;// Viettel MySign credential_id (tự lấy từ certificates/info)
+  clientId: string;           // sp_id (VNPT) hoặc client_id (Viettel MySign)
+  clientSecret: string;       // sp_password (VNPT) hoặc client_secret (Viettel MySign)
   userId: string;             // user_id: Số CCCD/CMND/Hộ chiếu/Mã số thuế của thuê bao CA
-  password?: string;          // password: Mật khẩu đăng nhập của thuê bao (bắt buộc với gói tích hợp v2)
+  password?: string;          // password: Mật khẩu đăng nhập của thuê bao (bắt buộc với gói tích hợp v2 VNPT)
   serialNumber: string;       // serial_number: Số serial chứng thư số (Optional khi gọi get_certificate)
   totpSecret?: string;        // Khóa bí mật TOTP (Base32/Base64/Hex) hoặc mã OTP 6 số
   certificateBase64?: string; // cert_data: Chứng thư X.509 Base64
   caCertBase64?: string;      // chain_data.ca_cert
-  certId?: string;            // cert_id
+  certId?: string;            // cert_id (VNPT) hoặc credential_id (Viettel MySign)
   subjectDN?: string;         // Subject DN trích xuất từ X.509
   certSubject?: string;       // Alias hiển thị Subject DN
   manualOtp?: string;         // OTP nhập tay cho Gói tích hợp v2
@@ -245,23 +259,33 @@ if (typeof window !== 'undefined') {
 
 function normalizeSmartCAProfile(raw: any, fallbackIndex = 1): SmartCAProfile {
   const defaults = VNPT_SMARTCA_DEFAULTS.prod;
+  const provider: RemoteSignProvider =
+    raw?.provider === 'VIETTEL_MYSIGN' ? 'VIETTEL_MYSIGN' : 'VNPT_SMARTCA';
   const subj = raw?.subjectDN || raw?.certSubject || undefined;
-  let defaultName = `CKS SmartCA #${fallbackIndex}`;
+  let defaultName =
+    provider === 'VIETTEL_MYSIGN' ? `CKS MySign #${fallbackIndex}` : `CKS SmartCA #${fallbackIndex}`;
   if (subj && typeof subj === 'string') {
     const cnMatch = subj.match(/(?:^|,\s*)CN=([^,]+)/i);
     if (cnMatch?.[1]) defaultName = cnMatch[1].trim();
   } else if (raw?.userId) {
-    defaultName = `SmartCA (${String(raw.userId).trim()})`;
+    defaultName =
+      provider === 'VIETTEL_MYSIGN'
+        ? `MySign (${String(raw.userId).trim()})`
+        : `SmartCA (${String(raw.userId).trim()})`;
   }
 
   return {
     id: String(raw?.id || `smartca_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
     name: typeof raw?.name === 'string' && raw.name.trim() ? raw.name.trim() : defaultName,
-    signMode: raw?.signMode || (raw?.totpSecret ? 'TOTP' : 'APP'),
+    provider,
+    signMode: provider === 'VIETTEL_MYSIGN' ? 'APP' : raw?.signMode || (raw?.totpSecret ? 'TOTP' : 'APP'),
     storageMode: raw?.storageMode === 'session_only' ? 'session_only' : 'persistent',
     baseUrl: raw?.baseUrl || defaults.baseUrl,
     urlEseal: raw?.urlEseal || defaults.urlEseal,
     urlQd769: raw?.urlQd769 || defaults.urlQd769,
+    mysignBaseUrl: raw?.mysignBaseUrl || VIETTEL_MYSIGN_DEFAULTS.baseUrl,
+    mysignProfileId: raw?.mysignProfileId || VIETTEL_MYSIGN_DEFAULTS.profileId,
+    mysignCredentialId: raw?.mysignCredentialId || (provider === 'VIETTEL_MYSIGN' ? raw?.certId : undefined) || undefined,
     clientId: String(raw?.clientId || ''),
     clientSecret: String(raw?.clientSecret || ''),
     userId: String(raw?.userId || ''),
@@ -270,7 +294,7 @@ function normalizeSmartCAProfile(raw: any, fallbackIndex = 1): SmartCAProfile {
     totpSecret: String(raw?.totpSecret || ''),
     certificateBase64: raw?.certificateBase64 || undefined,
     caCertBase64: raw?.caCertBase64 || undefined,
-    certId: raw?.certId || undefined,
+    certId: raw?.certId || raw?.mysignCredentialId || undefined,
     subjectDN: subj,
     certSubject: subj,
     manualOtp: raw?.manualOtp || undefined,
@@ -318,16 +342,23 @@ function persistSmartCAProfileLists(profiles: SmartCAProfile[]): void {
   } catch {}
 }
 
-export const createEmptySmartCAProfile = (index?: number): SmartCAProfile => {
+export const createEmptySmartCAProfile = (
+  index?: number,
+  provider: RemoteSignProvider = 'VNPT_SMARTCA'
+): SmartCAProfile => {
   const num = index && index > 0 ? index : 1;
   return {
     id: `smartca_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    name: `CKS SmartCA #${num}`,
-    signMode: 'TOTP',
+    name: provider === 'VIETTEL_MYSIGN' ? `CKS MySign #${num}` : `CKS SmartCA #${num}`,
+    provider,
+    signMode: provider === 'VIETTEL_MYSIGN' ? 'APP' : 'TOTP',
     storageMode: 'persistent',
     baseUrl: VNPT_SMARTCA_DEFAULTS.prod.baseUrl,
     urlEseal: VNPT_SMARTCA_DEFAULTS.prod.urlEseal,
     urlQd769: VNPT_SMARTCA_DEFAULTS.prod.urlQd769,
+    mysignBaseUrl: VIETTEL_MYSIGN_DEFAULTS.baseUrl,
+    mysignProfileId: VIETTEL_MYSIGN_DEFAULTS.profileId,
+    mysignCredentialId: '',
     clientId: '',
     clientSecret: '',
     userId: '',
@@ -891,6 +922,9 @@ export const extractCertificateSubject = (certObj: any, defaultUserId: string = 
  * Lưu ý: serial_number là Optional (""). Nếu để trống, VNPT trả về toàn bộ user_certificates của thuê bao.
  */
 export const testSmartCaConnection = async (config: SmartCAConfig): Promise<SmartCATestResult> => {
+  if (config.provider === 'VIETTEL_MYSIGN') {
+    return testMySignConnection(config);
+  }
   const clientId = config.clientId?.trim();
   const clientSecret = config.clientSecret?.trim();
   const userId = config.userId?.trim();
@@ -1137,19 +1171,26 @@ function saveWinningTotp(secret: string, alg: 'SHA-1' | 'SHA-256', variant: numb
 export const getSmartCaCertificate = async (
   config: SmartCAConfig
 ): Promise<{ rawCertBase64: string; subject: string; serialNumber: string }> => {
-  const cacheKey = `${config.clientId || ''}|${config.userId || ''}|${config.serialNumber || ''}`;
+  const providerTag = config.provider || 'VNPT_SMARTCA';
+  const cacheKey = `${providerTag}|${config.clientId || ''}|${config.userId || ''}|${config.serialNumber || ''}`;
 
   if (config.certificateBase64 && config.certificateBase64.length > 100 && config.serialNumber) {
     const certObj = {
       rawCertBase64: config.certificateBase64.replace(/\s+/g, ''),
-      subject: config.subjectDN || DEFAULT_VNPT_SUBJECT,
+      subject:
+        config.subjectDN ||
+        (providerTag === 'VIETTEL_MYSIGN' ? `Thuê bao Viettel MySign (${config.userId || ''})` : DEFAULT_VNPT_SUBJECT),
       serialNumber: config.serialNumber.trim(),
     };
     inMemoryCertCache = { key: cacheKey, ...certObj };
     return certObj;
   }
 
-  if (inMemoryCertCache && inMemoryCertCache.rawCertBase64.length > 100 && inMemoryCertCache.key.startsWith(`${config.clientId || ''}|${config.userId || ''}|`)) {
+  if (
+    inMemoryCertCache &&
+    inMemoryCertCache.rawCertBase64.length > 100 &&
+    inMemoryCertCache.key.startsWith(`${providerTag}|${config.clientId || ''}|${config.userId || ''}|`)
+  ) {
     return {
       rawCertBase64: inMemoryCertCache.rawCertBase64,
       subject: inMemoryCertCache.subject,
@@ -1162,7 +1203,9 @@ export const getSmartCaCertificate = async (
     lastCertFetchAt = Date.now();
     if (res.status === 'success' && res.certificate?.rawCertBase64) {
       const rawCert = res.certificate.rawCertBase64.replace(/\s+/g, '');
-      const subject = res.certificate.subject || DEFAULT_VNPT_SUBJECT;
+      const subject =
+        res.certificate.subject ||
+        (providerTag === 'VIETTEL_MYSIGN' ? `Thuê bao Viettel MySign (${config.userId || ''})` : DEFAULT_VNPT_SUBJECT);
       const serial = res.certificate.serialNumber || config.serialNumber;
       saveSmartCAConfig({
         ...config,
@@ -1170,10 +1213,14 @@ export const getSmartCaCertificate = async (
         certificateBase64: rawCert,
         caCertBase64: res.certificate.caCertBase64,
         certId: res.certificate.certId,
+        mysignCredentialId:
+          providerTag === 'VIETTEL_MYSIGN'
+            ? res.certificate.certId || config.mysignCredentialId
+            : config.mysignCredentialId,
         subjectDN: subject,
       });
       inMemoryCertCache = {
-        key: `${config.clientId || ''}|${config.userId || ''}|${serial || ''}`,
+        key: `${providerTag}|${config.clientId || ''}|${config.userId || ''}|${serial || ''}`,
         rawCertBase64: rawCert,
         subject,
         serialNumber: serial,
@@ -1184,14 +1231,15 @@ export const getSmartCaCertificate = async (
         serialNumber: serial,
       };
     }
+    const providerLabel = providerTag === 'VIETTEL_MYSIGN' ? 'Viettel MySign' : 'VNPT SmartCA';
     throw new Error(
-      `Không lấy được chứng thư số từ VNPT SmartCA: ${res.details || res.message}`
+      `Không lấy được chứng thư số từ ${providerLabel}: ${res.details || res.message}`
     );
   }
 
   throw new Error(
-    'Chưa cấu hình chữ ký số VNPT SmartCA.\n' +
-      'Vui lòng bấm nút "Cấu hình Ký số (SmartCA / Token)" để nhập Client ID (sp_id), Client Secret (sp_password), User ID và bấm "Lấy chứng thư số".'
+    'Chưa cấu hình chữ ký số từ xa (VNPT SmartCA / Viettel MySign).\n' +
+      'Vui lòng bấm nút "Cấu hình Ký số (SmartCA / MySign / Token)" để nhập thông tin và bấm "Lấy CKS & Serial".'
   );
 };
 
@@ -1341,8 +1389,13 @@ function extractSignatureFromResponse(data: any): string | null {
 export const signSmartCAHash = async (
   config: SmartCAConfig,
   hashBase64: string,
-  onProgress?: (msg: string) => void
+  onProgress?: (msg: string) => void,
+  docTitle?: string
 ): Promise<string> => {
+  if (config.provider === 'VIETTEL_MYSIGN') {
+    return signMySignHash(config, hashBase64, onProgress, docTitle);
+  }
+
   const clientId = config.clientId?.trim();
   const clientSecret = config.clientSecret?.trim();
   const userId = config.userId?.trim();

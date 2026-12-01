@@ -447,29 +447,33 @@ hoặc nút "Cấu hình" (ở Phần 3). Cửa sổ có 3 Tab:
     - Gõ Mã CSKCB (VD: `48225`) hoặc tên cơ sở vào ô tìm kiếm -> chọn đúng đơn
       vị của bạn -> phần mềm dùng mã này để gắn vào XML và cảnh báo sai mã.
 
-  [TAB 2 — VNPT SMARTCA (KÝ TỪ XA — HỖ TRỢ LƯU NHIỀU HỒ SƠ CKS)]:
-    1) Tạo & đặt tên nhiều hồ sơ CKS (rất tiện khi cơ sở có nhiều người ký):
-       - Bấm nút thêm hồ sơ mới ("+") -> gõ Tên hồ sơ dễ nhớ (VD: `Giám đốc`,
-         `Kế toán trưởng`, `Trưởng khoa`, `CKS Đơn vị`).
-       - Chọn chế độ lưu: "Lưu lâu dài" (nhớ trên máy này) hoặc "Chỉ phiên này"
-         (tắt trình duyệt tự xóa, an toàn khi dùng máy chung).
-    2) Chọn chế độ ký:
-       - Chế độ "APP": Mỗi lần bấm ký trên web, điện thoại cài App VNPT SmartCA
-         sẽ hiện thông báo -> bạn bấm "Xác nhận" trên điện thoại là ký xong.
-       - Chế độ "TOTP": Dán thêm mã `TOTP Secret` -> hệ thống tự động sinh mã
-         OTP để ký hàng loạt liên tục KHÔNG cần bấm xác nhận từng cái trên điện
-         thoại.
-    3) Nhập thông tin VNPT cấp cho từng hồ sơ:
-       - `Client ID`, `Client Secret` (thông số tích hợp SmartCA)
-       - `User ID` (số CCCD/CMND hoặc Mã số thuế đăng ký SmartCA)
-       - `Mật khẩu` SmartCA
-       - `Serial Number` (nếu có nhiều chứng thư số trong cùng 1 tài khoản)
-       - `TOTP Secret` (chỉ cần nhập khi chọn chế độ TOTP)
-    4) Bấm nút "Kiểm tra kết nối" / lấy danh sách Chứng thư số:
-       - Thấy hiện xanh báo kết nối thành công và hiển thị danh sách chứng thư
-         số còn hạn -> bấm chọn đúng chứng thư số -> bấm nút "Lưu cấu hình".
-    5) Khi ký ở các phân hệ:
-       - Chỉ cần chọn đúng tên hồ sơ CKS ở ô thả xuống SmartCA rồi bấm nút Ký.
+  [TAB 2 — CHỮ KÝ SỐ TỪ XA: VNPT SMARTCA & VIETTEL MYSIGN (LƯU NHIỀU HỒ SƠ CKS)]:
+    1) Tạo & đặt tên nhiều hồ sơ CKS (rất tiện khi cơ sở có nhiều người ký hoặc
+       dùng song song cả VNPT SmartCA và Viettel MySign):
+       - Bấm nút "+ Thêm CKS mới" -> gõ Tên gợi nhớ (VD: `Giám đốc - MySign`,
+         `Kế toán trưởng - VNPT`, `CKS Đơn vị`).
+       - Chọn Nhà cung cấp: `VNPT SmartCA` hoặc `Viettel MySign`.
+       - Chọn chế độ lưu: "Lưu vĩnh viễn" (nhớ trên máy này) hoặc "Chỉ lưu tạm"
+         (F5/tắt trình duyệt tự xóa, an toàn khi dùng máy chung).
+    2A) Nếu chọn VNPT SmartCA (chuẩn 769/QĐ-BTTTT):
+       - Chọn chế độ ký: `Gói tích hợp v2 (Password + OTP/TOTP)` để ký tự động
+         hàng loạt, hoặc `Xác nhận qua App v1` để bấm xác nhận trên điện thoại.
+       - Nhập 6 thông số: `Client ID (sp_id)`, `Client Secret (sp_password)`,
+         `User ID` (CCCD/MST), `Serial Number` (có thể để trống), `Mật khẩu`,
+         `Khóa Secret (TOTP)` (hoặc mã OTP 6 số).
+    2B) Nếu chọn Viettel MySign (API v1.8 — mặc định `remotesigning.viettel.vn`):
+       - Nhập thông số do Viettel cấp: `Client ID`, `Client Secret`, `Profile ID`
+         (mặc định `adss:ras:profile:001`), `User ID` (VD: `MST_0100109106-998`
+         hoặc CCCD đăng ký MySign).
+       - `Credential ID` và `Serial Number` có thể để trống để tự lấy về.
+       - Khi ký hồ sơ, mở ứng dụng **Viettel MySign** trên điện thoại và bấm
+         "Xác nhận" để hoàn tất chữ ký số (không cần nhập Password hay TOTP).
+    3) Bấm nút "Lấy CKS & Serial" (hoặc "Kiểm tra kết nối & Lấy CKS"):
+       - Hệ thống tự đăng nhập lấy danh sách Chứng thư số X.509, Serial Number
+         (và Credential ID đối với MySign) -> chọn đúng chứng thư -> bấm "Lưu cấu hình".
+    4) Khi ký ở bất kỳ phân hệ nào (TT12, TT25, XML 3176, KSK EMRHub):
+       - Chỉ cần chọn đúng hồ sơ CKS (VNPT hoặc Viettel MySign) ở danh sách hồ sơ
+         rồi bấm Ký — hệ thống tự động gọi đúng API của nhà cung cấp đó.
 
   [TAB 3 — CỔNG BHYT (DÙNG ĐỂ GỬI THẲNG API TT25 / XML 3176 / MẪU 09/BH)]:
     - Nhập `Username` và `Password` tài khoản liên thông Cổng Giám định BHYT

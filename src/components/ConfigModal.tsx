@@ -21,6 +21,7 @@ import {
   getSmartCAConfig,
   saveSmartCAConfig,
   SmartCAProfile,
+  RemoteSignProvider,
   getSmartCAProfiles,
   getActiveSmartCAProfileId,
   saveSmartCAProfile,
@@ -30,6 +31,7 @@ import {
   testSmartCaConnection,
   CertificateInfo,
   VNPT_SMARTCA_DEFAULTS,
+  VIETTEL_MYSIGN_DEFAULTS,
   parseCertificateInput,
   getSavedSignatureImage,
   saveSignatureImage,
@@ -71,11 +73,17 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
   const [showDropdown, setShowDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Form states - SmartCA
+  // Form states - SmartCA / Viettel MySign
+  const [smartcaProvider, setSmartcaProvider] = useState<RemoteSignProvider>(
+    () => initialSmartCA.provider || 'VNPT_SMARTCA'
+  );
   const [smartcaSignMode, setSmartcaSignMode] = useState<'TOTP' | 'APP'>(() => initialSmartCA.signMode || (initialSmartCA.totpSecret ? 'TOTP' : 'APP'));
   const [smartcaBaseUrl, setSmartcaBaseUrl] = useState(() => initialSmartCA.baseUrl || VNPT_SMARTCA_DEFAULTS.prod.baseUrl);
   const [smartcaUrlEseal, setSmartcaUrlEseal] = useState(() => initialSmartCA.urlEseal || VNPT_SMARTCA_DEFAULTS.prod.urlEseal);
   const [smartcaUrlQd769, setSmartcaUrlQd769] = useState(() => initialSmartCA.urlQd769 || VNPT_SMARTCA_DEFAULTS.prod.urlQd769);
+  const [mysignBaseUrl, setMysignBaseUrl] = useState(() => initialSmartCA.mysignBaseUrl || VIETTEL_MYSIGN_DEFAULTS.baseUrl);
+  const [mysignProfileId, setMysignProfileId] = useState(() => initialSmartCA.mysignProfileId || VIETTEL_MYSIGN_DEFAULTS.profileId);
+  const [mysignCredentialId, setMysignCredentialId] = useState(() => initialSmartCA.mysignCredentialId || (initialSmartCA.provider === 'VIETTEL_MYSIGN' ? initialSmartCA.certId || '' : ''));
   const [smartcaClientId, setSmartcaClientId] = useState(() => initialSmartCA.clientId || '');
   const [smartcaClientSecret, setSmartcaClientSecret] = useState(() => initialSmartCA.clientSecret || '');
   const [smartcaUserId, setSmartcaUserId] = useState(() => initialSmartCA.userId || '');
@@ -93,13 +101,18 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
   const [fetchedCerts, setFetchedCerts] = useState<CertificateInfo[]>([]);
 
   const loadProfileIntoForm = (p: SmartCAProfile) => {
+    const prov: RemoteSignProvider = p.provider === 'VIETTEL_MYSIGN' ? 'VIETTEL_MYSIGN' : 'VNPT_SMARTCA';
     setEditingProfileId(p.id);
-    setProfileName(p.name || 'CKS SmartCA');
-    setSmartcaSignMode(p.signMode || (p.totpSecret ? 'TOTP' : 'APP'));
+    setProfileName(p.name || (prov === 'VIETTEL_MYSIGN' ? 'CKS MySign' : 'CKS SmartCA'));
+    setSmartcaProvider(prov);
+    setSmartcaSignMode(prov === 'VIETTEL_MYSIGN' ? 'APP' : p.signMode || (p.totpSecret ? 'TOTP' : 'APP'));
     setSmartcaStorageMode(p.storageMode || 'persistent');
     setSmartcaBaseUrl(p.baseUrl || VNPT_SMARTCA_DEFAULTS.prod.baseUrl);
     setSmartcaUrlEseal(p.urlEseal || VNPT_SMARTCA_DEFAULTS.prod.urlEseal);
     setSmartcaUrlQd769(p.urlQd769 || VNPT_SMARTCA_DEFAULTS.prod.urlQd769);
+    setMysignBaseUrl(p.mysignBaseUrl || VIETTEL_MYSIGN_DEFAULTS.baseUrl);
+    setMysignProfileId(p.mysignProfileId || VIETTEL_MYSIGN_DEFAULTS.profileId);
+    setMysignCredentialId(p.mysignCredentialId || (prov === 'VIETTEL_MYSIGN' ? p.certId || '' : ''));
     setSmartcaClientId(p.clientId || '');
     setSmartcaClientSecret(p.clientSecret || '');
     setSmartcaUserId(p.userId || '');
@@ -116,17 +129,22 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
 
   const buildCurrentProfileFromForm = (): SmartCAProfile => {
     const trimmedName = profileName.trim();
+    const isMySign = smartcaProvider === 'VIETTEL_MYSIGN';
     const fallbackName = smartcaUserId.trim()
-      ? `SmartCA (${smartcaUserId.trim()})`
-      : `CKS SmartCA #${Math.max(1, profiles.length)}`;
+      ? `${isMySign ? 'MySign' : 'SmartCA'} (${smartcaUserId.trim()})`
+      : `CKS ${isMySign ? 'MySign' : 'SmartCA'} #${Math.max(1, profiles.length)}`;
     return {
       id: editingProfileId,
       name: trimmedName || fallbackName,
-      signMode: smartcaSignMode,
+      provider: smartcaProvider,
+      signMode: isMySign ? 'APP' : smartcaSignMode,
       storageMode: smartcaStorageMode,
       baseUrl: smartcaBaseUrl,
       urlEseal: smartcaUrlEseal,
       urlQd769: smartcaUrlQd769,
+      mysignBaseUrl: mysignBaseUrl || VIETTEL_MYSIGN_DEFAULTS.baseUrl,
+      mysignProfileId: mysignProfileId || VIETTEL_MYSIGN_DEFAULTS.profileId,
+      mysignCredentialId: mysignCredentialId || undefined,
       clientId: smartcaClientId,
       clientSecret: smartcaClientSecret,
       userId: smartcaUserId,
@@ -135,7 +153,7 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
       totpSecret: smartcaTotpSecret,
       certificateBase64: smartcaCertificate || undefined,
       caCertBase64: smartcaCaCert || undefined,
-      certId: smartcaCertId || undefined,
+      certId: (isMySign ? mysignCredentialId : smartcaCertId) || smartcaCertId || undefined,
       subjectDN: smartcaSubject || undefined,
       certSubject: smartcaSubject || undefined,
       signatureImageBase64: signatureImageB64 || undefined,
@@ -271,10 +289,14 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
         });
       } else if (activeTab === 'smartca') {
         const config = {
-          signMode: smartcaSignMode,
+          provider: smartcaProvider,
+          signMode: smartcaProvider === 'VIETTEL_MYSIGN' ? ('APP' as const) : smartcaSignMode,
           baseUrl: smartcaBaseUrl,
           urlEseal: smartcaUrlEseal,
           urlQd769: smartcaUrlQd769,
+          mysignBaseUrl: mysignBaseUrl || VIETTEL_MYSIGN_DEFAULTS.baseUrl,
+          mysignProfileId: mysignProfileId || VIETTEL_MYSIGN_DEFAULTS.profileId,
+          mysignCredentialId: mysignCredentialId || undefined,
           clientId: smartcaClientId,
           clientSecret: smartcaClientSecret,
           userId: smartcaUserId,
@@ -283,7 +305,7 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
           totpSecret: smartcaTotpSecret,
           certificateBase64: smartcaCertificate || undefined,
           caCertBase64: smartcaCaCert || undefined,
-          certId: smartcaCertId || undefined,
+          certId: (smartcaProvider === 'VIETTEL_MYSIGN' ? mysignCredentialId : smartcaCertId) || smartcaCertId || undefined,
           subjectDN: smartcaSubject || undefined,
         };
         const res = await testSmartCaConnection(config);
@@ -302,8 +324,11 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
           setSmartcaSubject(newSubject);
           setSmartcaCaCert(newCaCert);
           setSmartcaCertId(newCertId);
+          if (smartcaProvider === 'VIETTEL_MYSIGN' && newCertId) {
+            setMysignCredentialId(newCertId);
+          }
 
-          // Tự động lưu chứng thư vừa lấy vào profile SmartCA đang chỉnh sửa
+          // Tự động lưu chứng thư vừa lấy vào profile CKS đang chỉnh sửa
           const baseProf = buildCurrentProfileFromForm();
           const savedList = saveSmartCAProfile(
             {
@@ -312,6 +337,8 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
               certificateBase64: newCert,
               caCertBase64: newCaCert,
               certId: newCertId,
+              mysignCredentialId:
+                smartcaProvider === 'VIETTEL_MYSIGN' ? newCertId : baseProf.mysignCredentialId,
               subjectDN: newSubject,
               certSubject: newSubject,
             },
@@ -337,6 +364,9 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
     setSmartcaCertificate(cert.rawCertBase64 || '');
     setSmartcaCaCert(cert.caCertBase64 || '');
     setSmartcaCertId(cert.certId || '');
+    if (smartcaProvider === 'VIETTEL_MYSIGN') {
+      setMysignCredentialId(cert.certId || '');
+    }
     setSmartcaSubject(cert.subject || '');
   };
 
@@ -371,6 +401,7 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
       setSmartcaCertificate('');
       setSmartcaCaCert('');
       setSmartcaCertId('');
+      setMysignCredentialId('');
       setSmartcaSerialNumber('');
       setSmartcaSubject('');
       setTestResult(null);
@@ -384,6 +415,7 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
           certificateBase64: undefined,
           caCertBase64: undefined,
           certId: undefined,
+          mysignCredentialId: undefined,
           serialNumber: '',
           subjectDN: undefined,
           certSubject: undefined,
@@ -407,10 +439,10 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
             </div>
             <div>
               <h2 className="text-lg font-black text-slate-800">
-                Cài Đặt Chữ Ký Số VNPT SmartCA & Thông Tin Đơn Vị
+                Cài Đặt Chữ Ký Số (VNPT SmartCA / Viettel MySign) & Thông Tin Đơn Vị
               </h2>
               <div className="text-xs text-slate-500 mt-0.5">
-                Chuẩn tích hợp VNPT SmartCA SP769 v2.0 (769/QĐ-BTTTT) •{' '}
+                Hỗ trợ VNPT SmartCA (769/QĐ-BTTTT) & Viettel MySign (v1.8) •{' '}
                 <strong className="text-blue-600">NGUYỄN ĐOÀN MINH ÁNH - IT Y TẾ - ĐÀ NẴNG</strong>
               </div>
             </div>
@@ -437,7 +469,7 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                 : 'text-slate-600 hover:bg-slate-50'
             )}
           >
-            <ShieldCheck className="w-4 h-4" /> Cấu hình Chữ ký số VNPT SmartCA
+            <ShieldCheck className="w-4 h-4" /> Chữ ký số (SmartCA / MySign)
           </button>
           <button
             onClick={() => {
@@ -541,10 +573,10 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-black uppercase text-blue-900 tracking-wide">
-                      Danh sách Chữ ký số VNPT SmartCA đã cấu hình ({profiles.length} CKS)
+                      Danh sách Chữ ký số từ xa đã cấu hình ({profiles.length} CKS)
                     </div>
                     <div className="text-[11px] text-slate-600 mt-0.5">
-                      Cấu hình nhiều tài khoản SmartCA khác nhau (Giám đốc, Kế toán trưởng, Phòng khám...) và đặt tên gợi nhớ để chọn đúng CKS khi ký.
+                      Cấu hình nhiều tài khoản VNPT SmartCA hoặc Viettel MySign khác nhau (Giám đốc, Kế toán trưởng, Phòng khám...) và đặt tên gợi nhớ để chọn đúng CKS khi ký.
                     </div>
                   </div>
                   <button
@@ -553,7 +585,7 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                     className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer transition"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    Thêm CKS SmartCA mới
+                    Thêm CKS mới
                   </button>
                 </div>
 
@@ -561,6 +593,7 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                   <div className="flex flex-wrap gap-2">
                     {profiles.map(p => {
                       const isEditing = p.id === editingProfileId;
+                      const isMySign = p.provider === 'VIETTEL_MYSIGN';
                       return (
                         <div
                           key={p.id}
@@ -580,15 +613,25 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                           />
                           <div className="min-w-0">
                             <div className="font-extrabold flex items-center gap-1.5">
-                              <span className="truncate max-w-[190px]">{p.name}</span>
+                              <span
+                                className={cn(
+                                  'text-[9.5px] px-1.5 py-px rounded font-black uppercase shrink-0',
+                                  isMySign
+                                    ? 'bg-rose-100 text-rose-700 border border-rose-200'
+                                    : 'bg-sky-100 text-sky-700 border border-sky-200'
+                                )}
+                              >
+                                {isMySign ? 'Viettel MySign' : 'VNPT'}
+                              </span>
+                              <span className="truncate max-w-[170px]">{p.name}</span>
                               {isEditing && (
                                 <span className="text-[10px] px-1.5 py-px rounded bg-blue-100 text-blue-700 font-bold">
                                   Đang chọn
                                 </span>
                               )}
                             </div>
-                            <div className="text-[10.5px] text-slate-500 font-mono truncate max-w-[230px]">
-                              ID: {p.userId || '(chưa nhập)'} • {p.signMode || 'TOTP'}
+                            <div className="text-[10.5px] text-slate-500 font-mono truncate max-w-[240px]">
+                              ID: {p.userId || '(chưa nhập)'} • {isMySign ? 'App MySign' : p.signMode || 'TOTP'}
                             </div>
                           </div>
                           <button
@@ -625,177 +668,364 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                 </div>
               </div>
 
-              {/* 1. Thông tin Chữ ký số VNPT SmartCA (6 dòng gộp chung 1 khung gọn gàng) */}
+              {/* 1. Thông tin Chữ ký số từ xa (VNPT SmartCA / Viettel MySign) */}
               <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-100">
-                  <div className="text-xs font-black uppercase text-blue-700 tracking-wide">
-                    1. Thông tin Chữ ký số VNPT SmartCA (6 thông số)
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setSmartcaSignMode('TOTP')}
-                      className={cn(
-                        'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer',
-                        smartcaSignMode === 'TOTP'
-                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                      )}
-                    >
-                      Gói tích hợp v2 (Password + OTP/TOTP)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSmartcaSignMode('APP')}
-                      className={cn(
-                        'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer',
-                        smartcaSignMode === 'APP'
-                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                      )}
-                    >
-                      Xác nhận qua App v1 (Không cần OTP)
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  {/* Dòng 1: Client ID */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      1. Client ID (sp_id do VNPT cấp) <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={smartcaClientId}
-                      onChange={e => setSmartcaClientId(e.target.value)}
-                      placeholder="VD: 4184-637127995547330633.apps.signserviceapi.com"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
-                  </div>
-
-                  {/* Dòng 2: Client Secret */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      2. Client Secret (sp_password do VNPT cấp) <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="password"
-                      value={smartcaClientSecret}
-                      onChange={e => setSmartcaClientSecret(e.target.value)}
-                      placeholder="Mật khẩu SP do CA cung cấp"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
-                  </div>
-
-                  {/* Dòng 3: User ID */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      3. User ID (user_id: Số CCCD / CMND / MST thuê bao) <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      autoComplete="off"
-                      value={smartcaUserId}
-                      onChange={e => setSmartcaUserId(e.target.value)}
-                      placeholder="VD: 0131930813216 hoặc MST đơn vị"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
-                  </div>
-
-                  {/* Dòng 4: Serial Number + Lấy CKS & Nạp .CER */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      4. Serial Number (serial_number — Có thể để trống để tự lấy)
-                    </label>
-                    <div className="flex flex-wrap sm:flex-nowrap gap-2">
-                      <input
-                        type="text"
-                        autoComplete="off"
-                        value={smartcaSerialNumber}
-                        onChange={e => setSmartcaSerialNumber(e.target.value)}
-                        placeholder="Bấm 'Lấy CKS' để tự động điền..."
-                        className="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-blue-500 outline-none"
-                      />
+                {/* Bộ chọn Nhà cung cấp Chữ ký số từ xa */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-black uppercase text-slate-700 tracking-wide">
+                      1. Nhà cung cấp CKS từ xa:
+                    </span>
+                    <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
                       <button
                         type="button"
-                        onClick={handleTestConnection}
-                        disabled={isTesting}
-                        className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 shrink-0 shadow-xs disabled:opacity-50 cursor-pointer"
-                        title="Gọi API v1/credentials/get_certificate để lấy chứng thư số và Serial Number từ VNPT SmartCA"
+                        onClick={() => {
+                          setSmartcaProvider('VNPT_SMARTCA');
+                          setTestResult(null);
+                          setFetchedCerts([]);
+                        }}
+                        className={cn(
+                          'px-3 py-1 rounded-lg text-xs font-extrabold transition cursor-pointer',
+                          smartcaProvider === 'VNPT_SMARTCA'
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        )}
                       >
-                        <KeyRound className={cn('w-3.5 h-3.5', isTesting && 'animate-spin')} />
-                        {isTesting ? 'Đang lấy...' : 'Lấy CKS & Serial'}
+                        VNPT SmartCA
                       </button>
-                      <label
-                        className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-lg border border-slate-300 flex items-center gap-1.5 shrink-0 shadow-xs cursor-pointer"
-                        title="Nạp trực tiếp tệp chứng thư số (.cer, .crt, .pem) từ máy tính"
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSmartcaProvider('VIETTEL_MYSIGN');
+                          setSmartcaSignMode('APP');
+                          setTestResult(null);
+                          setFetchedCerts([]);
+                        }}
+                        className={cn(
+                          'px-3 py-1 rounded-lg text-xs font-extrabold transition cursor-pointer',
+                          smartcaProvider === 'VIETTEL_MYSIGN'
+                            ? 'bg-rose-600 text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        )}
                       >
-                        <Upload className="w-3.5 h-3.5 text-slate-600" />
-                        <span>Nạp file .CER</span>
-                        <input
-                          type="file"
-                          accept=".cer,.crt,.pem,.txt"
-                          className="hidden"
-                          onChange={e => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              const reader = new FileReader();
-                              reader.onload = () => {
-                                try {
-                                  const parsed = parseCertificateInput(reader.result as ArrayBuffer);
-                                  if (parsed.rawCertBase64) {
-                                    setSmartcaCertificate(parsed.rawCertBase64);
-                                    if (parsed.serialNumber) setSmartcaSerialNumber(parsed.serialNumber);
-                                    if (parsed.subject) setSmartcaSubject(parsed.subject);
-                                    setTestResult({
-                                      success: true,
-                                      message: `Đã nạp chứng thư số thành công từ tệp ${file.name}!`,
-                                      details: `Chủ thể: ${parsed.subject}\nSerial: ${parsed.serialNumber || smartcaSerialNumber || '---'}`,
-                                    });
-                                  }
-                                } catch (err: any) {
-                                  alert('Không thể đọc tệp chứng thư: ' + err.message);
-                                }
-                              };
-                              reader.readAsArrayBuffer(file);
-                            }
-                          }}
-                        />
-                      </label>
+                        Viettel MySign
+                      </button>
                     </div>
                   </div>
 
-                  {/* Dòng 5: Mật khẩu đăng nhập thuê bao */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      5. Mật khẩu đăng nhập thuê bao (password — Mục 4.5 v2)
-                    </label>
-                    <input
-                      type="password"
-                      autoComplete="new-password"
-                      value={smartcaPassword}
-                      onChange={e => setSmartcaPassword(e.target.value)}
-                      placeholder="Nhập mật khẩu đăng nhập tài khoản SmartCA"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
-                  </div>
-
-                  {/* Dòng 6: Khóa Secret (TOTP) / Mã OTP */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      6. Khóa Secret (TOTP) hoặc Mã OTP 6 số (otp — Mục 4.5 v2)
-                    </label>
-                    <input
-                      type="password"
-                      autoComplete="new-password"
-                      value={smartcaTotpSecret}
-                      onChange={e => setSmartcaTotpSecret(e.target.value)}
-                      placeholder="Nhập chuỗi TOTP Secret (để tự sinh OTP) hoặc mã OTP 6 số"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
-                  </div>
+                  {smartcaProvider === 'VNPT_SMARTCA' ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSmartcaSignMode('TOTP')}
+                        className={cn(
+                          'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer',
+                          smartcaSignMode === 'TOTP'
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        )}
+                      >
+                        Gói tích hợp v2 (Password + OTP/TOTP)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSmartcaSignMode('APP')}
+                        className={cn(
+                          'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer',
+                          smartcaSignMode === 'APP'
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        )}
+                      >
+                        Xác nhận qua App v1 (Không cần OTP)
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                      Production: remotesigning.viettel.vn (API v1.8)
+                    </span>
+                  )}
                 </div>
+
+                {smartcaProvider === 'VNPT_SMARTCA' ? (
+                  <div className="space-y-3">
+                    {/* Dòng 1: Client ID */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        1. Client ID (sp_id do VNPT cấp) <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={smartcaClientId}
+                        onChange={e => setSmartcaClientId(e.target.value)}
+                        placeholder="VD: 4184-637127995547330633.apps.signserviceapi.com"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+
+                    {/* Dòng 2: Client Secret */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        2. Client Secret (sp_password do VNPT cấp) <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="password"
+                        value={smartcaClientSecret}
+                        onChange={e => setSmartcaClientSecret(e.target.value)}
+                        placeholder="Mật khẩu SP do CA cung cấp"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+
+                    {/* Dòng 3: User ID */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        3. User ID (user_id: Số CCCD / CMND / MST thuê bao) <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={smartcaUserId}
+                        onChange={e => setSmartcaUserId(e.target.value)}
+                        placeholder="VD: 0131930813216 hoặc MST đơn vị"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+
+                    {/* Dòng 4: Serial Number + Lấy CKS & Nạp .CER */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        4. Serial Number (serial_number — Có thể để trống để tự lấy)
+                      </label>
+                      <div className="flex flex-wrap sm:flex-nowrap gap-2">
+                        <input
+                          type="text"
+                          autoComplete="off"
+                          value={smartcaSerialNumber}
+                          onChange={e => setSmartcaSerialNumber(e.target.value)}
+                          placeholder="Bấm 'Lấy CKS' để tự động điền..."
+                          className="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-blue-500 outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleTestConnection}
+                          disabled={isTesting}
+                          className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 shrink-0 shadow-xs disabled:opacity-50 cursor-pointer"
+                          title="Gọi API v1/credentials/get_certificate để lấy chứng thư số và Serial Number từ VNPT SmartCA"
+                        >
+                          <KeyRound className={cn('w-3.5 h-3.5', isTesting && 'animate-spin')} />
+                          {isTesting ? 'Đang lấy...' : 'Lấy CKS & Serial'}
+                        </button>
+                        <label
+                          className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-lg border border-slate-300 flex items-center gap-1.5 shrink-0 shadow-xs cursor-pointer"
+                          title="Nạp trực tiếp tệp chứng thư số (.cer, .crt, .pem) từ máy tính"
+                        >
+                          <Upload className="w-3.5 h-3.5 text-slate-600" />
+                          <span>Nạp file .CER</span>
+                          <input
+                            type="file"
+                            accept=".cer,.crt,.pem,.txt"
+                            className="hidden"
+                            onChange={e => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                const reader = new FileReader();
+                                reader.onload = () => {
+                                  try {
+                                    const parsed = parseCertificateInput(reader.result as ArrayBuffer);
+                                    if (parsed.rawCertBase64) {
+                                      setSmartcaCertificate(parsed.rawCertBase64);
+                                      if (parsed.serialNumber) setSmartcaSerialNumber(parsed.serialNumber);
+                                      if (parsed.subject) setSmartcaSubject(parsed.subject);
+                                      setTestResult({
+                                        success: true,
+                                        message: `Đã nạp chứng thư số thành công từ tệp ${file.name}!`,
+                                        details: `Chủ thể: ${parsed.subject}\nSerial: ${parsed.serialNumber || smartcaSerialNumber || '---'}`,
+                                      });
+                                    }
+                                  } catch (err: any) {
+                                    alert('Không thể đọc tệp chứng thư: ' + err.message);
+                                  }
+                                };
+                                reader.readAsArrayBuffer(file);
+                              }
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Dòng 5: Mật khẩu đăng nhập thuê bao */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        5. Mật khẩu đăng nhập thuê bao (password — Mục 4.5 v2)
+                      </label>
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        value={smartcaPassword}
+                        onChange={e => setSmartcaPassword(e.target.value)}
+                        placeholder="Nhập mật khẩu đăng nhập tài khoản SmartCA"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+
+                    {/* Dòng 6: Khóa Secret (TOTP) / Mã OTP */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        6. Khóa Secret (TOTP) hoặc Mã OTP 6 số (otp — Mục 4.5 v2)
+                      </label>
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        value={smartcaTotpSecret}
+                        onChange={e => setSmartcaTotpSecret(e.target.value)}
+                        placeholder="Nhập chuỗi TOTP Secret (để tự sinh OTP) hoặc mã OTP 6 số"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {/* Dòng 1: Client ID Viettel */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        1. Client ID (client_id do Viettel cấp) <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={smartcaClientId}
+                        onChange={e => setSmartcaClientId(e.target.value)}
+                        placeholder="VD: vts_client_xxx hoặc mã đối tác Viettel cấp"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-rose-500 outline-none"
+                      />
+                    </div>
+
+                    {/* Dòng 2: Client Secret Viettel */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        2. Client Secret (client_secret do Viettel cấp) <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="password"
+                        value={smartcaClientSecret}
+                        onChange={e => setSmartcaClientSecret(e.target.value)}
+                        placeholder="Khóa bí mật client_secret do Viettel cung cấp"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-rose-500 outline-none"
+                      />
+                    </div>
+
+                    {/* Dòng 3: Profile ID Viettel */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        3. Profile ID (profile_id do Viettel cấp) <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={mysignProfileId}
+                        onChange={e => setMysignProfileId(e.target.value)}
+                        placeholder="VD: adss:ras:profile:001 hoặc ADSS RAS Profile 001"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-rose-500 outline-none"
+                      />
+                    </div>
+
+                    {/* Dòng 4: User ID Viettel */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        4. User ID (user_id thuê bao MySign) <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={smartcaUserId}
+                        onChange={e => setSmartcaUserId(e.target.value)}
+                        placeholder="VD: MST_0100109106-998 hoặc số CCCD đăng ký MySign"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-rose-500 outline-none"
+                      />
+                    </div>
+
+                    {/* Dòng 5: Credential ID */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        5. Credential ID (credential_id — Có thể để trống để tự lấy)
+                      </label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={mysignCredentialId}
+                        onChange={e => {
+                          setMysignCredentialId(e.target.value);
+                          setSmartcaCertId(e.target.value);
+                        }}
+                        placeholder="Tự động điền khi bấm 'Lấy CKS & Serial'"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-rose-500 outline-none"
+                      />
+                    </div>
+
+                    {/* Dòng 6: Serial Number + Lấy CKS & Nạp .CER */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        6. Serial Number (serialNumber — Tự động điền khi lấy CKS)
+                      </label>
+                      <div className="flex flex-wrap sm:flex-nowrap gap-2">
+                        <input
+                          type="text"
+                          autoComplete="off"
+                          value={smartcaSerialNumber}
+                          onChange={e => setSmartcaSerialNumber(e.target.value)}
+                          placeholder="Bấm 'Lấy CKS & Serial' để đăng nhập và lấy từ Viettel MySign..."
+                          className="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-rose-500 outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleTestConnection}
+                          disabled={isTesting}
+                          className="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 shrink-0 shadow-xs disabled:opacity-50 cursor-pointer"
+                          title="Gọi API /vtss/service/ras/v1/login & /vtss/service/certificates/info để lấy Credential ID, Chứng thư số và Serial Number từ Viettel MySign"
+                        >
+                          <KeyRound className={cn('w-3.5 h-3.5', isTesting && 'animate-spin')} />
+                          {isTesting ? 'Đang lấy...' : 'Lấy CKS & Serial'}
+                        </button>
+                        <label
+                          className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-lg border border-slate-300 flex items-center gap-1.5 shrink-0 shadow-xs cursor-pointer"
+                          title="Nạp trực tiếp tệp chứng thư số (.cer, .crt, .pem) từ máy tính"
+                        >
+                          <Upload className="w-3.5 h-3.5 text-slate-600" />
+                          <span>Nạp file .CER</span>
+                          <input
+                            type="file"
+                            accept=".cer,.crt,.pem,.txt"
+                            className="hidden"
+                            onChange={e => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                const reader = new FileReader();
+                                reader.onload = () => {
+                                  try {
+                                    const parsed = parseCertificateInput(reader.result as ArrayBuffer);
+                                    if (parsed.rawCertBase64) {
+                                      setSmartcaCertificate(parsed.rawCertBase64);
+                                      if (parsed.serialNumber) setSmartcaSerialNumber(parsed.serialNumber);
+                                      if (parsed.subject) setSmartcaSubject(parsed.subject);
+                                      setTestResult({
+                                        success: true,
+                                        message: `Đã nạp chứng thư số thành công từ tệp ${file.name}!`,
+                                        details: `Chủ thể: ${parsed.subject}\nSerial: ${parsed.serialNumber || smartcaSerialNumber || '---'}`,
+                                      });
+                                    }
+                                  } catch (err: any) {
+                                    alert('Không thể đọc tệp chứng thư: ' + err.message);
+                                  }
+                                };
+                                reader.readAsArrayBuffer(file);
+                              }
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Danh sách chứng thư số lấy về từ API 4.1 (nếu thuê bao có nhiều chứng thư) */}
                 {fetchedCerts.length > 0 && (
@@ -855,7 +1085,15 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                 )}
 
                 <div className="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-                  💡 <b>Hướng dẫn nhanh:</b> Mặc định kết nối sẵn 3 đường dẫn VNPT Production (<code>gwsca.vnpt.vn</code>). Chọn <b>Gói tích hợp v2</b> (nhập Password + Secret TOTP) để ký hàng loạt tự động, hoặc chọn <b>Xác nhận qua App v1</b> để xác nhận trên điện thoại.
+                  {smartcaProvider === 'VIETTEL_MYSIGN' ? (
+                    <>
+                      💡 <b>Hướng dẫn nhanh Viettel MySign:</b> Kết nối sẵn máy chủ Production (<code>remotesigning.viettel.vn</code>). Nhập <b>Client ID</b>, <b>Client Secret</b>, <b>Profile ID</b>, <b>User ID</b> → bấm <b>Lấy CKS & Serial</b> để lấy chứng thư số & Credential ID. Khi ký, xác nhận trực tiếp trên ứng dụng <b>Viettel MySign</b> điện thoại.
+                    </>
+                  ) : (
+                    <>
+                      💡 <b>Hướng dẫn nhanh VNPT SmartCA:</b> Mặc định kết nối sẵn 3 đường dẫn VNPT Production (<code>gwsca.vnpt.vn</code>). Chọn <b>Gói tích hợp v2</b> (nhập Password + Secret TOTP) để ký hàng loạt tự động, hoặc chọn <b>Xác nhận qua App v1</b> để xác nhận trên điện thoại.
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -1149,7 +1387,9 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
               {isTesting
                 ? 'Đang kiểm tra...'
                 : activeTab === 'smartca'
-                ? 'Kiểm tra kết nối & Lấy CKS SmartCA'
+                ? smartcaProvider === 'VIETTEL_MYSIGN'
+                  ? 'Kiểm tra kết nối & Lấy CKS MySign'
+                  : 'Kiểm tra kết nối & Lấy CKS SmartCA'
                 : 'Kiểm tra kết nối'}
             </button>
             <button

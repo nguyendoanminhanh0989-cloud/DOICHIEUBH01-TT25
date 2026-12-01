@@ -508,7 +508,7 @@ while ($listener.IsListening) {
 
         $response.Headers.Add("Access-Control-Allow-Origin", "*")
         $response.Headers.Add("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        $response.Headers.Add("Access-Control-Allow-Headers", "Content-Type")
+        $response.Headers.Add("Access-Control-Allow-Headers", "Content-Type, Authorization")
         $response.Headers.Add("Access-Control-Allow-Private-Network", "true")
 
         if ($request.HttpMethod -eq "OPTIONS") {
@@ -605,7 +605,11 @@ while ($listener.IsListening) {
                 $httpReq.Method = "POST"
                 $httpReq.ContentType = "application/json; charset=utf-8"
                 $httpReq.Accept = "application/json"
-                $httpReq.Timeout = 15000
+                $authHeader = $request.Headers["Authorization"]
+                if ($authHeader) {
+                    $httpReq.Headers.Add("Authorization", $authHeader)
+                }
+                $httpReq.Timeout = 20000
                 $httpReq.KeepAlive = $false
 
                 if ($postData) {

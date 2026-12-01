@@ -1,10 +1,12 @@
 /**
- * Vercel Serverless Function: proxy server-to-server tới VNPT SmartCA (tránh CORS / chặn header Origin).
+ * Vercel Serverless Function: proxy server-to-server tới VNPT SmartCA & Viettel MySign (tránh CORS / chặn header Origin).
  * Được gọi qua rewrite trong vercel.json:
- *   /api/vnpt/* -> /api/vnpt-proxy?t=prod&p=*
+ *   /api/vnpt/*   -> /api/vnpt-proxy?t=prod&p=*
+ *   /api/mysign/* -> /api/vnpt-proxy?t=mysign&p=*
  */
 const TARGETS = {
   prod: 'https://gwsca.vnpt.vn',
+  mysign: 'https://remotesigning.viettel.vn',
 };
 
 async function readBody(req) {
@@ -39,7 +41,7 @@ module.exports = async (req, res) => {
       const decoded = decodeURIComponent(matchQueryP[1]);
       if (decoded.length > p.length) p = decoded;
     }
-    const directPathMatch = req.url.match(/\/api\/vnpt\/(.+?)(?:\?|$)/);
+    const directPathMatch = req.url.match(/\/api\/(?:vnpt|mysign)\/(.+?)(?:\?|$)/);
     if (directPathMatch) {
       const decoded = decodeURIComponent(directPathMatch[1]);
       if (decoded.length > p.length) p = decoded;
