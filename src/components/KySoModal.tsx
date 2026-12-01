@@ -813,7 +813,7 @@ export default function KySoModal({
                       {smartCaProfiles.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 pb-2.5 border-b border-blue-200/70">
                           <label className="text-xs font-extrabold text-blue-900 whitespace-nowrap">
-                            Chọn CKS SmartCA cần ký:
+                            Chọn CKS từ xa cần ký:
                           </label>
                           <select
                             value={activeSmartCaId}
@@ -821,14 +821,18 @@ export default function KySoModal({
                               const nextId = e.target.value;
                               setActiveSmartCAProfile(nextId);
                               setActiveSmartCaId(nextId);
-                              setSmartCaCfg(getSmartCAConfig());
+                              const nextCfg = getSmartCAConfig();
+                              setSmartCaCfg(nextCfg);
+                              if (nextCfg.provider === 'VIETTEL_MYSIGN') {
+                                setSignMethod('SMARTCA_APP');
+                              }
                               setSmartCaNotice(null);
                             }}
                             className="flex-1 min-w-[200px] px-2.5 py-1.5 bg-white border border-blue-300 rounded-lg text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                           >
                             {smartCaProfiles.map(p => (
                               <option key={p.id} value={p.id}>
-                                {p.name}{p.userId ? ` — ID: ${p.userId}` : ''}{p.serialNumber ? ` (Serial: ...${p.serialNumber.slice(-8)})` : ''}
+                                [{p.provider === 'VIETTEL_MYSIGN' ? 'Viettel MySign' : 'VNPT'}] {p.name}{p.userId ? ` — ID: ${p.userId}` : ''}{p.serialNumber ? ` (Serial: ...${p.serialNumber.slice(-8)})` : ''}
                               </option>
                             ))}
                           </select>
@@ -843,8 +847,8 @@ export default function KySoModal({
                           )} />
                           <span className="text-xs font-bold text-slate-800">
                             {hasSmartCaConfigured
-                              ? `Tài khoản SmartCA: ${smartCaCfg.userId} ${smartCaCfg.serialNumber ? `· Serial: ${smartCaCfg.serialNumber}` : '· (Chưa lấy Serial)'}`
-                              : 'Chưa cấu hình tài khoản VNPT SmartCA (sp_id, sp_password, user_id)'}
+                              ? `${smartCaCfg.provider === 'VIETTEL_MYSIGN' ? 'Tài khoản Viettel MySign' : 'Tài khoản VNPT SmartCA'}: ${smartCaCfg.userId} ${smartCaCfg.serialNumber ? `· Serial: ${smartCaCfg.serialNumber}` : '· (Chưa lấy Serial)'}`
+                              : 'Chưa cấu hình tài khoản CKS từ xa (VNPT SmartCA / Viettel MySign)'}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -853,10 +857,10 @@ export default function KySoModal({
                             onClick={handleQuickFetchSmartCaCert}
                             disabled={isFetchingCert}
                             className="flex items-center gap-1 text-xs font-bold text-blue-700 bg-white hover:bg-blue-50 px-2.5 py-1.5 rounded-lg border border-blue-300 shadow-2xs cursor-pointer"
-                            title="Gọi API sp769/v1/credentials/get_certificate để lấy Chứng thư số & Serial Number"
+                            title="Lấy Chứng thư số & Serial Number từ nhà cung cấp CKS"
                           >
                             <RefreshCw className={cn("w-3.5 h-3.5", isFetchingCert && "animate-spin")} />
-                            {isFetchingCert ? 'Đang lấy CKS...' : 'Lấy CKS & Serial (API 4.1)'}
+                            {isFetchingCert ? 'Đang lấy CKS...' : 'Lấy CKS & Serial'}
                           </button>
                           <button
                             type="button"
@@ -864,7 +868,7 @@ export default function KySoModal({
                             className="flex items-center gap-1 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 px-3 py-1.5 rounded-lg shadow-2xs cursor-pointer"
                           >
                             <Settings className="w-3.5 h-3.5" />
-                            Cài đặt VNPT SmartCA
+                            Cài đặt CKS (SmartCA / MySign)
                           </button>
                         </div>
                       </div>
@@ -886,7 +890,11 @@ export default function KySoModal({
                         </div>
                       )}
 
-                      {signMethod === 'SMARTCA_TOTP' && (
+                      {smartCaCfg.provider === 'VIETTEL_MYSIGN' ? (
+                        <div className="text-[11px] text-rose-800 bg-rose-50/70 border border-rose-200 rounded-lg p-2.5">
+                          📱 Đang dùng <b>Viettel MySign (API v1.8)</b>: Hệ thống gửi mã băm SHA-256 (<code className="bg-white px-1 rounded">signHash</code>) tới máy chủ Viettel và tự động chờ bạn bấm <b>Xác nhận</b> trên ứng dụng <b>Viettel MySign</b> điện thoại (không cần nhập OTP/Password).
+                        </div>
+                      ) : signMethod === 'SMARTCA_TOTP' ? (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-blue-200/70">
                           <div>
                             <label className="block text-[11px] font-bold text-slate-700 mb-1">
@@ -910,9 +918,7 @@ export default function KySoModal({
                             </p>
                           </div>
                         </div>
-                      )}
-
-                      {signMethod === 'SMARTCA_APP' && (
+                      ) : (
                         <div className="text-[11px] text-blue-800 pt-1 border-t border-blue-200/70">
                           📱 Luồng ký <b>Xác nhận qua App v1</b>: Hệ thống gửi yêu cầu <code className="bg-white px-1 rounded">sp769/v1/signatures/sign</code> tới điện thoại và tự động kiểm tra trạng thái <code className="bg-white px-1 rounded">status</code> cho đến khi bạn bấm Xác nhận ký trên ứng dụng VNPT SmartCA.
                         </div>

@@ -741,9 +741,32 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                       </button>
                     </div>
                   ) : (
-                    <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                      Production: remotesigning.viettel.vn (API v1.8)
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setMysignBaseUrl(VIETTEL_MYSIGN_DEFAULTS.baseUrl)}
+                        className={cn(
+                          'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer',
+                          !mysignBaseUrl.includes('remotesigning-test')
+                            ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        )}
+                      >
+                        Production (remotesigning.viettel.vn)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMysignBaseUrl(VIETTEL_MYSIGN_DEFAULTS.testBaseUrl)}
+                        className={cn(
+                          'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer',
+                          mysignBaseUrl.includes('remotesigning-test')
+                            ? 'bg-amber-600 text-white border-amber-600 shadow-2xs'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        )}
+                      >
+                        Test/UAT (remotesigning-test)
+                      </button>
+                    </div>
                   )}
                 </div>
 

@@ -42,6 +42,17 @@ export default defineConfig(({mode}) => {
             });
           },
         },
+        '/api/mysign-test': {
+          target: 'https://remotesigning-test.viettel.vn',
+          changeOrigin: true,
+          rewrite: (p) => p.replace(/^\/api\/mysign-test/, ''),
+          configure: (proxy) => {
+            proxy.on('proxyReq', (proxyReq) => {
+              proxyReq.removeHeader('origin');
+              proxyReq.removeHeader('referer');
+            });
+          },
+        },
         '/api/emrhub-prod': {
           target: 'https://api.emrhub.vn',
           changeOrigin: true,

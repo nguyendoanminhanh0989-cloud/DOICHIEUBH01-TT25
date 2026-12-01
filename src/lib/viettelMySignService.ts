@@ -14,7 +14,9 @@ import type { SmartCAConfig, SmartCATestResult, CertificateInfo } from './vnptSm
 
 export const VIETTEL_MYSIGN_DEFAULTS = {
   baseUrl: 'https://remotesigning.viettel.vn',
+  testBaseUrl: 'https://remotesigning-test.viettel.vn',
   profileId: 'adss:ras:profile:001',
+  altProfileId: 'ADSS RAS Profile 001',
   hashAlgo: '2.16.840.1.101.3.4.2.1', // SHA-256 OID
   signAlgo: '1.2.840.113549.1.1.1',   // RSA OID
 };
@@ -84,10 +86,41 @@ export function encodeMySignAsciiBase64(rawText: string, fallback = 'Ky so ho so
  */
 export function resolveMySignProxyUrl(rawBaseUrl?: string): string {
   const cleaned = (rawBaseUrl || VIETTEL_MYSIGN_DEFAULTS.baseUrl).trim().replace(/\/+$/, '');
+  if (/remotesigning-test\.viettel\.vn/i.test(cleaned)) {
+    return cleaned.replace(/^https?:\/\/remotesigning-test\.viettel\.vn/i, '/api/mysign-test');
+  }
   if (/remotesigning\.viettel\.vn/i.test(cleaned)) {
     return cleaned.replace(/^https?:\/\/remotesigning\.viettel\.vn/i, '/api/mysign');
   }
   return cleaned;
+}
+
+/**
+ * Tạo danh sách ứng viên profile_id tự động dự phòng (tài liệu Viettel v1.8 dùng cả
+ * "ADSS RAS Profile 001" ở API login và "adss:ras:profile:001" ở API certificates/info).
+ */
+export function getMySignProfileIdCandidates(inputProfileId?: string, preferSpaceFormat = false): string[] {
+  const raw = (inputProfileId || '').trim();
+  const colonFmt = VIETTEL_MYSIGN_DEFAULTS.profileId;
+  const spaceFmt = VIETTEL_MYSIGN_DEFAULTS.altProfileId;
+  const list: string[] = [];
+  if (raw) list.push(raw);
+  if (preferSpaceFormat) {
+    if (!list.includes(spaceFmt)) list.push(spaceFmt);
+    if (!list.includes(colonFmt)) list.push(colonFmt);
+  } else {
+    if (!list.includes(colonFmt)) list.push(colonFmt);
+    if (!list.includes(spaceFmt)) list.push(spaceFmt);
+  }
+  return list;
+}
+
+function formatMySignServerError(data: any, httpStatus: number): string {
+  if (!data || typeof data !== 'object') return `HTTP ${httpStatus}`;
+  const code = data.code || data.error || '';
+  const desc = data.error_description || data.codeDesc || data.message || '';
+  if (code && desc) return `[${code}] ${desc}`;
+  return desc || code || `HTTP ${httpStatus}: ${JSON.stringify(data).slice(0, 240)}`;
 }
 
 /**
@@ -197,34 +230,41 @@ export async function mySignLogin(config: SmartCAConfig, forceRefresh = false): 
     return cached.token;
   }
 
-  const res = await postMySignJson(config, 'vtss/service/ras/v1/login', {
-    client_id: clientId,
-    client_secret: clientSecret,
-    profile_id: profileId,
-    user_id: userId,
-  });
+  const profileCandidates = getMySignProfileIdCandidates(profileId, true);
+  let lastErr = '';
 
-  if (!res.data) {
-    throw new Error(`Không thể đăng nhập Viettel MySign: ${res.error || 'Không có phản hồi từ máy chủ.'}`);
+  for (const candProfile of profileCandidates) {
+    const res = await postMySignJson(config, 'vtss/service/ras/v1/login', {
+      client_id: clientId,
+      client_secret: clientSecret,
+      profile_id: candProfile,
+      user_id: userId,
+    });
+
+    if (!res.data) {
+      lastErr = res.error || 'Không có phản hồi từ máy chủ.';
+      break;
+    }
+
+    const accessToken = res.data.access_token || res.data.data?.access_token;
+    if (accessToken && typeof accessToken === 'string') {
+      const expiresInSec = Number(res.data.expires_in) || 3600;
+      tokenCache.set(cacheKey, {
+        token: accessToken,
+        expiresAt: Date.now() + expiresInSec * 1000,
+      });
+      return accessToken;
+    }
+
+    lastErr = formatMySignServerError(res.data, res.status);
+    // Nếu lỗi do sai credentials/client_secret thì dừng ngay, chỉ thử profile_id dự phòng khi có thể là lỗi profile
+    const lowerErr = lastErr.toLowerCase();
+    if (lowerErr.includes('secret') || lowerErr.includes('unauthorized') || res.status === 401) {
+      break;
+    }
   }
 
-  const accessToken = res.data.access_token || res.data.data?.access_token;
-  if (!accessToken || typeof accessToken !== 'string') {
-    const errMsg =
-      res.data.error_description ||
-      res.data.message ||
-      res.data.error ||
-      `HTTP ${res.status}: ${JSON.stringify(res.data).slice(0, 240)}`;
-    throw new Error(`Đăng nhập Viettel MySign thất bại: ${errMsg}`);
-  }
-
-  const expiresInSec = Number(res.data.expires_in) || 3600;
-  tokenCache.set(cacheKey, {
-    token: accessToken,
-    expiresAt: Date.now() + expiresInSec * 1000,
-  });
-
-  return accessToken;
+  throw new Error(`Đăng nhập Viettel MySign thất bại: ${lastErr || 'Không nhận được access_token.'}`);
 }
 
 /**
@@ -321,20 +361,39 @@ export async function testMySignConnection(config: SmartCAConfig): Promise<Smart
     };
   }
 
-  const certRes = await postMySignJson(
-    config,
-    'vtss/service/certificates/info',
-    {
-      client_id: clientId,
-      client_secret: clientSecret,
-      profile_id: profileId,
-      user_id: userId,
-      certificates: 'chain',
-      certInfo: true,
-      authInfo: true,
-    },
-    token
-  );
+  const certProfileCandidates = getMySignProfileIdCandidates(profileId, false);
+  let certRes: { ok: boolean; status: number; data: any; error?: string } = {
+    ok: false,
+    status: 0,
+    data: null,
+  };
+
+  for (const candProfile of certProfileCandidates) {
+    certRes = await postMySignJson(
+      config,
+      'vtss/service/certificates/info',
+      {
+        client_id: clientId,
+        client_secret: clientSecret,
+        profile_id: candProfile,
+        user_id: userId,
+        certificates: 'chain',
+        certInfo: true,
+        authInfo: true,
+      },
+      token
+    );
+    if (
+      Array.isArray(certRes.data) ||
+      Array.isArray(certRes.data?.data) ||
+      Array.isArray(certRes.data?.certificates) ||
+      certRes.data?.credential_id ||
+      certRes.data?.cert
+    ) {
+      break;
+    }
+    if (!certRes.data) break;
+  }
 
   if (!certRes.data) {
     return {

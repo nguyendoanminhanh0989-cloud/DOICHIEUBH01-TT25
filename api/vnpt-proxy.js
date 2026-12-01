@@ -7,6 +7,7 @@
 const TARGETS = {
   prod: 'https://gwsca.vnpt.vn',
   mysign: 'https://remotesigning.viettel.vn',
+  mysign_test: 'https://remotesigning-test.viettel.vn',
 };
 
 async function readBody(req) {
@@ -41,7 +42,7 @@ module.exports = async (req, res) => {
       const decoded = decodeURIComponent(matchQueryP[1]);
       if (decoded.length > p.length) p = decoded;
     }
-    const directPathMatch = req.url.match(/\/api\/(?:vnpt|mysign)\/(.+?)(?:\?|$)/);
+    const directPathMatch = req.url.match(/\/api\/(?:vnpt|mysign-test|mysign)\/(.+?)(?:\?|$)/);
     if (directPathMatch) {
       const decoded = decodeURIComponent(directPathMatch[1]);
       if (decoded.length > p.length) p = decoded;
