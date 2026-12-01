@@ -12,7 +12,7 @@ MỤC LỤC (6 PHẦN ĐẦY ĐỦ):
   PHẦN 5: KHÁM SỨC KHỎE (EMRHUB / API — QĐ 2062/QĐ-BYT)
   PHẦN 6: HƯỚNG DẪN CẤU HÌNH CHỮ KÝ SỐ (VNPT SMARTCA & CỔNG BHYT) VÀ CÁCH KÝ
           BẰNG USB TOKEN (.BAT)
-  PHỤ LỤC: XỬ LÝ NHANH 8 LỖI HAY GẶP
+  PHỤ LỤC: XỬ LÝ NHANH 9 LỖI HAY GẶP
 
 ================================================================================
 0. ĐĂNG NHẬP, TÀI KHOẢN & LƯU PHIÊN F5
@@ -533,8 +533,52 @@ bằng USB Token mà không cần thao tác trên web:
   BƯỚC 5: Chờ chạy xong -> mở thư mục `DA_KY` để lấy toàn bộ các file `.xml`
           đã ký số nộp lên Cổng BHXH.
 
+--------------------------------------------------------------------------------
+6.4. XỬ LÝ KHI TRÌNH DUYỆT / DIỆT VIRUS CẢNH BÁO HOẶC CHẶN FILE `.BAT`
+--------------------------------------------------------------------------------
+Vì sao bị cảnh báo?
+  File `Chay_Ky_So_USB_Token.bat` / `Ky_XML_Bang_USB_Token.bat` là tệp kịch bản
+  lệnh văn bản thuần (chưa mua chữ ký số phần mềm/Authenticode của Microsoft) và
+  có mở cổng nội bộ `127.0.0.1:18088` để trình duyệt kết nối với USB Token hoặc
+  định tuyến IP Việt Nam cho SmartCA. Vì vậy trình duyệt (Chrome/Edge) hoặc phần
+  mềm diệt virus đôi khi nhận diện nhầm (False Positive).
+  (Bạn có thể bấm chuột phải vào file `.bat` -> chọn `Edit` để xem toàn bộ mã
+  lệnh văn bản bên trong nếu muốn tự kiểm tra an toàn).
+
+Cách xử lý dứt điểm (4 bước):
+  BƯỚC 1 — Khi trình duyệt Chrome / Edge chặn lúc vừa tải về:
+    - Ở góc phải thanh tải xuống (hoặc bấm tổ hợp phím `Ctrl + J` mở trang Tải
+      xuống) -> tìm dòng file `.bat` bị cảnh báo -> bấm dấu `...` hoặc mũi tên
+      -> chọn **"Giữ lại" (`Keep`)** -> bấm tiếp **"Vẫn giữ lại" (`Keep anyway`)**.
+
+  BƯỚC 2 — Gỡ khóa Internet (Unblock) & vượt cảnh báo SmartScreen Windows:
+    - Bấm chuột phải vào file `.bat` -> chọn **`Properties`** -> nhìn xuống dòng
+      cuối có mục **`Security`** -> tích chọn ô **`Unblock`** -> bấm `Apply` -> `OK`.
+    - Khi nháy đúp chạy nếu hiện màn hình xanh *"Windows protected your PC"*:
+      bấm chữ **`More info`** -> bấm nút **`Run anyway`**.
+
+  BƯỚC 3 — Thêm thư mục riêng vào danh sách Loại trừ (Windows Defender / Security):
+    (Làm 1 lần để Windows không tự động xóa ngầm file `.bat` về sau)
+    1) Tạo 1 thư mục riêng gọn gàng trên ổ C, ví dụ: `C:\CongCuKySo\` rồi chép
+       file `.bat` vào thư mục này (không để lẫn trong `Downloads`).
+    2) Bấm nút Start (Windows) -> gõ **`Windows Security`** -> mở lên.
+    3) Chọn **`Virus & threat protection`** -> ở mục *Virus & threat protection
+       settings*, bấm **`Manage settings`**.
+    4) Kéo xuống mục **`Exclusions`** -> bấm **`Add or remove exclusions`**.
+    5) Bấm **`+ Add an exclusion`** -> chọn **`Folder`** -> chọn thư mục
+       `C:\CongCuKySo\` (có thể thêm thêm `%LOCALAPPDATA%\BhxhUsbTokenAgent` để
+       trình chạy ngầm không bị xóa).
+    6) Chạy lại file `.bat` từ `C:\CongCuKySo\` (có thể bấm chuột phải -> *Send to*
+       -> *Desktop (create shortcut)* để lần sau mở nhanh).
+
+  BƯỚC 4 — Nếu máy cài phần mềm diệt virus hãng khác (BKAV, Kaspersky, Avast, ESET...):
+    - Mở phần mềm diệt virus -> vào mục **Cách ly (`Quarantine` / `Virus Chest`)**
+      -> bấm **Khôi phục (`Restore`)** file `.bat`.
+    - Vào phần **Cài đặt -> Loại trừ (`Exclusions` / `Whitelist`)** -> thêm cả thư
+      mục `C:\CongCuKySo\` vào danh sách an toàn.
+
 ================================================================================
-PHỤ LỤC: XỬ LÝ NHANH 8 LỖI HAY GẶP
+PHỤ LỤC: XỬ LÝ NHANH 9 LỖI HAY GẶP
 ================================================================================
 1. Bấm ký USB Token nhưng web báo "Không kết nối được dịch vụ ký":
    -> Chạy lại `Chay_Ky_So_USB_Token.bat`, kiểm tra cửa sổ đen có hiện dòng
@@ -548,9 +592,11 @@ PHỤ LỤC: XỬ LÝ NHANH 8 LỖI HAY GẶP
    -> Mở Tab "Cấu hình cột" kiểm tra lại các cột `HO_TEN`, `NGAY_RA`,
       `MA_LOAI_KCB`, `T_TONGCHI_BV`/`T_TONGCHI_BH`.
 
-4. Số tiền BH01 còn hiện số lẻ `,20` / `,80`:
-   -> Bấm F5 hoặc nạp lại file gốc: toàn bộ 6 cột tiền BH01 tự làm tròn số
-      nguyên (`< 0.5 -> 0`, `>= 0.5 -> 1`).
+4. Số tiền BH01 có số thập phân (`,5` / `,4`) hoặc chênh lệch `±1đ` với file HIS:
+   -> Phần mềm giữ nguyên số thập phân thực từ Cổng BHXH (không làm tròn cứng).
+      Các hồ sơ chỉ lệch `≤ 1đ` do file HIS xuất ra đã tự làm tròn về số nguyên
+      sẽ tự xếp vào nhóm `KHỚP` kèm ghi chú rõ ràng, và File Chuẩn BH01 vẫn
+      giữ nguyên số thập phân chính xác để đẩy Cổng thành công.
 
 5. Đẩy File Chuẩn BH01 sang Chứng từ TT12 nhưng thấy bảng trống:
    -> Trong hộp thoại "Xuất File Chuẩn BH01", bấm đúng nút "Đẩy thẳng sang
@@ -569,4 +615,9 @@ PHỤ LỤC: XỬ LÝ NHANH 8 LỖI HAY GẶP
       `kskSenderId`, `kskPublicKey`, `kskPrivateKey`) lấy từ
       `https://admin.emrhub.vn/profile`, đảm bảo còn nguyên dòng `-----BEGIN...`
       và `-----END...`.
+
+9. Tải file `.bat` (`Chay_Ky_So_USB_Token.bat`) bị trình duyệt / diệt virus quét chặn:
+   -> Xem hướng dẫn chi tiết 4 bước ở **Mục 6.4** bên trên (bấm `Ctrl + J` chọn
+      `Keep anyway` -> `Properties` tích `Unblock` -> lưu vào `C:\CongCuKySo\`
+      và thêm vào `Exclusions` của Windows Security / phần mềm diệt virus).
 ================================================================================

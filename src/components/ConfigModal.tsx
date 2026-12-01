@@ -1028,6 +1028,11 @@ export default function ConfigModal({ onClose, initialTab = 'smartca' }: ConfigM
                         ? 'Đã định tuyến kết nối VNPT SmartCA qua mạng máy tính Việt Nam (bỏ qua chặn IP quốc tế trên Cloud Vercel).'
                         : 'Chỉ cần chạy file .bat này khi ký VNPT SmartCA để đổi IP về Việt Nam. (Nếu ký bằng USB Token thì đã tích hợp sẵn trên phần mềm, không cần chạy file .bat).'}
                     </p>
+                    {!isLocalAgentRunning && (
+                      <p className="text-[10.5px] text-slate-500 mt-1">
+                        💡 Nếu trình duyệt / diệt virus cảnh báo khi tải file <code>.bat</code>: bấm <b>Giữ lại (Keep anyway)</b> → chép vào thư mục riêng (VD: <code>C:\CongCuKySo\</code>) và thêm vào <b>Exclusions</b> trong Windows Security (xem chi tiết Mục 6.4 trong HDSD .txt).
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
