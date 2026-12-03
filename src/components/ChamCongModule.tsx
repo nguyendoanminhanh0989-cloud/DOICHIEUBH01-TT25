@@ -40,6 +40,50 @@ import {
 type ViewTab = 'setup' | 'matrix' | 'daily' | 'summary';
 
 const DOW_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+
+function Time24Input({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  const parts = String(value || '07:00').split(':');
+  const hh = HOURS_24.includes(parts[0]?.padStart(2, '0')) ? parts[0].padStart(2, '0') : '07';
+  const mm = MINUTES_60.includes(parts[1]?.padStart(2, '0')) ? parts[1].padStart(2, '0') : '00';
+
+  return (
+    <div className="flex items-center gap-1.5 bg-white border border-emerald-300 rounded-lg px-2.5 py-1.5 focus-within:ring-2 focus-within:ring-emerald-500">
+      <select
+        value={hh}
+        onChange={e => onChange(`${e.target.value}:${mm}`)}
+        aria-label="Giờ (24h)"
+        className="flex-1 bg-transparent font-mono font-extrabold text-sm text-slate-900 outline-none cursor-pointer text-center"
+      >
+        {HOURS_24.map(h => (
+          <option key={h} value={h}>
+            {h} giờ
+          </option>
+        ))}
+      </select>
+      <span className="font-mono font-black text-slate-400">:</span>
+      <select
+        value={mm}
+        onChange={e => onChange(`${hh}:${e.target.value}`)}
+        aria-label="Phút"
+        className="flex-1 bg-transparent font-mono font-extrabold text-sm text-slate-900 outline-none cursor-pointer text-center"
+      >
+        {MINUTES_60.map(m => (
+          <option key={m} value={m}>
+            {m} phút
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
 
 export default function ChamCongModule() {
   // Toàn bộ dữ liệu chỉ giữ trong phiên (KHÔNG lưu localStorage theo yêu cầu)
@@ -479,52 +523,49 @@ export default function ChamCongModule() {
               </button>
             </div>
 
-            {/* Trong giờ hành chính */}
+            {/* Trong giờ hành chính (Định dạng 24/24) */}
             <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
-              <div className="text-xs font-black text-emerald-900 uppercase">
-                Khung TRONG giờ hành chính
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-black text-emerald-900 uppercase">
+                  Khung TRONG giờ hành chính (Định dạng 24/24)
+                </div>
+                <span className="text-[10.5px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                  {officeCfg.morningStart}–{officeCfg.morningEnd} & {officeCfg.afternoonStart}–{officeCfg.afternoonEnd}
+                </span>
               </div>
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Ca Sáng — Bắt đầu</label>
-                  <input
-                    type="time"
+                  <label className="block font-bold text-slate-700 mb-1">Ca Sáng — Bắt đầu (00–23h)</label>
+                  <Time24Input
                     value={officeCfg.morningStart}
-                    onChange={e => updateOfficeCfg({ morningStart: e.target.value })}
-                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg font-mono font-bold text-sm"
+                    onChange={val => updateOfficeCfg({ morningStart: val })}
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Ca Sáng — Kết thúc</label>
-                  <input
-                    type="time"
+                  <label className="block font-bold text-slate-700 mb-1">Ca Sáng — Kết thúc (00–23h)</label>
+                  <Time24Input
                     value={officeCfg.morningEnd}
-                    onChange={e => updateOfficeCfg({ morningEnd: e.target.value })}
-                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg font-mono font-bold text-sm"
+                    onChange={val => updateOfficeCfg({ morningEnd: val })}
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Ca Chiều — Bắt đầu</label>
-                  <input
-                    type="time"
+                  <label className="block font-bold text-slate-700 mb-1">Ca Chiều — Bắt đầu (00–23h)</label>
+                  <Time24Input
                     value={officeCfg.afternoonStart}
-                    onChange={e => updateOfficeCfg({ afternoonStart: e.target.value })}
-                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg font-mono font-bold text-sm"
+                    onChange={val => updateOfficeCfg({ afternoonStart: val })}
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Ca Chiều — Kết thúc</label>
-                  <input
-                    type="time"
+                  <label className="block font-bold text-slate-700 mb-1">Ca Chiều — Kết thúc (00–23h)</label>
+                  <Time24Input
                     value={officeCfg.afternoonEnd}
-                    onChange={e => updateOfficeCfg({ afternoonEnd: e.target.value })}
-                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg font-mono font-bold text-sm"
+                    onChange={val => updateOfficeCfg({ afternoonEnd: val })}
                   />
                 </div>
               </div>
             </div>
 
-            {/* Quy định Thứ 7 & Chủ Nhật */}
+            {/* Quy định Thứ 7, Chủ Nhật & Giờ nghỉ trưa */}
             <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-3">
               <div className="text-xs font-black text-amber-900 uppercase">
                 Khung NGOÀI giờ hành chính & Cuối tuần
@@ -553,6 +594,21 @@ export default function ChamCongModule() {
                   />
                   Chủ Nhật tính Ngoài giờ hành chính cả ngày
                 </label>
+
+                <label className="flex items-start gap-2 font-bold text-slate-800 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={officeCfg.lunchIsOvertime}
+                    onChange={e => updateOfficeCfg({ lunchIsOvertime: e.target.checked })}
+                    className="mt-0.5 rounded text-amber-600 focus:ring-amber-500"
+                  />
+                  <span>
+                    Tính hoạt động trong giờ nghỉ trưa ({officeCfg.morningEnd}–{officeCfg.afternoonStart}) là Ngoài giờ HC
+                    <span className="block text-[10.5px] font-normal text-slate-500">
+                      (Mặc định tắt để các lượt trả kết quả/làm việc liên tục trong khung {officeCfg.morningStart}–{officeCfg.afternoonEnd} không bị báo nhầm là ngoài giờ)
+                    </span>
+                  </span>
+                </label>
               </div>
 
               {/* Tóm tắt tự động khung ngoài giờ */}
@@ -562,9 +618,11 @@ export default function ChamCongModule() {
                   <span className="px-2 py-0.5 rounded bg-white border border-amber-300 font-mono font-bold">
                     Sớm: trước {officeCfg.morningStart}
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-white border border-amber-300 font-mono font-bold">
-                    Trưa: {officeCfg.morningEnd} – {officeCfg.afternoonStart}
-                  </span>
+                  {officeCfg.lunchIsOvertime && (
+                    <span className="px-2 py-0.5 rounded bg-white border border-amber-300 font-mono font-bold">
+                      Trưa: {officeCfg.morningEnd} – {officeCfg.afternoonStart}
+                    </span>
+                  )}
                   <span className="px-2 py-0.5 rounded bg-white border border-amber-300 font-mono font-bold">
                     Tối: sau {officeCfg.afternoonEnd}
                   </span>
@@ -935,6 +993,9 @@ export default function ChamCongModule() {
                           <th className="px-2 py-2 border border-slate-700 text-center bg-teal-800">Ngày NG</th>
                           <th className="px-2 py-2 border border-slate-700 text-center bg-teal-800">Giờ HC</th>
                           <th className="px-2 py-2 border border-slate-700 text-center bg-teal-800">Giờ NG</th>
+                          <th className="px-2.5 py-2 border border-slate-700 text-left bg-amber-800 min-w-[230px]">
+                            Chi tiết ngoài giờ (Ngày • Từ–Đến)
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1015,7 +1076,9 @@ export default function ChamCongModule() {
                                   <div>{rec.firstTime}</div>
                                   {rec.lastTime !== rec.firstTime && <div>{rec.lastTime}</div>}
                                   {rec.hasOvertime && (
-                                    <div className="text-[9px] font-black text-rose-700 mt-0.5">NG</div>
+                                    <div className="text-[8.5px] font-black text-rose-700 mt-0.5 leading-tight">
+                                      NG {rec.overtimeRanges[0] || ''}
+                                    </div>
                                   )}
                                 </td>
                               );
@@ -1031,6 +1094,19 @@ export default function ChamCongModule() {
                             </td>
                             <td className="px-2 py-2 border-l border-slate-200 text-center font-bold text-rose-700 bg-teal-50/40">
                               {roundHours(st.overtimeMinutes).toFixed(2)}
+                            </td>
+                            <td className="px-2.5 py-2 border-l border-slate-200 text-[10.5px] text-amber-900 bg-amber-50/30">
+                              {st.overtimeDetailsList.length > 0 ? (
+                                <div className="space-y-0.5 font-medium">
+                                  {st.overtimeDetailsList.map((note, nIdx) => (
+                                    <div key={nIdx} className="whitespace-nowrap">
+                                      • {note}
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
                             </td>
                           </tr>
                         ))}
@@ -1159,6 +1235,7 @@ export default function ChamCongModule() {
                           <th className="px-2.5 py-2.5 text-center">Tổng giờ HC</th>
                           <th className="px-2.5 py-2.5 text-center">Tổng giờ NG</th>
                           <th className="px-3 py-2.5">Các ngày làm việc</th>
+                          <th className="px-3 py-2.5 bg-amber-800">Chi tiết ngoài giờ (Ngày • Từ giờ–Đến giờ)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
@@ -1192,6 +1269,17 @@ export default function ChamCongModule() {
                             </td>
                             <td className="px-3 py-2 text-[11px] text-slate-600 max-w-xs">
                               {st.workDatesList.length > 0 ? st.workDatesList.join(', ') : '—'}
+                            </td>
+                            <td className="px-3 py-2 text-[11px] text-amber-900 bg-amber-50/30 max-w-sm">
+                              {st.overtimeDetailsList.length > 0 ? (
+                                <div className="space-y-0.5 font-semibold">
+                                  {st.overtimeDetailsList.map((note, nIdx) => (
+                                    <div key={nIdx}>• {note}</div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
                             </td>
                           </tr>
                         ))}
