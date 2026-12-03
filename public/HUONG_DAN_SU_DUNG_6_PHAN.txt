@@ -3,7 +3,7 @@
     (File Note .txt siêu nhẹ — Cầm tay chỉ việc từng cú click: BẤM GÌ -> ĐƯỢC GÌ)
 ================================================================================
 
-MỤC LỤC (6 PHẦN ĐẦY ĐỦ):
+MỤC LỤC (7 PHẦN ĐẦY ĐỦ):
   0. ĐĂNG NHẬP, TÀI KHOẢN & LƯU PHIÊN F5
   PHẦN 1: ĐỐI CHIẾU BH01 (HIS ↔ BHXH -> XUẤT 21 CỘT / XUẤT CHUẨN 01 -> ĐẨY TT12)
   PHẦN 2: CHỨNG TỪ TT12 – MẪU 01/BH (XML) – KÝ SỐ PDF MẪU 02/BH
@@ -12,7 +12,9 @@ MỤC LỤC (6 PHẦN ĐẦY ĐỦ):
   PHẦN 5: KHÁM SỨC KHỎE (EMRHUB / API — QĐ 2062/QĐ-BYT)
   PHẦN 6: HƯỚNG DẪN CẤU HÌNH CHỮ KÝ SỐ (VNPT SMARTCA & CỔNG BHYT) VÀ CÁCH KÝ
           BẰNG USB TOKEN (.BAT)
-  PHỤ LỤC: XỬ LÝ NHANH 9 LỖI HAY GẶP
+  PHẦN 7: CHECK CHẤM CÔNG TỪ XML3 (BÁC SĨ CHỈ ĐỊNH & NHÂN VIÊN THỰC HIỆN ->
+          XUẤT EXCEL 7 SHEET)
+  PHỤ LỤC: XỬ LÝ NHANH 10 LỖI HAY GẶP
 
 ================================================================================
 0. ĐĂNG NHẬP, TÀI KHOẢN & LƯU PHIÊN F5
@@ -24,8 +26,9 @@ MỤC LỤC (6 PHẦN ĐẦY ĐỦ):
 - Lưu phiên tự động:
   + Các phần 1, 2, 4, 5 tự lưu tạm theo phiên trình duyệt (bấm F5 không mất;
     tắt hẳn trình duyệt mới tự xóa).
-  + Riêng Phần 3 (Hồ sơ chứng từ TT25) lưu tạm RAM (F5 sẽ xóa sạch để bảo mật,
-    nên Xuất XML hoặc Gửi Cổng ngay sau khi làm xong từng đợt).
+  + Riêng Phần 3 (Hồ sơ chứng từ TT25) và Phần 7 (Check Chấm Công XML3 — Danh sách
+    nhân viên & file XML3) lưu tạm RAM (F5 sẽ xóa sạch để bảo mật, không lưu
+    trên trình duyệt, nên Xuất Excel / XML hoặc Gửi Cổng ngay sau khi làm xong).
 - Cần tải lại file hướng dẫn này: Bấm "HDSD (.txt)" ở góc trên phải Header hoặc
   "Tải HDSD 6 phần (.txt)" ở màn hình Trang chủ.
 
@@ -582,7 +585,73 @@ Cách xử lý dứt điểm (4 bước):
       mục `C:\CongCuKySo\` vào danh sách an toàn.
 
 ================================================================================
-PHỤ LỤC: XỬ LÝ NHANH 9 LỖI HAY GẶP
+PHẦN 7: CHECK CHẤM CÔNG TỪ XML3 (BÁC SĨ CHỈ ĐỊNH & NHÂN VIÊN THỰC HIỆN)
+================================================================================
+>>> QUY TRÌNH 4 BƯỚC:
+    1. Setup giờ hành chính 24/24 & Import DS Nhân viên (không lưu) ->
+    2. Nhập 1 hoặc gộp nhiều file XML3 (.xlsx/.xml) ->
+    3. Xem & lọc trên 3 bảng (Ma trận tháng / Chi tiết ngày / Tổng hợp nhân sự) ->
+    4. Bấm "Xuất Excel (Toàn bộ mẫu)" để tải trọn bộ 7 sheet.
+
+BƯỚC 1 — Tab "1. Setup Thời Gian & DS Nhân Viên":
+  1.1. Setup thời gian làm việc Trong / Ngoài giờ hành chính (Định dạng 24/24):
+       - Chọn giờ bắt đầu & kết thúc cho Ca Sáng (VD: `07:00` – `11:30`) và
+         Ca Chiều (VD: `13:30` – `17:00`) bằng bộ chọn `Giờ (00–23h) : Phút (00–59p)`.
+       - Chọn quy định ngày Thứ 7: `Làm hành chính Ca Sáng, Chiều tính Ngoài giờ`
+         / `Ngoài giờ cả ngày` / `Hành chính cả ngày`.
+       - Tích chọn `Chủ Nhật tính Ngoài giờ hành chính cả ngày` nếu làm việc CN
+         được tính tăng ca / ngoài giờ.
+       - Tùy chọn `Tính hoạt động trong giờ nghỉ trưa là Ngoài giờ HC`: mặc định
+         TẮT để các lượt trả kết quả / làm việc liên tục trong khung giờ hành
+         chính không bị báo nhầm là ngoài giờ.
+       => Mọi bảng chấm công và file Excel xuất ra tính 100% theo giờ đã setup.
+
+  1.2. Import Danh sách Nhân viên (.xlsx / .xls) — KHÔNG LƯU trên trình duyệt:
+       - Bấm nút "Import DS Nhân Viên (.xlsx)" -> chọn file Excel danh sách nhân
+         sự mẫu 7 cột (`MÃ NV`, `Tên nhân viên`, `CMT Nhân viên`, `Trình độ`,
+         `Chức danh`, `Chức vụ`, `Chứng chỉ hành nghề`).
+       - Hệ thống tự động ghép theo `Chứng chỉ hành nghề` (tự bỏ xuống dòng /
+         khoảng trắng thừa) để hiển thị đầy đủ Tên nhân viên, Mã NV, Chức danh /
+         Bác sĩ trong mọi bảng.
+       - Lưu ý bảo mật: Danh sách nhân viên & dữ liệu XML3 chỉ giữ tạm trên RAM
+         trong phiên làm việc, bấm F5 hoặc đóng trang web sẽ tự xóa sạch.
+
+BƯỚC 2 — Nhập file XML3 (.xlsx / .xls / .xml):
+  - Tích chọn `Gộp nhiều file XML3` nếu muốn nạp nhiều ngày/nhiều đợt trong tháng.
+  - Bấm "Nhập file XML3 (.xlsx / .xml)" -> chọn file Excel xuất từ bảng XML3
+    (hoặc file `.xml` 3176 có chứa XML3).
+  - NGUYÊN TẮC TÍNH GIỜ TỪ XML3:
+    + Thời gian Y lệnh (`NGAY_YL` / `NGAYGIO_YL`): tính cho **Bác sĩ chỉ định**
+      (`MA_BAC_SI`).
+    + Thời gian Thực hiện (`NGAY_TH_YL` / `NGAYGIO_TH_YL`) & Kết quả (`NGAY_KQ`
+      / `NGAYGIO_KQ`): tính cho **Nhân viên thực hiện** (`NGUOI_THUC_HIEN`).
+    + Hệ thống tách chính xác từng mốc sớm trước giờ làm, giờ nghỉ trưa (nếu bật),
+      sau giờ hành chính, Thứ 7/Chủ Nhật và ghi rõ dạng `Ngày (Thứ): Từ giờ–Đến giờ`.
+
+BƯỚC 3 — Xem, lọc & kiểm tra trực tiếp trên 3 tab báo cáo:
+  - Tab `2. Bảng Chấm Công Tháng`: ma trận từ ngày `01 -> 31`, tô màu phân biệt
+    Trong giờ HC (xanh), Có ngoài giờ (cam, ghi kèm `NG Từ–Đến`), Cuối tuần (đỏ)
+    và cột cuối `Chi tiết ngoài giờ (Ngày • Từ–Đến)`.
+  - Tab `3. Chi Tiết Theo Ngày`: xem từng ngày của từng BS/NV (Ca sáng, Ca chiều,
+    số lượt YL/TH/KQ, số giờ trong HC, số giờ ngoài HC và ghi chú ngoài giờ).
+  - Tab `4. Tổng Hợp Nhân Sự`: tổng hợp số ngày làm, ngày HC, ngày có NG, sớm
+    nhất/muộn nhất, tổng giờ HC/NG, danh sách ngày đi làm và chi tiết ngoài giờ.
+  - Có sẵn bộ lọc theo Tháng, Vai trò (`Tất cả` / `BS chỉ định (YL)` / `NV thực hiện
+    (TH/KQ)`), nút `Chỉ xem ngoài giờ HC` và ô tìm kiếm nhanh.
+
+BƯỚC 4 — Xuất Excel trọn bộ 7 sheet ("Xuất Excel (Toàn bộ mẫu)"):
+  - Bấm nút xanh lá "Xuất Excel (Toàn bộ mẫu)" -> tải về 1 file `.xlsx` gắn ngày
+    giờ xuất thực tế (`ChamCong_XML3_T..._xuat_ddMMyyyy_HHmm.xlsx`) gồm đủ các sheet:
+    1) `1_ChamCong_TatCa`: Ma trận chấm công tháng (Tất cả nhân sự).
+    2) `2_BS_ChiDinh_TheoThang`: Ma trận chấm công tháng (Riêng BS chỉ định Y lệnh).
+    3) `3_NV_ThucHien_TheoThang`: Ma trận chấm công tháng (Riêng NV thực hiện TH/KQ).
+    4) `4_NgoaiGio_HanhChinh`: Danh sách chi tiết các lượt/ngày làm Ngoài giờ HC.
+    5) `5_ChiTiet_TheoNgay`: Chi tiết giờ làm việc theo từng nhân sự & ngày.
+    6) `6_TongHop_NhanSu`: Tổng hợp theo từng nhân sự (kèm chi tiết ngoài giờ).
+    7) `7_DanhSach_NhanVien`: Danh sách nhân viên đã import & trạng thái khớp XML3.
+
+================================================================================
+PHỤ LỤC: XỬ LÝ NHANH 10 LỖI HAY GẶP
 ================================================================================
 1. Bấm ký USB Token nhưng web báo "Không kết nối được dịch vụ ký":
    -> Chạy lại `Chay_Ky_So_USB_Token.bat`, kiểm tra cửa sổ đen có hiện dòng
@@ -624,4 +693,11 @@ PHỤ LỤC: XỬ LÝ NHANH 9 LỖI HAY GẶP
    -> Xem hướng dẫn chi tiết 4 bước ở **Mục 6.4** bên trên (bấm `Ctrl + J` chọn
       `Keep anyway` -> `Properties` tích `Unblock` -> lưu vào `C:\CongCuKySo\`
       và thêm vào `Exclusions` của Windows Security / phần mềm diệt virus).
+
+10. Check Chấm Công (Phần 7) chưa hiện Tên nhân viên hoặc báo nhầm Ngoài giờ trưa:
+   -> Vào Tab `1. Setup Thời Gian & DS Nhân Viên` để Import file Excel Danh sách
+      nhân viên (có cột `Chứng chỉ hành nghề` khớp với mã CCHN trong XML3; lưu ý
+      danh sách này không lưu nên cần nạp lại nếu F5). Nếu không muốn tính giờ
+      nghỉ trưa là ngoài giờ, bỏ tích ô `Tính hoạt động trong giờ nghỉ trưa là
+      Ngoài giờ HC` (mặc định đã tắt sẵn).
 ================================================================================

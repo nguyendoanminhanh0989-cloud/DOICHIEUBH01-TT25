@@ -312,15 +312,15 @@ export default function ChamCongModule() {
   }, [activeMonth]);
 
   const handleExportExcel = async () => {
-    if (filteredSummaries.length === 0) return;
+    if (events.length === 0) return;
     setIsExporting(true);
     try {
       await exportChamCongWorkbook({
-        dailyRecords: filteredDaily,
-        staffSummaries: filteredSummaries,
+        events,
+        staffDirectory,
         monthKey: activeMonth,
         officeCfg,
-        roleFilter,
+        includeZeroWorkStaff,
       });
     } catch (err: any) {
       alert(`Lỗi xuất Excel: ${err?.message || String(err)}`);
@@ -384,11 +384,12 @@ export default function ChamCongModule() {
             <button
               type="button"
               onClick={handleExportExcel}
-              disabled={filteredSummaries.length === 0 || isExporting}
+              disabled={events.length === 0 || isExporting}
+              title="Xuất 1 file Excel đầy đủ tất cả các sheet: Tất cả, BS chỉ định, NV thực hiện, Ngoài giờ HC, Chi tiết theo ngày, Tổng hợp nhân sự và Danh sách NV"
               className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
               <Download className="w-4 h-4" />
-              {isExporting ? 'Đang xuất...' : 'Xuất Excel Chấm Công'}
+              {isExporting ? 'Đang xuất...' : 'Xuất Excel (Toàn bộ mẫu)'}
             </button>
 
             {events.length > 0 && (

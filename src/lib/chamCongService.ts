@@ -1010,20 +1010,51 @@ export function computeAttendanceReport(
 }
 
 /**
- * Xuất file Excel Chấm Công 3 sheet chuẩn đẹp bằng ExcelJS.
- * - Đầy đủ: Chứng chỉ hành nghề, Tên nhân viên, Chức danh / Bác sĩ, Thời gian làm việc (100% tính theo giờ setup)
- * - Thời gian xuất & ngày tháng dựa theo thời gian thực tế (`new Date()`).
+ * Tạo Workbook Excel Chấm Công đầy đủ TOÀN BỘ các mẫu trên web (tối đa 7 sheet):
+ * 1. 1_ChamCong_TatCa         — Ma trận chấm công tháng (Tất cả)
+ * 2. 2_BS_ChiDinh_TheoThang   — Ma trận chấm công tháng (Riêng BS chỉ định - Y lệnh)
+ * 3. 3_NV_ThucHien_TheoThang  — Ma trận chấm công tháng (Riêng NV thực hiện - TH/KQ)
+ * 4. 4_NgoaiGio_HanhChinh     — Danh sách chi tiết Ngoài giờ hành chính (Ngày & Từ giờ–Đến giờ)
+ * 5. 5_ChiTiet_TheoNgay       — Chi tiết giờ làm việc theo từng nhân sự & ngày (Tất cả)
+ * 6. 6_TongHop_NhanSu         — Tổng hợp theo từng nhân sự (Tất cả)
+ * 7. 7_DanhSach_NhanVien      — Danh sách nhân viên đã import (nếu có)
  */
-export async function exportChamCongWorkbook(params: {
-  dailyRecords: DailyStaffRecord[];
-  staffSummaries: StaffMonthlySummary[];
+export function buildChamCongWorkbook(params: {
+  events: RawAttendanceEvent[];
+  staffDirectory: StaffDirectoryItem[];
   monthKey: string; // YYYY-MM
   officeCfg: OfficeHoursConfig;
-  roleFilter: ChamCongRoleFilter;
-}): Promise<void> {
-  const { dailyRecords, staffSummaries, monthKey, officeCfg, roleFilter } = params;
+  includeZeroWorkStaff?: boolean;
+}): { wb: ExcelJS.Workbook; fileName: string; sheetNames: string[] } {
+  const { events, staffDirectory, monthKey, officeCfg, includeZeroWorkStaff = false } = params;
   const now = new Date();
   const realTime = formatRealDateTime(now);
+
+  const repAll = computeAttendanceReport(
+    events,
+    officeCfg,
+    staffDirectory,
+    'ALL',
+    monthKey || undefined,
+    includeZeroWorkStaff
+  );
+  const repBs = computeAttendanceReport(
+    events,
+    officeCfg,
+    staffDirectory,
+    'BS_CHI_DINH',
+    monthKey || undefined,
+    includeZeroWorkStaff
+  );
+  const repNv = computeAttendanceReport(
+    events,
+    officeCfg,
+    staffDirectory,
+    'NV_THUC_HIEN',
+    monthKey || undefined,
+    false
+  );
+  const overtimeDaily = repAll.dailyRecords.filter(r => r.hasOvertime);
 
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Check Cham Cong XML3';
@@ -1033,12 +1064,7 @@ export async function exportChamCongWorkbook(params: {
     ? monthKey.split('-').map(Number)
     : [now.getFullYear(), now.getMonth() + 1];
   const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
-  const roleTitle =
-    roleFilter === 'BS_CHI_DINH'
-      ? 'BÁC SĨ CHỈ ĐỊNH (Y LỆNH)'
-      : roleFilter === 'NV_THUC_HIEN'
-      ? 'NHÂN VIÊN THỰC HIỆN (THỰC HIỆN & KẾT QUẢ)'
-      : 'BÁC SĨ CHỈ ĐỊNH & NHÂN VIÊN THỰC HIỆN';
+  const mmPad = String(monthNum).padStart(2, '0');
 
   const satLabel =
     officeCfg.saturdayMode === 'OFF_DAY'
@@ -1047,7 +1073,7 @@ export async function exportChamCongWorkbook(params: {
       ? 'Thứ 7: Làm sáng, chiều ngoài giờ'
       : 'Thứ 7: Hành chính cả ngày';
 
-  const setupSummaryText = `Giờ hành chính (Setup): Sáng ${officeCfg.morningStart}–${officeCfg.morningEnd} | Chiều ${officeCfg.afternoonStart}–${officeCfg.afternoonEnd} | ${satLabel} | CN: ${officeCfg.sundayIsOvertime ? 'Ngoài giờ' : 'Hành chính'}  •  Thời gian xuất: ${realTime.fullDateTime}`;
+  const setupSummaryText = `Giờ hành chính (Setup 24h): Sáng ${officeCfg.morningStart}–${officeCfg.morningEnd} | Chiều ${officeCfg.afternoonStart}–${officeCfg.afternoonEnd} | ${satLabel} | CN: ${officeCfg.sundayIsOvertime ? 'Ngoài giờ' : 'Hành chính'} | Trưa: ${officeCfg.lunchIsOvertime ? 'Ngoài giờ' : 'Trong HC'}  •  Thời gian xuất: ${realTime.fullDateTime}`;
 
   const thinBorder: Partial<ExcelJS.Borders> = {
     top: { style: 'thin', color: { argb: 'CBD5E1' } },
@@ -1056,313 +1082,360 @@ export async function exportChamCongWorkbook(params: {
     right: { style: 'thin', color: { argb: 'CBD5E1' } },
   };
 
-  // =========================================================================
-  // SHEET 1: BẢNG CHẤM CÔNG MA TRẬN THEO NGÀY TRONG THÁNG
-  // =========================================================================
-  const ws1 = wb.addWorksheet('ChamCong_TheoThang', {
-    views: [{ state: 'frozen', xSplit: 6, ySplit: 5 }],
-  });
+  // Helper: Tạo 1 sheet ma trận chấm công theo tháng
+  const addMonthlyMatrixSheet = (
+    sheetName: string,
+    title: string,
+    summaries: StaffMonthlySummary[],
+    headerColorHex: string
+  ) => {
+    const ws = wb.addWorksheet(sheetName, {
+      views: [{ state: 'frozen', xSplit: 6, ySplit: 5 }],
+    });
 
-  const fixedHeaders1 = [
-    'STT',
-    'Chứng chỉ hành nghề',
-    'Mã NV',
-    'Tên nhân viên',
-    'Chức danh / Bác sĩ',
-    'Vai trò (XML3)',
-  ];
-  const tailHeaders1 = [
-    'Tổng ngày làm',
-    'Ngày HC',
-    'Ngày có NG',
-    'Giờ trong HC',
-    'Giờ ngoài HC',
-    'Chi tiết ngoài giờ (Ngày • Từ giờ–Đến giờ)',
-  ];
-  const totalCols1 = fixedHeaders1.length + daysInMonth + tailHeaders1.length;
-
-  ws1.mergeCells(1, 1, 1, totalCols1);
-  ws1.getCell(1, 1).value = `BẢNG CHẤM CÔNG TỪ XML3 — THÁNG ${String(monthNum).padStart(2, '0')}/${yearNum} (${roleTitle})`;
-  ws1.getCell(1, 1).font = { name: 'Times New Roman', size: 14, bold: true, color: { argb: '1E3A8A' } };
-  ws1.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws1.getRow(1).height = 26;
-
-  ws1.mergeCells(2, 1, 2, totalCols1);
-  ws1.getCell(2, 1).value = setupSummaryText;
-  ws1.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-  ws1.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws1.getRow(2).height = 18;
-
-  fixedHeaders1.forEach((h, idx) => {
-    const col = idx + 1;
-    ws1.mergeCells(4, col, 5, col);
-    const cell = ws1.getCell(4, col);
-    cell.value = h;
-    cell.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '1D4ED8' } };
-    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-    cell.border = thinBorder;
-    ws1.getCell(5, col).border = thinBorder;
-  });
-
-  for (let d = 1; d <= daysInMonth; d++) {
-    const col = fixedHeaders1.length + d;
-    const dow = new Date(yearNum, monthNum - 1, d).getDay();
-    const isWknd = dow === 0 || dow === 6;
-
-    const cTop = ws1.getCell(4, col);
-    cTop.value = String(d).padStart(2, '0');
-    cTop.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: isWknd ? 'B91C1C' : 'FFFFFF' } };
-    cTop.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isWknd ? 'FEE2E2' : '1D4ED8' } };
-    cTop.alignment = { horizontal: 'center', vertical: 'middle' };
-    cTop.border = thinBorder;
-
-    const cBot = ws1.getCell(5, col);
-    cBot.value = DOW_LABELS[dow];
-    cBot.font = { name: 'Times New Roman', size: 9, bold: true, color: { argb: isWknd ? 'B91C1C' : '1E3A8A' } };
-    cBot.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isWknd ? 'FEF2F2' : 'DBEAFE' } };
-    cBot.alignment = { horizontal: 'center', vertical: 'middle' };
-    cBot.border = thinBorder;
-  }
-
-  tailHeaders1.forEach((h, idx) => {
-    const col = fixedHeaders1.length + daysInMonth + 1 + idx;
-    ws1.mergeCells(4, col, 5, col);
-    const cell = ws1.getCell(4, col);
-    cell.value = h;
-    cell.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '0F766E' } };
-    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-    cell.border = thinBorder;
-    ws1.getCell(5, col).border = thinBorder;
-  });
-
-  ws1.getRow(4).height = 20;
-  ws1.getRow(5).height = 18;
-
-  staffSummaries.forEach((st, idx) => {
-    const rIdx = 6 + idx;
-    const row = ws1.getRow(rIdx);
-    row.height = 26;
-
-    const baseVals = [
-      idx + 1,
-      st.staffCode,
-      st.maNv || '',
-      st.staffName || '',
-      st.chucDanh || (st.isDoctor ? 'Bác Sĩ' : 'Nhân viên'),
-      st.roleLabel,
+    const fixedHeaders = [
+      'STT',
+      'Chứng chỉ hành nghề',
+      'Mã NV',
+      'Tên nhân viên',
+      'Chức danh / Bác sĩ',
+      'Vai trò (XML3)',
     ];
-    baseVals.forEach((v, bIdx) => {
-      const c = row.getCell(bIdx + 1);
-      c.value = v;
-      c.font = { name: 'Times New Roman', size: 10, bold: bIdx === 1 || bIdx === 3 };
-      c.alignment = {
-        horizontal: bIdx === 0 || bIdx === 2 || bIdx === 5 ? 'center' : 'left',
-        vertical: 'middle',
-        wrapText: true,
-      };
-      c.border = thinBorder;
+    const tailHeaders = [
+      'Tổng ngày làm',
+      'Ngày HC',
+      'Ngày có NG',
+      'Giờ trong HC',
+      'Giờ ngoài HC',
+      'Chi tiết ngoài giờ (Ngày • Từ giờ–Đến giờ)',
+    ];
+    const totalCols = fixedHeaders.length + daysInMonth + tailHeaders.length;
+
+    ws.mergeCells(1, 1, 1, totalCols);
+    ws.getCell(1, 1).value = title;
+    ws.getCell(1, 1).font = { name: 'Times New Roman', size: 14, bold: true, color: { argb: headerColorHex } };
+    ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getRow(1).height = 26;
+
+    ws.mergeCells(2, 1, 2, totalCols);
+    ws.getCell(2, 1).value = setupSummaryText;
+    ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
+    ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getRow(2).height = 18;
+
+    fixedHeaders.forEach((h, idx) => {
+      const col = idx + 1;
+      ws.mergeCells(4, col, 5, col);
+      const cell = ws.getCell(4, col);
+      cell.value = h;
+      cell.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.border = thinBorder;
+      ws.getCell(5, col).border = thinBorder;
     });
 
     for (let d = 1; d <= daysInMonth; d++) {
-      const col = fixedHeaders1.length + d;
-      const cell = row.getCell(col);
+      const col = fixedHeaders.length + d;
       const dow = new Date(yearNum, monthNum - 1, d).getDay();
-      const rec = st.dailyMap[d];
+      const isWknd = dow === 0 || dow === 6;
 
-      if (rec) {
-        const rangeTxt = rec.firstTime === rec.lastTime ? rec.firstTime : `${rec.firstTime}\n${rec.lastTime}`;
-        const ngLabel = rec.overtimeRanges.length > 0 ? `NG ${rec.overtimeRanges[0]}` : 'NG';
-        cell.value = rec.hasOvertime ? `${rangeTxt}\n${ngLabel}` : rangeTxt;
-        cell.font = {
-          name: 'Times New Roman',
-          size: 8.5,
-          bold: rec.hasOvertime,
-          color: { argb: rec.statusType === 'WEEKEND_OVERTIME' ? '991B1B' : rec.hasOvertime ? '9A3412' : '065F46' },
-        };
-        cell.fill = {
-          type: 'pattern',
-          pattern: 'solid',
-          fgColor: {
-            argb:
-              rec.statusType === 'WEEKEND_OVERTIME'
-                ? 'FEE2E2'
-                : rec.hasOvertime
-                ? 'FFEDD5'
-                : 'DCFCE7',
-          },
-        };
-      } else {
-        cell.value = '';
-        if (dow === 0 || dow === 6) {
-          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'F8FAFC' } };
-        }
-      }
-      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-      cell.border = thinBorder;
+      const cTop = ws.getCell(4, col);
+      cTop.value = String(d).padStart(2, '0');
+      cTop.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: isWknd ? 'B91C1C' : 'FFFFFF' } };
+      cTop.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isWknd ? 'FEE2E2' : headerColorHex } };
+      cTop.alignment = { horizontal: 'center', vertical: 'middle' };
+      cTop.border = thinBorder;
+
+      const cBot = ws.getCell(5, col);
+      cBot.value = DOW_LABELS[dow];
+      cBot.font = { name: 'Times New Roman', size: 9, bold: true, color: { argb: isWknd ? 'B91C1C' : '1E3A8A' } };
+      cBot.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isWknd ? 'FEF2F2' : 'DBEAFE' } };
+      cBot.alignment = { horizontal: 'center', vertical: 'middle' };
+      cBot.border = thinBorder;
     }
 
-    const tailVals = [
-      st.totalWorkDays,
-      st.inOfficeOnlyDays,
-      st.overtimeDays,
-      roundHours(st.inOfficeMinutes),
-      roundHours(st.overtimeMinutes),
-      st.overtimeDetailsList.join('; '),
-    ];
-    tailVals.forEach((v, tIdx) => {
-      const col = fixedHeaders1.length + daysInMonth + 1 + tIdx;
-      const cell = row.getCell(col);
-      cell.value = v;
-      cell.font = {
-        name: 'Times New Roman',
-        size: tIdx === 5 ? 9 : 10,
-        bold: tIdx === 0 || tIdx === 4 || (tIdx === 5 && st.overtimeDetailsList.length > 0),
-        color: tIdx === 5 && st.overtimeDetailsList.length > 0 ? { argb: '9A3412' } : undefined,
-      };
-      cell.alignment = {
-        horizontal: tIdx === 5 ? 'left' : 'center',
-        vertical: 'middle',
-        wrapText: tIdx === 5,
-      };
-      if (tIdx === 3 || tIdx === 4) cell.numFmt = '0.00';
+    tailHeaders.forEach((h, idx) => {
+      const col = fixedHeaders.length + daysInMonth + 1 + idx;
+      ws.mergeCells(4, col, 5, col);
+      const cell = ws.getCell(4, col);
+      cell.value = h;
+      cell.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx === 5 ? 'B45309' : '0F766E' } };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
       cell.border = thinBorder;
+      ws.getCell(5, col).border = thinBorder;
     });
-  });
 
-  // Dòng ngày tháng thực tế cuối Sheet 1
-  const footerRow1 = 6 + staffSummaries.length + 2;
-  ws1.mergeCells(footerRow1, totalCols1 - 6, footerRow1, totalCols1);
-  ws1.getCell(footerRow1, totalCols1 - 6).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
-  ws1.getCell(footerRow1, totalCols1 - 6).font = { name: 'Times New Roman', size: 10, italic: true };
-  ws1.getCell(footerRow1, totalCols1 - 6).alignment = { horizontal: 'center' };
+    ws.getRow(4).height = 20;
+    ws.getRow(5).height = 18;
 
-  [5, 20, 12, 24, 20, 20].forEach((w, i) => (ws1.getColumn(i + 1).width = w));
-  for (let d = 1; d <= daysInMonth; d++) ws1.getColumn(fixedHeaders1.length + d).width = 10;
-  [12, 10, 10, 12, 12, 38].forEach((w, t) => (ws1.getColumn(fixedHeaders1.length + daysInMonth + 1 + t).width = w));
+    summaries.forEach((st, idx) => {
+      const rIdx = 6 + idx;
+      const row = ws.getRow(rIdx);
+      row.height = 28;
 
-  // =========================================================================
-  // SHEET 2: CHI TIẾT GIỜ LÀM VIỆC THEO NHÂN SỰ & NGÀY
-  // =========================================================================
-  const ws2 = wb.addWorksheet('ChiTiet_GioLamViec', {
-    views: [{ state: 'frozen', ySplit: 4 }],
-  });
-
-  const headers2 = [
-    'STT',
-    'Ngày',
-    'Thứ',
-    'Chứng chỉ hành nghề',
-    'Mã NV',
-    'Tên nhân viên',
-    'Chức danh / Bác sĩ',
-    'Vai trò (XML3)',
-    'Khoa',
-    'Từ giờ',
-    'Đến giờ',
-    'Khung sáng',
-    'Khung chiều',
-    'Lượt YL',
-    'Lượt TH',
-    'Lượt KQ',
-    'Số HS',
-    'Tổng giờ làm',
-    'Giờ trong HC',
-    'Giờ ngoài HC',
-    'Phân loại',
-    'Ghi chú ngoài giờ HC',
-  ];
-
-  ws2.mergeCells(1, 1, 1, headers2.length);
-  ws2.getCell(1, 1).value = `CHI TIẾT THỜI GIAN LÀM VIỆC THEO NGÀY — THÁNG ${String(monthNum).padStart(2, '0')}/${yearNum}`;
-  ws2.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: '1E3A8A' } };
-  ws2.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws2.getRow(1).height = 24;
-
-  ws2.mergeCells(2, 1, 2, headers2.length);
-  ws2.getCell(2, 1).value = setupSummaryText;
-  ws2.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-  ws2.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws2.getRow(2).height = 18;
-
-  const hRow2 = ws2.getRow(4);
-  hRow2.height = 24;
-  headers2.forEach((h, i) => {
-    const c = hRow2.getCell(i + 1);
-    c.value = h;
-    c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
-    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '1D4ED8' } };
-    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-    c.border = thinBorder;
-  });
-
-  dailyRecords.forEach((rec, idx) => {
-    const [y, m, d] = rec.dateKey.split('-');
-    const row = ws2.getRow(5 + idx);
-    row.height = 20;
-    const vals = [
-      idx + 1,
-      `${d}/${m}/${y}`,
-      rec.dayOfWeekLabel,
-      rec.staffCode,
-      rec.maNv || '',
-      rec.staffName || '',
-      rec.chucDanh || (rec.isDoctor ? 'Bác Sĩ' : 'Nhân viên'),
-      rec.roleLabel,
-      rec.departments.join(', '),
-      rec.firstTime,
-      rec.lastTime,
-      rec.morningRange,
-      rec.afternoonRange,
-      rec.ylCount,
-      rec.thCount,
-      rec.kqCount,
-      rec.hoSoCount,
-      roundHours(rec.totalMinutes),
-      roundHours(rec.inOfficeMinutes),
-      roundHours(rec.overtimeMinutes),
-      rec.statusLabel,
-      rec.overtimeNotes.join('; '),
-    ];
-    vals.forEach((v, i) => {
-      const c = row.getCell(i + 1);
-      c.value = v;
-      c.font = { name: 'Times New Roman', size: 10, bold: i === 3 || i === 5 };
-      c.border = thinBorder;
-      if ([3, 5, 6, 7, 21].includes(i)) {
-        c.alignment = { horizontal: 'left', vertical: 'middle' };
-      } else {
-        c.alignment = { horizontal: 'center', vertical: 'middle' };
-      }
-      if ([17, 18, 19].includes(i)) c.numFmt = '0.00';
-      if (i === 20 && rec.hasOvertime) {
-        c.fill = {
-          type: 'pattern',
-          pattern: 'solid',
-          fgColor: { argb: rec.statusType === 'WEEKEND_OVERTIME' ? 'FEE2E2' : 'FFEDD5' },
+      const baseVals = [
+        idx + 1,
+        st.staffCode,
+        st.maNv || '',
+        st.staffName || '',
+        st.chucDanh || (st.isDoctor ? 'Bác Sĩ' : 'Nhân viên'),
+        st.roleLabel,
+      ];
+      baseVals.forEach((v, bIdx) => {
+        const c = row.getCell(bIdx + 1);
+        c.value = v;
+        c.font = { name: 'Times New Roman', size: 10, bold: bIdx === 1 || bIdx === 3 };
+        c.alignment = {
+          horizontal: bIdx === 0 || bIdx === 2 || bIdx === 5 ? 'center' : 'left',
+          vertical: 'middle',
+          wrapText: true,
         };
-        c.font = {
+        c.border = thinBorder;
+      });
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const col = fixedHeaders.length + d;
+        const cell = row.getCell(col);
+        const dow = new Date(yearNum, monthNum - 1, d).getDay();
+        const rec = st.dailyMap[d];
+
+        if (rec) {
+          const rangeTxt = rec.firstTime === rec.lastTime ? rec.firstTime : `${rec.firstTime}\n${rec.lastTime}`;
+          const ngLabel = rec.overtimeRanges.length > 0 ? `NG ${rec.overtimeRanges[0]}` : 'NG';
+          cell.value = rec.hasOvertime ? `${rangeTxt}\n${ngLabel}` : rangeTxt;
+          cell.font = {
+            name: 'Times New Roman',
+            size: 8.5,
+            bold: rec.hasOvertime,
+            color: { argb: rec.statusType === 'WEEKEND_OVERTIME' ? '991B1B' : rec.hasOvertime ? '9A3412' : '065F46' },
+          };
+          cell.fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: {
+              argb:
+                rec.statusType === 'WEEKEND_OVERTIME'
+                  ? 'FEE2E2'
+                  : rec.hasOvertime
+                  ? 'FFEDD5'
+                  : 'DCFCE7',
+            },
+          };
+        } else {
+          cell.value = '';
+          if (dow === 0 || dow === 6) {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'F8FAFC' } };
+          }
+        }
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cell.border = thinBorder;
+      }
+
+      const tailVals = [
+        st.totalWorkDays,
+        st.inOfficeOnlyDays,
+        st.overtimeDays,
+        roundHours(st.inOfficeMinutes),
+        roundHours(st.overtimeMinutes),
+        st.overtimeDetailsList.join('; '),
+      ];
+      tailVals.forEach((v, tIdx) => {
+        const col = fixedHeaders.length + daysInMonth + 1 + tIdx;
+        const cell = row.getCell(col);
+        cell.value = v;
+        cell.font = {
           name: 'Times New Roman',
-          size: 10,
-          bold: true,
-          color: { argb: rec.statusType === 'WEEKEND_OVERTIME' ? '991B1B' : '9A3412' },
+          size: tIdx === 5 ? 9 : 10,
+          bold: tIdx === 0 || tIdx === 4 || (tIdx === 5 && st.overtimeDetailsList.length > 0),
+          color: tIdx === 5 && st.overtimeDetailsList.length > 0 ? { argb: '9A3412' } : undefined,
         };
-      }
+        cell.alignment = {
+          horizontal: tIdx === 5 ? 'left' : 'center',
+          vertical: 'middle',
+          wrapText: tIdx === 5,
+        };
+        if (tIdx === 3 || tIdx === 4) cell.numFmt = '0.00';
+        cell.border = thinBorder;
+      });
     });
-  });
 
-  const widths2 = [5, 12, 6, 20, 12, 24, 20, 22, 10, 9, 9, 15, 15, 8, 8, 8, 8, 11, 12, 12, 18, 34];
-  widths2.forEach((w, i) => (ws2.getColumn(i + 1).width = w));
+    const footerRow = 6 + summaries.length + 2;
+    ws.mergeCells(footerRow, totalCols - 6, footerRow, totalCols);
+    ws.getCell(footerRow, totalCols - 6).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
+    ws.getCell(footerRow, totalCols - 6).font = { name: 'Times New Roman', size: 10, italic: true };
+    ws.getCell(footerRow, totalCols - 6).alignment = { horizontal: 'center' };
 
-  // =========================================================================
-  // SHEET 3: TỔNG HỢP THEO NHÂN SỰ
-  // =========================================================================
-  const ws3 = wb.addWorksheet('TongHop_NhanSu', {
+    [5, 20, 12, 24, 20, 20].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+    for (let d = 1; d <= daysInMonth; d++) ws.getColumn(fixedHeaders.length + d).width = 10;
+    [12, 10, 10, 12, 12, 38].forEach((w, t) => (ws.getColumn(fixedHeaders.length + daysInMonth + 1 + t).width = w));
+  };
+
+  // Helper: Tạo sheet chi tiết theo ngày (dùng cho cả Sheet Ngoài giờ & Sheet Chi tiết tất cả)
+  const addDailyDetailsSheet = (
+    sheetName: string,
+    title: string,
+    records: DailyStaffRecord[],
+    headerColorHex: string
+  ) => {
+    const ws = wb.addWorksheet(sheetName, {
+      views: [{ state: 'frozen', ySplit: 4 }],
+    });
+
+    const headers = [
+      'STT',
+      'Ngày',
+      'Thứ',
+      'Chứng chỉ hành nghề',
+      'Mã NV',
+      'Tên nhân viên',
+      'Chức danh / Bác sĩ',
+      'Vai trò (XML3)',
+      'Khoa',
+      'Từ giờ',
+      'Đến giờ',
+      'Khung sáng',
+      'Khung chiều',
+      'Lượt YL',
+      'Lượt TH',
+      'Lượt KQ',
+      'Số HS',
+      'Tổng giờ làm',
+      'Giờ trong HC',
+      'Giờ ngoài HC',
+      'Phân loại',
+      'Chi tiết ngoài giờ (Ngày • Từ giờ–Đến giờ)',
+    ];
+
+    ws.mergeCells(1, 1, 1, headers.length);
+    ws.getCell(1, 1).value = title;
+    ws.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: headerColorHex } };
+    ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getRow(1).height = 24;
+
+    ws.mergeCells(2, 1, 2, headers.length);
+    ws.getCell(2, 1).value = setupSummaryText;
+    ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
+    ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getRow(2).height = 18;
+
+    const hRow = ws.getRow(4);
+    hRow.height = 24;
+    headers.forEach((h, i) => {
+      const c = hRow.getCell(i + 1);
+      c.value = h;
+      c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+      c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      c.border = thinBorder;
+    });
+
+    records.forEach((rec, idx) => {
+      const [y, m, d] = rec.dateKey.split('-');
+      const row = ws.getRow(5 + idx);
+      row.height = 20;
+      const vals = [
+        idx + 1,
+        `${d}/${m}/${y}`,
+        rec.dayOfWeekLabel,
+        rec.staffCode,
+        rec.maNv || '',
+        rec.staffName || '',
+        rec.chucDanh || (rec.isDoctor ? 'Bác Sĩ' : 'Nhân viên'),
+        rec.roleLabel,
+        rec.departments.join(', '),
+        rec.firstTime,
+        rec.lastTime,
+        rec.morningRange,
+        rec.afternoonRange,
+        rec.ylCount,
+        rec.thCount,
+        rec.kqCount,
+        rec.hoSoCount,
+        roundHours(rec.totalMinutes),
+        roundHours(rec.inOfficeMinutes),
+        roundHours(rec.overtimeMinutes),
+        rec.statusLabel,
+        rec.overtimeNotes.join('; '),
+      ];
+      vals.forEach((v, i) => {
+        const c = row.getCell(i + 1);
+        c.value = v;
+        c.font = { name: 'Times New Roman', size: 10, bold: i === 3 || i === 5 };
+        c.border = thinBorder;
+        c.alignment = {
+          horizontal: [3, 5, 6, 7, 21].includes(i) ? 'left' : 'center',
+          vertical: 'middle',
+          wrapText: i === 21,
+        };
+        if ([17, 18, 19].includes(i)) c.numFmt = '0.00';
+        if ((i === 20 || i === 21) && rec.hasOvertime) {
+          c.fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: { argb: rec.statusType === 'WEEKEND_OVERTIME' ? 'FEE2E2' : 'FFEDD5' },
+          };
+          c.font = {
+            name: 'Times New Roman',
+            size: 10,
+            bold: true,
+            color: { argb: rec.statusType === 'WEEKEND_OVERTIME' ? '991B1B' : '9A3412' },
+          };
+        }
+      });
+    });
+
+    const widths = [5, 12, 6, 20, 12, 24, 20, 22, 10, 9, 9, 15, 15, 8, 8, 8, 8, 11, 12, 12, 18, 38];
+    widths.forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  };
+
+  // SHEET 1: Bảng chấm công tháng — TẤT CẢ
+  addMonthlyMatrixSheet(
+    '1_ChamCong_TatCa',
+    `BẢNG CHẤM CÔNG TẤT CẢ NHÂN SỰ — THÁNG ${mmPad}/${yearNum}`,
+    repAll.staffSummaries,
+    '1D4ED8'
+  );
+
+  // SHEET 2: Bảng chấm công tháng — BÁC SĨ CHỈ ĐỊNH (Y LỆNH)
+  addMonthlyMatrixSheet(
+    '2_BS_ChiDinh_TheoThang',
+    `BẢNG CHẤM CÔNG BÁC SĨ CHỈ ĐỊNH (Y LỆNH) — THÁNG ${mmPad}/${yearNum}`,
+    repBs.staffSummaries,
+    '1E40AF'
+  );
+
+  // SHEET 3: Bảng chấm công tháng — NHÂN VIÊN THỰC HIỆN (THỰC HIỆN & KẾT QUẢ)
+  addMonthlyMatrixSheet(
+    '3_NV_ThucHien_TheoThang',
+    `BẢNG CHẤM CÔNG NHÂN VIÊN THỰC HIỆN (TH/KQ) — THÁNG ${mmPad}/${yearNum}`,
+    repNv.staffSummaries,
+    '6D28D9'
+  );
+
+  // SHEET 4: DANH SÁCH NGOÀI GIỜ HÀNH CHÍNH
+  addDailyDetailsSheet(
+    '4_NgoaiGio_HanhChinh',
+    `DANH SÁCH LÀM VIỆC NGOÀI GIỜ HÀNH CHÍNH — THÁNG ${mmPad}/${yearNum}`,
+    overtimeDaily,
+    'B45309'
+  );
+
+  // SHEET 5: CHI TIẾT GIỜ LÀM VIỆC THEO NGÀY (TẤT CẢ)
+  addDailyDetailsSheet(
+    '5_ChiTiet_TheoNgay',
+    `CHI TIẾT THỜI GIAN LÀM VIỆC THEO NGÀY — THÁNG ${mmPad}/${yearNum}`,
+    repAll.dailyRecords,
+    '1D4ED8'
+  );
+
+  // SHEET 6: TỔNG HỢP THEO NHÂN SỰ
+  const ws6 = wb.addWorksheet('6_TongHop_NhanSu', {
     views: [{ state: 'frozen', ySplit: 4 }],
   });
 
-  const headers3 = [
+  const headers6 = [
     'STT',
     'Chứng chỉ hành nghề',
     'Mã NV',
@@ -1387,22 +1460,22 @@ export async function exportChamCongWorkbook(params: {
     'Chi tiết ngoài giờ (Ngày • Từ giờ–Đến giờ)',
   ];
 
-  ws3.mergeCells(1, 1, 1, headers3.length);
-  ws3.getCell(1, 1).value = `TỔNG HỢP CHẤM CÔNG THEO NHÂN SỰ — THÁNG ${String(monthNum).padStart(2, '0')}/${yearNum}`;
-  ws3.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: '0F766E' } };
-  ws3.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws3.getRow(1).height = 24;
+  ws6.mergeCells(1, 1, 1, headers6.length);
+  ws6.getCell(1, 1).value = `TỔNG HỢP CHẤM CÔNG THEO NHÂN SỰ — THÁNG ${mmPad}/${yearNum}`;
+  ws6.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: '0F766E' } };
+  ws6.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws6.getRow(1).height = 24;
 
-  ws3.mergeCells(2, 1, 2, headers3.length);
-  ws3.getCell(2, 1).value = setupSummaryText;
-  ws3.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-  ws3.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws3.getRow(2).height = 18;
+  ws6.mergeCells(2, 1, 2, headers6.length);
+  ws6.getCell(2, 1).value = setupSummaryText;
+  ws6.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
+  ws6.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws6.getRow(2).height = 18;
 
-  const hRow3 = ws3.getRow(4);
-  hRow3.height = 24;
-  headers3.forEach((h, i) => {
-    const c = hRow3.getCell(i + 1);
+  const hRow6 = ws6.getRow(4);
+  hRow6.height = 24;
+  headers6.forEach((h, i) => {
+    const c = hRow6.getCell(i + 1);
     c.value = h;
     c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
     c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '0F766E' } };
@@ -1410,8 +1483,8 @@ export async function exportChamCongWorkbook(params: {
     c.border = thinBorder;
   });
 
-  staffSummaries.forEach((st, idx) => {
-    const row = ws3.getRow(5 + idx);
+  repAll.staffSummaries.forEach((st, idx) => {
+    const row = ws6.getRow(5 + idx);
     row.height = 22;
     const vals = [
       idx + 1,
@@ -1454,10 +1527,94 @@ export async function exportChamCongWorkbook(params: {
     });
   });
 
-  const widths3 = [5, 20, 12, 24, 20, 14, 22, 10, 11, 11, 11, 10, 10, 10, 12, 12, 12, 9, 9, 9, 28, 42];
-  widths3.forEach((w, i) => (ws3.getColumn(i + 1).width = w));
+  const widths6 = [5, 20, 12, 24, 20, 14, 22, 10, 11, 11, 11, 10, 10, 10, 12, 12, 12, 9, 9, 9, 28, 42];
+  widths6.forEach((w, i) => (ws6.getColumn(i + 1).width = w));
 
-  // Xuất file tải xuống kèm ngày giờ xuất thực tế
+  // SHEET 7: DANH SÁCH NHÂN VIÊN ĐÃ IMPORT (nếu có)
+  if (staffDirectory.length > 0) {
+    const xml3CchnSet = new Set(events.map(e => normalizeCchnKey(e.staffCode)));
+    const ws7 = wb.addWorksheet('7_DanhSach_NhanVien', {
+      views: [{ state: 'frozen', ySplit: 4 }],
+    });
+    const headers7 = [
+      'STT',
+      'Mã NV',
+      'Tên nhân viên',
+      'CMT Nhân viên',
+      'Trình độ',
+      'Chức danh',
+      'Chức vụ',
+      'Chứng chỉ hành nghề',
+      'Trạng thái khớp XML3',
+    ];
+    ws7.mergeCells(1, 1, 1, headers7.length);
+    ws7.getCell(1, 1).value = `DANH SÁCH NHÂN VIÊN ĐÃ IMPORT (${staffDirectory.length} NHÂN SỰ)`;
+    ws7.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: '334155' } };
+    ws7.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+    ws7.getRow(1).height = 24;
+
+    ws7.mergeCells(2, 1, 2, headers7.length);
+    ws7.getCell(2, 1).value = `Thời gian xuất: ${realTime.fullDateTime}`;
+    ws7.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
+    ws7.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+    ws7.getRow(2).height = 18;
+
+    const hRow7 = ws7.getRow(4);
+    hRow7.height = 22;
+    headers7.forEach((h, i) => {
+      const c = hRow7.getCell(i + 1);
+      c.value = h;
+      c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '334155' } };
+      c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      c.border = thinBorder;
+    });
+
+    staffDirectory.forEach((st, idx) => {
+      const matched = Boolean(st.cchn && xml3CchnSet.has(normalizeCchnKey(st.cchn)));
+      const row = ws7.getRow(5 + idx);
+      row.height = 20;
+      const vals = [
+        idx + 1,
+        st.maNv,
+        st.tenNhanVien,
+        st.cmt,
+        st.trinhDo,
+        st.chucDanh,
+        st.chucVu,
+        st.cchn,
+        matched ? 'Có dữ liệu XML3' : st.cchn ? 'Chưa phát sinh XML3' : 'Không có CCHN',
+      ];
+      vals.forEach((v, i) => {
+        const c = row.getCell(i + 1);
+        c.value = v;
+        c.font = {
+          name: 'Times New Roman',
+          size: 10,
+          bold: i === 2 || (i === 8 && matched),
+          color: i === 8 && matched ? { argb: '065F46' } : undefined,
+        };
+        c.border = thinBorder;
+        c.alignment = { horizontal: i === 0 || i === 1 || i === 8 ? 'center' : 'left', vertical: 'middle' };
+      });
+    });
+
+    [5, 14, 26, 18, 14, 22, 16, 22, 22].forEach((w, i) => (ws7.getColumn(i + 1).width = w));
+  }
+
+  const fileName = `ChamCong_XML3_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
+  const sheetNames = wb.worksheets.map(s => s.name);
+  return { wb, fileName, sheetNames };
+}
+
+export async function exportChamCongWorkbook(params: {
+  events: RawAttendanceEvent[];
+  staffDirectory: StaffDirectoryItem[];
+  monthKey: string; // YYYY-MM
+  officeCfg: OfficeHoursConfig;
+  includeZeroWorkStaff?: boolean;
+}): Promise<void> {
+  const { wb, fileName } = buildChamCongWorkbook(params);
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -1465,7 +1622,7 @@ export async function exportChamCongWorkbook(params: {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `ChamCong_XML3_T${String(monthNum).padStart(2, '0')}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
