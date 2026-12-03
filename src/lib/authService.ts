@@ -12,7 +12,7 @@ import { getSupabaseClient, testSupabaseUsersTableConnection } from './supabase'
 
 export type UserRole = 'ADMIN' | 'USER';
 export type UserStatus = 'ACTIVE' | 'SUSPENDED' | 'PENDING';
-export type AppModuleId = 'DOI_SOAT' | 'CHUNG_TU' | 'KHAM_SUC_KHOE' | 'XML_3176' | 'TT12_BH01_BH02';
+export type AppModuleId = 'DOI_SOAT' | 'CHUNG_TU' | 'KHAM_SUC_KHOE' | 'XML_3176' | 'TT12_BH01_BH02' | 'CHAM_CONG';
 
 export interface AppUser {
   id: string;
@@ -62,7 +62,7 @@ const CLOUD_SHARD_IDS = [
 
 const USER_SHARD_IDS = CLOUD_SHARD_IDS.slice(0, 14);
 const META_SHARD_ID = CLOUD_SHARD_IDS[14];
-const ALL_MODULE_IDS: AppModuleId[] = ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176', 'TT12_BH01_BH02'];
+const ALL_MODULE_IDS: AppModuleId[] = ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176', 'TT12_BH01_BH02', 'CHAM_CONG'];
 
 export const ALL_MODULES: { id: AppModuleId; label: string }[] = [
   { id: 'DOI_SOAT', label: 'Đối chiếu BH01' },
@@ -70,6 +70,7 @@ export const ALL_MODULES: { id: AppModuleId; label: string }[] = [
   { id: 'CHUNG_TU', label: 'Hồ sơ Chứng từ TT25' },
   { id: 'XML_3176', label: 'Đọc & Ký XML 3176' },
   { id: 'KHAM_SUC_KHOE', label: 'Khám Sức Khỏe' },
+  { id: 'CHAM_CONG', label: 'Check Chấm Công (XML3)' },
 ];
 
 export function hashPassword(password: string): string {
@@ -89,7 +90,7 @@ const DEFAULT_ADMIN_USER: AppUser = {
   department: 'Giám Đốc',
   role: 'ADMIN',
   status: 'ACTIVE',
-  allowedModules: ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176', 'TT12_BH01_BH02'],
+  allowedModules: ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176', 'TT12_BH01_BH02', 'CHAM_CONG'],
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-11-09T03:47:44.264Z',
   note: 'Tài khoản Quản trị viên tối cao (Super Admin)',
@@ -107,7 +108,7 @@ const SEEDED_INITIAL_USERS: AppUser[] = [
     department: '49917',
     role: 'USER',
     status: 'ACTIVE',
-    allowedModules: ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176', 'TT12_BH01_BH02'],
+    allowedModules: ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176', 'TT12_BH01_BH02', 'CHAM_CONG'],
     createdAt: '2026-11-08T15:58:00.000Z',
     updatedAt: '2026-11-08T16:35:37.921Z',
     lastLogin: '2026-11-08T16:35:58.075Z',
@@ -123,7 +124,7 @@ const SEEDED_INITIAL_USERS: AppUser[] = [
     department: 'IT',
     role: 'USER',
     status: 'ACTIVE',
-    allowedModules: ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176', 'TT12_BH01_BH02'],
+    allowedModules: ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176', 'TT12_BH01_BH02', 'CHAM_CONG'],
     createdAt: '2026-11-09T03:20:00.000Z',
     updatedAt: '2026-11-09T03:22:19.000Z',
     lastLogin: '2026-11-09T03:22:19.000Z',
@@ -139,7 +140,7 @@ const SEEDED_INITIAL_USERS: AppUser[] = [
     department: '49018',
     role: 'USER',
     status: 'ACTIVE',
-    allowedModules: ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176', 'TT12_BH01_BH02'],
+    allowedModules: ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176', 'TT12_BH01_BH02', 'CHAM_CONG'],
     createdAt: '2026-11-09T03:24:00.000Z',
     updatedAt: '2026-11-09T03:25:28.000Z',
     lastLogin: '2026-11-09T03:25:28.000Z',
@@ -1009,7 +1010,7 @@ export async function registerUserAccount(params: {
     department: params.department?.trim() || '',
     role: 'USER',
     status: existing?.status === 'ACTIVE' ? 'ACTIVE' : 'PENDING',
-    allowedModules: ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176', 'TT12_BH01_BH02'],
+    allowedModules: ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176', 'TT12_BH01_BH02', 'CHAM_CONG'],
     createdAt: existing?.createdAt || now,
     updatedAt: now,
     note: params.note?.trim() || 'Tự đăng ký trên hệ thống',

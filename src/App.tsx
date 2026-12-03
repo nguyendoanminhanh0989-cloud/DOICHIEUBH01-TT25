@@ -31,7 +31,8 @@ import {
   Lock,
   KeyRound,
   X,
-  Edit3
+  Edit3,
+  Clock
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { cn } from './lib/utils';
@@ -62,6 +63,7 @@ import HoSoChungTu from './components/HoSoChungTu';
 import KhamSucKhoe from './components/KhamSucKhoe';
 import Xml3176Module from './components/Xml3176Module';
 import ChungTuTt12Module from './components/ChungTuTt12Module';
+import ChamCongModule from './components/ChamCongModule';
 import {
   clearAllSessionCache,
   getSessionCache,
@@ -741,7 +743,7 @@ export default function App() {
   const [showUserManagementModal, setShowUserManagementModal] = useState(false);
   const [forcedLogoutMessage, setForcedLogoutMessage] = useState<string | null>(null);
 
-  const [mainTab, setMainTab] = useState<'HOME' | 'DOI_SOAT' | 'CHUNG_TU' | 'KHAM_SUC_KHOE' | 'XML_3176' | 'TT12_BH01_BH02'>(() =>
+  const [mainTab, setMainTab] = useState<'HOME' | 'DOI_SOAT' | 'CHUNG_TU' | 'KHAM_SUC_KHOE' | 'XML_3176' | 'TT12_BH01_BH02' | 'CHAM_CONG'>(() =>
     getSessionSync('app_main_tab', 'HOME')
   );
   const [bhxhData, setBhxhData] = useState<any[]>([]);
@@ -810,6 +812,7 @@ export default function App() {
     }
     if (
       tab !== 'TT12_BH01_BH02' &&
+      tab !== 'CHAM_CONG' &&
       currentUser &&
       currentUser.role !== 'ADMIN' &&
       Array.isArray(currentUser.allowedModules) &&
@@ -1975,6 +1978,19 @@ export default function App() {
               <span>KHÁM SỨC KHỎE</span>
               <span className={cn("text-[9px] px-1 py-px rounded border", mainTab === 'KHAM_SUC_KHOE' ? "bg-white/20 text-white border-white/30" : "bg-emerald-50 text-emerald-700 border-emerald-200")}>EMRHUB</span>
             </button>
+            <button
+              onClick={() => handleSelectModuleTab('CHAM_CONG')}
+              className={cn(
+                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
+                mainTab === 'CHAM_CONG'
+                  ? "bg-teal-600 text-white border-teal-600 shadow-xs"
+                  : "bg-white text-slate-600 border-slate-300 hover:bg-teal-50 hover:border-teal-300"
+              )}
+            >
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span>CHẤM CÔNG</span>
+              <span className={cn("text-[9px] px-1 py-px rounded border", mainTab === 'CHAM_CONG' ? "bg-white/20 text-white border-white/30" : "bg-teal-50 text-teal-700 border-teal-200")}>XML3</span>
+            </button>
           </nav>
           )}
 
@@ -2116,6 +2132,14 @@ export default function App() {
                 <span>KHÁM SỨC KHỎE</span>
                 <span className="bg-white/20 text-[10px] px-2 py-0.5 rounded font-bold">API</span>
               </button>
+              <button
+                onClick={() => handleSelectModuleTab('CHAM_CONG')}
+                className="flex items-center gap-2.5 bg-teal-600/95 hover:bg-teal-600 text-white font-extrabold px-5 py-3 rounded-xl shadow-lg hover:shadow-xl transition-all hover:scale-105 backdrop-blur-sm cursor-pointer text-sm"
+              >
+                <Clock className="w-5 h-5 shrink-0" />
+                <span>CHECK CHẤM CÔNG</span>
+                <span className="bg-white/20 text-[10px] px-2 py-0.5 rounded font-bold">XML3</span>
+              </button>
             </div>
             <div className="flex items-center gap-2 mt-1 bg-slate-900/60 backdrop-blur-md px-4 py-2 rounded-xl border border-white/15 text-xs text-white/90">
               <span>Xin chào, <strong className="text-amber-300">{currentUser.fullName}</strong> ({currentUser.role === 'ADMIN' ? 'Quản trị viên' : `@${currentUser.username}`})</span>
@@ -2159,6 +2183,10 @@ export default function App() {
       ) : mainTab === 'TT12_BH01_BH02' ? (
         <main className="max-w-full w-full mx-auto px-0.5 py-1 flex-1 min-h-0 flex flex-col overflow-hidden">
           <ChungTuTt12Module />
+        </main>
+      ) : mainTab === 'CHAM_CONG' ? (
+        <main className="max-w-full w-full mx-auto px-4 py-3 flex-1 min-h-0">
+          <ChamCongModule />
         </main>
       ) : (
         <main className="max-w-full px-4 py-4 mx-auto">

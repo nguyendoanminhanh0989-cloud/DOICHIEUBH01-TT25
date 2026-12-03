@@ -1,0 +1,1209 @@
+import React, { useState, useMemo, useRef } from 'react';
+import {
+  FileUp,
+  Download,
+  Clock,
+  Users,
+  CalendarDays,
+  AlertTriangle,
+  CheckCircle2,
+  Search,
+  Settings2,
+  Trash2,
+  UserCheck,
+  Stethoscope,
+  ClipboardCheck,
+  Table2,
+  ListChecks,
+  BarChart3,
+  ShieldAlert,
+  RotateCcw,
+} from 'lucide-react';
+import { cn } from '../lib/utils';
+import {
+  RawAttendanceEvent,
+  OfficeHoursConfig,
+  DEFAULT_OFFICE_HOURS,
+  StaffDirectoryItem,
+  ChamCongRoleFilter,
+  SaturdayMode,
+  normalizeCchnKey,
+  parseAttendanceFile,
+  parseStaffDirectoryExcel,
+  computeAttendanceReport,
+  exportChamCongWorkbook,
+  formatMinutesAsHours,
+  roundHours,
+  formatRealDateTime,
+} from '../lib/chamCongService';
+
+type ViewTab = 'setup' | 'matrix' | 'daily' | 'summary';
+
+const DOW_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+
+export default function ChamCongModule() {
+  // Toàn bộ dữ liệu chỉ giữ trong phiên (KHÔNG lưu localStorage theo yêu cầu)
+  const [events, setEvents] = useState<RawAttendanceEvent[]>([]);
+  const [loadedFiles, setLoadedFiles] = useState<Array<{ name: string; rows: number; events: number }>>([]);
+  const [appendMode, setAppendMode] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string>('');
+
+  // Setup thời gian làm việc trong/ngoài giờ hành chính (phiên hiện tại)
+  const [officeCfg, setOfficeCfg] = useState<OfficeHoursConfig>(() => ({ ...DEFAULT_OFFICE_HOURS }));
+
+  // Danh sách nhân viên import từ Excel (KHÔNG lưu localStorage)
+  const [staffDirectory, setStaffDirectory] = useState<StaffDirectoryItem[]>([]);
+  const [staffFileName, setStaffFileName] = useState<string>('');
+  const [staffSearch, setStaffSearch] = useState<string>('');
+  const [includeZeroWorkStaff, setIncludeZeroWorkStaff] = useState<boolean>(false);
+
+  const [roleFilter, setRoleFilter] = useState<ChamCongRoleFilter>('ALL');
+  const [selectedMonth, setSelectedMonth] = useState<string>('');
+  const [onlyOvertime, setOnlyOvertime] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [viewTab, setViewTab] = useState<ViewTab>('setup');
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const staffFileInputRef = useRef<HTMLInputElement>(null);
+
+  const updateOfficeCfg = (patch: Partial<OfficeHoursConfig>) => {
+    setOfficeCfg(prev => ({ ...prev, ...patch }));
+  };
+
+  const handleFilesSelected = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setIsLoading(true);
+    setErrorMsg('');
+    try {
+      const incomingEvents: RawAttendanceEvent[] = [];
+      const incomingMeta: Array<{ name: string; rows: number; events: number }> = [];
+
+      for (let i = 0; i < fileList.length; i++) {
+        const f = fileList[i];
+        const parsed = await parseAttendanceFile(f);
+        incomingEvents.push(...parsed.events);
+        incomingMeta.push({
+          name: f.name,
+          rows: parsed.totalRows,
+          events: parsed.events.length,
+        });
+      }
+
+      if (incomingEvents.length === 0) {
+        setErrorMsg(
+          'Không tìm thấy dữ liệu thời gian hợp lệ (NGAY_YL / NGAY_TH_YL / NGAY_KQ và MA_BAC_SI / NGUOI_THUC_HIEN) trong file đã chọn.'
+        );
+        return;
+      }
+
+      const nextEvents = appendMode ? [...events, ...incomingEvents] : incomingEvents;
+      const nextFiles = appendMode ? [...loadedFiles, ...incomingMeta] : incomingMeta;
+      setEvents(nextEvents);
+      setLoadedFiles(nextFiles);
+
+      const months = Array.from(new Set(nextEvents.map(e => e.monthKey))).sort();
+      if (months.length > 0 && (!selectedMonth || !months.includes(selectedMonth))) {
+        setSelectedMonth(months[months.length - 1]);
+      }
+
+      // Chuyển sang bảng chấm công tháng ngay sau khi nạp XML3
+      if (viewTab === 'setup') {
+        setViewTab('matrix');
+      }
+    } catch (err: any) {
+      setErrorMsg(`Lỗi đọc file XML3: ${err?.message || String(err)}`);
+    } finally {
+      setIsLoading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleStaffFileSelected = async (file: File | null) => {
+    if (!file) return;
+    setErrorMsg('');
+    try {
+      const parsed = await parseStaffDirectoryExcel(file);
+      if (parsed.length === 0) {
+        setErrorMsg(
+          'Không đọc được danh sách nhân viên. Vui lòng kiểm tra file Excel có cột "Tên nhân viên" / "Chứng chỉ hành nghề".'
+        );
+        return;
+      }
+      setStaffDirectory(parsed);
+      setStaffFileName(file.name);
+    } catch (err: any) {
+      setErrorMsg(`Lỗi đọc file Danh sách nhân viên: ${err?.message || String(err)}`);
+    } finally {
+      if (staffFileInputRef.current) staffFileInputRef.current.value = '';
+    }
+  };
+
+  const handleClearXml3 = () => {
+    if (events.length > 0 && !confirm('Xóa toàn bộ dữ liệu XML3 đang nạp?')) return;
+    setEvents([]);
+    setLoadedFiles([]);
+    setSelectedMonth('');
+    setErrorMsg('');
+  };
+
+  const handleClearStaffDirectory = () => {
+    setStaffDirectory([]);
+    setStaffFileName('');
+    setStaffSearch('');
+  };
+
+  // Tập các CCHN đang xuất hiện trong XML3 để đánh dấu khớp trong bảng DS Nhân viên
+  const xml3CchnSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const ev of events) s.add(normalizeCchnKey(ev.staffCode));
+    return s;
+  }, [events]);
+
+  const report = useMemo(() => {
+    return computeAttendanceReport(
+      events,
+      officeCfg,
+      staffDirectory,
+      roleFilter,
+      selectedMonth || undefined,
+      includeZeroWorkStaff
+    );
+  }, [events, officeCfg, staffDirectory, roleFilter, selectedMonth, includeZeroWorkStaff]);
+
+  const activeMonth = useMemo(() => {
+    if (selectedMonth && report.availableMonths.includes(selectedMonth)) return selectedMonth;
+    return report.availableMonths[report.availableMonths.length - 1] || '';
+  }, [selectedMonth, report.availableMonths]);
+
+  const filteredDaily = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return report.dailyRecords.filter(r => {
+      if (onlyOvertime && !r.hasOvertime) return false;
+      if (!q) return true;
+      return (
+        r.staffCode.toLowerCase().includes(q) ||
+        r.staffName.toLowerCase().includes(q) ||
+        r.maNv.toLowerCase().includes(q) ||
+        r.chucDanh.toLowerCase().includes(q) ||
+        r.departments.some(d => d.toLowerCase().includes(q)) ||
+        r.dateKey.includes(q)
+      );
+    });
+  }, [report.dailyRecords, onlyOvertime, searchQuery]);
+
+  const filteredSummaries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return report.staffSummaries.filter(st => {
+      if (onlyOvertime && st.overtimeDays === 0) return false;
+      if (!q) return true;
+      return (
+        st.staffCode.toLowerCase().includes(q) ||
+        st.staffName.toLowerCase().includes(q) ||
+        st.maNv.toLowerCase().includes(q) ||
+        st.chucDanh.toLowerCase().includes(q) ||
+        st.departments.some(d => d.toLowerCase().includes(q))
+      );
+    });
+  }, [report.staffSummaries, onlyOvertime, searchQuery]);
+
+  const filteredStaffDirectory = useMemo(() => {
+    const q = staffSearch.trim().toLowerCase();
+    if (!q) return staffDirectory;
+    return staffDirectory.filter(
+      s =>
+        s.maNv.toLowerCase().includes(q) ||
+        s.tenNhanVien.toLowerCase().includes(q) ||
+        s.cchn.toLowerCase().includes(q) ||
+        s.chucDanh.toLowerCase().includes(q) ||
+        s.chucVu.toLowerCase().includes(q)
+    );
+  }, [staffDirectory, staffSearch]);
+
+  const staffStats = useMemo(() => {
+    const total = staffDirectory.length;
+    const withCchn = staffDirectory.filter(s => Boolean(s.cchn)).length;
+    const doctors = staffDirectory.filter(s => s.isDoctor).length;
+    const matchedXml3 = staffDirectory.filter(
+      s => s.cchn && xml3CchnSet.has(normalizeCchnKey(s.cchn))
+    ).length;
+    return { total, withCchn, doctors, matchedXml3 };
+  }, [staffDirectory, xml3CchnSet]);
+
+  const kpis = useMemo(() => {
+    const totalStaff = filteredSummaries.length;
+    const doctorCount = filteredSummaries.filter(s => s.isDoctor || s.roles.includes('BS_CHI_DINH')).length;
+    const performerCount = filteredSummaries.filter(s => s.roles.includes('NV_THUC_HIEN')).length;
+    const totalWorkDays = filteredDaily.length;
+    const overtimeDays = filteredDaily.filter(r => r.hasOvertime).length;
+    const inOfficeOnlyDays = totalWorkDays - overtimeDays;
+    const totalInOfficeMins = filteredDaily.reduce((s, r) => s + r.inOfficeMinutes, 0);
+    const totalOvertimeMins = filteredDaily.reduce((s, r) => s + r.overtimeMinutes, 0);
+    return {
+      totalStaff,
+      doctorCount,
+      performerCount,
+      totalWorkDays,
+      inOfficeOnlyDays,
+      overtimeDays,
+      totalInOfficeMins,
+      totalOvertimeMins,
+    };
+  }, [filteredSummaries, filteredDaily]);
+
+  const monthDaysInfo = useMemo(() => {
+    const now = new Date();
+    if (!activeMonth) {
+      return { year: now.getFullYear(), month: now.getMonth() + 1, days: [] as Array<{ day: number; dow: number; isWeekend: boolean }> };
+    }
+    const [y, m] = activeMonth.split('-').map(Number);
+    const count = new Date(y, m, 0).getDate();
+    const days = [];
+    for (let d = 1; d <= count; d++) {
+      const dow = new Date(y, m - 1, d).getDay();
+      days.push({ day: d, dow, isWeekend: dow === 0 || dow === 6 });
+    }
+    return { year: y, month: m, days };
+  }, [activeMonth]);
+
+  const handleExportExcel = async () => {
+    if (filteredSummaries.length === 0) return;
+    setIsExporting(true);
+    try {
+      await exportChamCongWorkbook({
+        dailyRecords: filteredDaily,
+        staffSummaries: filteredSummaries,
+        monthKey: activeMonth,
+        officeCfg,
+        roleFilter,
+      });
+    } catch (err: any) {
+      alert(`Lỗi xuất Excel: ${err?.message || String(err)}`);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const realNow = formatRealDateTime(new Date());
+
+  return (
+    <div className="w-full flex flex-col gap-3 pb-6">
+      {/* Thanh tiêu đề & công cụ chính */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
+              <Clock className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-black text-slate-900 tracking-tight">
+                CHECK CHẤM CÔNG TỪ XML3 (BÁC SĨ CHỈ ĐỊNH & NHÂN VIÊN THỰC HIỆN)
+              </h2>
+              <p className="text-xs text-slate-500">
+                100% tính theo giờ Setup (Sáng <b>{officeCfg.morningStart}–{officeCfg.morningEnd}</b> • Chiều{' '}
+                <b>{officeCfg.afternoonStart}–{officeCfg.afternoonEnd}</b>) & Danh sách NV • Ngày thực tế:{' '}
+                <b className="text-teal-700">{realNow.dateOnly}</b>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 px-2.5 py-2 rounded-xl cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={appendMode}
+                onChange={e => setAppendMode(e.target.checked)}
+                className="rounded text-teal-600 focus:ring-teal-500"
+              />
+              Gộp nhiều file XML3
+            </label>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xlsx,.xls,.xml"
+              multiple
+              className="hidden"
+              onChange={e => handleFilesSelected(e.target.files)}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isLoading}
+              className="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-50"
+            >
+              <FileUp className="w-4 h-4" />
+              {isLoading ? 'Đang đọc file...' : 'Nhập file XML3 (.xlsx / .xml)'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={filteredSummaries.length === 0 || isExporting}
+              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+            >
+              <Download className="w-4 h-4" />
+              {isExporting ? 'Đang xuất...' : 'Xuất Excel Chấm Công'}
+            </button>
+
+            {events.length > 0 && (
+              <button
+                type="button"
+                onClick={handleClearXml3}
+                className="px-2.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-xl flex items-center gap-1 cursor-pointer transition"
+                title="Xóa dữ liệu XML3 đang nạp"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Xóa XML3
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* 4 Tab chính của phân hệ */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1 border border-slate-200 gap-1">
+            <button
+              type="button"
+              onClick={() => setViewTab('setup')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer',
+                viewTab === 'setup'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white'
+              )}
+            >
+              <Settings2 className="w-3.5 h-3.5" />
+              1. Setup Thời Gian & DS Nhân Viên
+              {staffDirectory.length > 0 && (
+                <span
+                  className={cn(
+                    'text-[10px] px-1.5 py-px rounded-full font-black',
+                    viewTab === 'setup' ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-700'
+                  )}
+                >
+                  {staffDirectory.length} NV
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewTab('matrix')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer',
+                viewTab === 'matrix'
+                  ? 'bg-teal-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white'
+              )}
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              2. Bảng Chấm Công Tháng
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewTab('daily')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer',
+                viewTab === 'daily'
+                  ? 'bg-teal-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white'
+              )}
+            >
+              <ListChecks className="w-3.5 h-3.5" />
+              3. Chi Tiết Theo Ngày ({filteredDaily.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewTab('summary')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer',
+                viewTab === 'summary'
+                  ? 'bg-teal-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white'
+              )}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              4. Tổng Hợp Nhân Sự ({filteredSummaries.length})
+            </button>
+          </div>
+
+          {loadedFiles.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="font-bold text-slate-500">XML3 ({loadedFiles.length}):</span>
+              {loadedFiles.map((f, idx) => (
+                <span
+                  key={idx}
+                  className="px-2 py-0.5 rounded-lg bg-teal-50 text-teal-800 border border-teal-200 font-semibold"
+                >
+                  {f.name} ({f.rows} dòng)
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {errorMsg && (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-700 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+      </div>
+
+      {/* ===================================================================== */}
+      {/* TAB 1: SETUP THỜI GIAN LÀM VIỆC & IMPORT DANH SÁCH NHÂN VIÊN (KO LƯU) */}
+      {/* ===================================================================== */}
+      {viewTab === 'setup' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Cột trái: Setup thời gian trong/ngoài giờ hành chính */}
+          <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <div>
+                <h3 className="text-sm font-black text-indigo-900 uppercase tracking-wide flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-indigo-600" />
+                  1. Setup Thời Gian Làm Việc
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Mọi bảng chấm công & file Excel xuất ra đều tính 100% theo khung giờ thiết lập tại đây.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOfficeCfg({ ...DEFAULT_OFFICE_HOURS })}
+                className="px-2.5 py-1 text-[11px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg flex items-center gap-1 cursor-pointer"
+                title="Khôi phục mặc định 07:00–11:30 & 13:30–17:00"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Mặc định
+              </button>
+            </div>
+
+            {/* Trong giờ hành chính */}
+            <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+              <div className="text-xs font-black text-emerald-900 uppercase">
+                Khung TRONG giờ hành chính
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Ca Sáng — Bắt đầu</label>
+                  <input
+                    type="time"
+                    value={officeCfg.morningStart}
+                    onChange={e => updateOfficeCfg({ morningStart: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg font-mono font-bold text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Ca Sáng — Kết thúc</label>
+                  <input
+                    type="time"
+                    value={officeCfg.morningEnd}
+                    onChange={e => updateOfficeCfg({ morningEnd: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg font-mono font-bold text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Ca Chiều — Bắt đầu</label>
+                  <input
+                    type="time"
+                    value={officeCfg.afternoonStart}
+                    onChange={e => updateOfficeCfg({ afternoonStart: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg font-mono font-bold text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Ca Chiều — Kết thúc</label>
+                  <input
+                    type="time"
+                    value={officeCfg.afternoonEnd}
+                    onChange={e => updateOfficeCfg({ afternoonEnd: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg font-mono font-bold text-sm"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Quy định Thứ 7 & Chủ Nhật */}
+            <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-3">
+              <div className="text-xs font-black text-amber-900 uppercase">
+                Khung NGOÀI giờ hành chính & Cuối tuần
+              </div>
+
+              <div className="space-y-2.5 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Quy định ngày Thứ 7</label>
+                  <select
+                    value={officeCfg.saturdayMode}
+                    onChange={e => updateOfficeCfg({ saturdayMode: e.target.value as SaturdayMode })}
+                    className="w-full px-3 py-2 bg-white border border-amber-300 rounded-lg font-bold text-slate-800"
+                  >
+                    <option value="MORNING_ONLY">Thứ 7 làm hành chính Ca Sáng ({officeCfg.morningStart}–{officeCfg.morningEnd}), Chiều tính Ngoài giờ</option>
+                    <option value="OFF_DAY">Thứ 7 tính Ngoài giờ hành chính cả ngày</option>
+                    <option value="FULL_WORKDAY">Thứ 7 tính Giờ hành chính cả ngày (Sáng + Chiều)</option>
+                  </select>
+                </div>
+
+                <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer select-none pt-1">
+                  <input
+                    type="checkbox"
+                    checked={officeCfg.sundayIsOvertime}
+                    onChange={e => updateOfficeCfg({ sundayIsOvertime: e.target.checked })}
+                    className="rounded text-amber-600 focus:ring-amber-500"
+                  />
+                  Chủ Nhật tính Ngoài giờ hành chính cả ngày
+                </label>
+              </div>
+
+              {/* Tóm tắt tự động khung ngoài giờ */}
+              <div className="pt-2 border-t border-amber-200/80 text-[11px] text-amber-950 space-y-1">
+                <div className="font-extrabold">Hệ thống tự động tính Ngoài giờ HC cho các khung:</div>
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="px-2 py-0.5 rounded bg-white border border-amber-300 font-mono font-bold">
+                    Sớm: trước {officeCfg.morningStart}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-white border border-amber-300 font-mono font-bold">
+                    Trưa: {officeCfg.morningEnd} – {officeCfg.afternoonStart}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-white border border-amber-300 font-mono font-bold">
+                    Tối: sau {officeCfg.afternoonEnd}
+                  </span>
+                  {officeCfg.saturdayMode !== 'FULL_WORKDAY' && (
+                    <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-300 text-rose-800 font-bold">
+                      {officeCfg.saturdayMode === 'OFF_DAY' ? 'Cả ngày T7' : 'Chiều T7'}
+                    </span>
+                  )}
+                  {officeCfg.sundayIsOvertime && (
+                    <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-300 text-rose-800 font-bold">
+                      Cả ngày CN
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Cột phải: Import Danh sách Nhân viên (KHÔNG LƯU) */}
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+              <div>
+                <h3 className="text-sm font-black text-teal-900 uppercase tracking-wide flex items-center gap-1.5">
+                  <UserCheck className="w-4 h-4 text-teal-600" />
+                  2. Import Danh Sách Nhân Viên (Không lưu trên trình duyệt)
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Đọc mẫu Excel 7 cột: <b>MÃ NV • Tên nhân viên • CMT • Trình độ • Chức danh • Chức vụ • Chứng chỉ hành nghề</b>. Tự xóa khi F5/tắt web.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  ref={staffFileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls"
+                  className="hidden"
+                  onChange={e => handleStaffFileSelected(e.target.files?.[0] || null)}
+                />
+                <button
+                  type="button"
+                  onClick={() => staffFileInputRef.current?.click()}
+                  className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+                >
+                  <FileUp className="w-3.5 h-3.5" />
+                  Import DS Nhân Viên (.xlsx)
+                </button>
+                {staffDirectory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearStaffDirectory}
+                    className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-xl cursor-pointer"
+                  >
+                    Xóa DS
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {staffDirectory.length === 0 ? (
+              <div
+                onClick={() => staffFileInputRef.current?.click()}
+                className="flex-1 min-h-[240px] border-2 border-dashed border-indigo-200 hover:border-indigo-400 rounded-xl bg-indigo-50/30 flex flex-col items-center justify-center p-6 text-center cursor-pointer transition"
+              >
+                <Users className="w-10 h-10 text-indigo-500 mb-2" />
+                <div className="text-sm font-extrabold text-slate-800">
+                  Bấm để chọn file Excel Danh sách nhân viên
+                </div>
+                <div className="text-xs text-slate-500 mt-1 max-w-md">
+                  Dữ liệu nhân sự sẽ tự động ghép theo <b>Chứng chỉ hành nghề</b> để hiển thị đầy đủ Tên nhân viên, Chức danh/Bác sĩ trong mọi danh sách & file Excel xuất ra.
+                </div>
+                <div className="mt-3 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800 flex items-center gap-1">
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  Bảo mật: Danh sách NV chỉ giữ tạm trong phiên, không lưu vào trình duyệt
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold">
+                      File: {staffFileName}
+                    </span>
+                    <span className="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 font-bold">
+                      Tổng: {staffStats.total} NV
+                    </span>
+                    <span className="px-2 py-1 rounded-lg bg-teal-50 text-teal-800 font-bold">
+                      Có CCHN: {staffStats.withCchn}
+                    </span>
+                    <span className="px-2 py-1 rounded-lg bg-blue-50 text-blue-800 font-bold">
+                      Bác sĩ: {staffStats.doctors}
+                    </span>
+                    {events.length > 0 && (
+                      <span className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
+                        Khớp XML3: {staffStats.matchedXml3}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={staffSearch}
+                      onChange={e => setStaffSearch(e.target.value)}
+                      placeholder="Tìm mã NV, tên, CCHN..."
+                      className="pl-8 pr-3 py-1 border border-slate-300 rounded-lg text-xs w-48 outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={includeZeroWorkStaff}
+                    onChange={e => setIncludeZeroWorkStaff(e.target.checked)}
+                    className="rounded text-teal-600"
+                  />
+                  Hiển thị cả nhân viên có CCHN trong danh sách này chưa phát sinh lượt XML3 (0 ngày công)
+                </label>
+
+                <div className="border border-slate-200 rounded-xl overflow-hidden max-h-[340px] overflow-y-auto">
+                  <table className="w-full border-collapse text-xs">
+                    <thead className="sticky top-0 bg-slate-800 text-white">
+                      <tr>
+                        <th className="px-2 py-2 text-center w-10">STT</th>
+                        <th className="px-2.5 py-2 text-left">Mã NV</th>
+                        <th className="px-2.5 py-2 text-left">Tên nhân viên</th>
+                        <th className="px-2.5 py-2 text-left">Chức danh</th>
+                        <th className="px-2.5 py-2 text-left">Chức vụ</th>
+                        <th className="px-2.5 py-2 text-left">Chứng chỉ hành nghề</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {filteredStaffDirectory.map((st, idx) => {
+                        const matched = Boolean(st.cchn && xml3CchnSet.has(normalizeCchnKey(st.cchn)));
+                        return (
+                          <tr key={`${st.maNv}_${st.cchn}_${idx}`} className={cn(matched ? 'bg-emerald-50/50' : 'hover:bg-slate-50')}>
+                            <td className="px-2 py-1.5 text-center text-slate-500 font-bold">{idx + 1}</td>
+                            <td className="px-2.5 py-1.5 font-mono text-slate-700">{st.maNv || '—'}</td>
+                            <td className="px-2.5 py-1.5 font-bold text-slate-900">
+                              {st.tenNhanVien}
+                              {st.isDoctor && (
+                                <span className="ml-1.5 px-1.5 py-px rounded bg-blue-100 text-blue-700 text-[9.5px] font-extrabold">
+                                  BS
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-slate-700">{st.chucDanh || st.trinhDo || '—'}</td>
+                            <td className="px-2.5 py-1.5 text-slate-600">{st.chucVu || '—'}</td>
+                            <td className="px-2.5 py-1.5 font-mono font-bold">
+                              {st.cchn ? (
+                                <span className={cn(matched ? 'text-emerald-700' : 'text-slate-800')}>
+                                  {st.cchn} {matched && '✓'}
+                                </span>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* CÁC TAB BÁO CÁO (MATRIX / DAILY / SUMMARY)                            */}
+      {/* ===================================================================== */}
+      {viewTab !== 'setup' && (
+        <>
+          {events.length === 0 ? (
+            <div
+              onClick={() => fileInputRef.current?.click()}
+              className="bg-white rounded-2xl border-2 border-dashed border-teal-300 hover:border-teal-500 p-12 text-center cursor-pointer transition group"
+            >
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mb-4 group-hover:scale-105 transition">
+                <FileUp className="w-8 h-8" />
+              </div>
+              <h3 className="text-lg font-black text-slate-800">
+                Bấm để chọn 1 hoặc nhiều file XML3 (.xlsx / .xls / .xml)
+              </h3>
+              <p className="text-sm text-slate-500 mt-1.5 max-w-2xl mx-auto">
+                Dữ liệu chấm công sẽ tự động ghép với <b>Danh sách nhân viên</b> ({staffDirectory.length} NV đã nạp) và tính 100% theo <b>Giờ hành chính đã setup</b> (Sáng {officeCfg.morningStart}–{officeCfg.morningEnd}, Chiều {officeCfg.afternoonStart}–{officeCfg.afternoonEnd}).
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Thẻ KPI tổng quan */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-teal-600" /> Tổng nhân sự
+                  </div>
+                  <div className="text-2xl font-black text-slate-900 mt-1">{kpis.totalStaff}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Bác sĩ: <b>{kpis.doctorCount}</b> • NV thực hiện: <b>{kpis.performerCount}</b>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase flex items-center gap-1.5">
+                    <CalendarDays className="w-3.5 h-3.5 text-blue-600" /> Tổng lượt ngày công
+                  </div>
+                  <div className="text-2xl font-black text-blue-700 mt-1">{kpis.totalWorkDays}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Trong giờ HC: <b className="text-emerald-700">{kpis.inOfficeOnlyDays}</b> • Có ngoài giờ:{' '}
+                    <b className="text-amber-700">{kpis.overtimeDays}</b>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Tổng giờ trong HC
+                  </div>
+                  <div className="text-2xl font-black text-emerald-700 mt-1">
+                    {roundHours(kpis.totalInOfficeMins).toFixed(2)} giờ
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Quy đổi: <b>{formatMinutesAsHours(kpis.totalInOfficeMins)}</b> (theo giờ Setup)
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600" /> Tổng giờ ngoài HC
+                  </div>
+                  <div className="text-2xl font-black text-amber-700 mt-1">
+                    {roundHours(kpis.totalOvertimeMins).toFixed(2)} giờ
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Quy đổi: <b>{formatMinutesAsHours(kpis.totalOvertimeMins)}</b> (Sớm/Trưa/Tối/T7-CN)
+                  </div>
+                </div>
+              </div>
+
+              {/* Thanh lọc dữ liệu */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {report.availableMonths.length > 0 && (
+                    <select
+                      value={activeMonth}
+                      onChange={e => setSelectedMonth(e.target.value)}
+                      className="px-3 py-1.5 bg-teal-50 border border-teal-300 text-teal-900 rounded-xl text-xs font-extrabold outline-none cursor-pointer"
+                    >
+                      {report.availableMonths.map(m => {
+                        const [yy, mm] = m.split('-');
+                        return (
+                          <option key={m} value={m}>
+                            Tháng {mm}/{yy}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  )}
+
+                  <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setRoleFilter('ALL')}
+                      className={cn(
+                        'px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer',
+                        roleFilter === 'ALL' ? 'bg-slate-800 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      Tất cả
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRoleFilter('BS_CHI_DINH')}
+                      className={cn(
+                        'px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer',
+                        roleFilter === 'BS_CHI_DINH'
+                          ? 'bg-blue-600 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      <Stethoscope className="w-3.5 h-3.5" />
+                      BS chỉ định (YL)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRoleFilter('NV_THUC_HIEN')}
+                      className={cn(
+                        'px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer',
+                        roleFilter === 'NV_THUC_HIEN'
+                          ? 'bg-purple-600 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5" />
+                      NV thực hiện (TH/KQ)
+                    </button>
+                  </div>
+
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-xl cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={onlyOvertime}
+                      onChange={e => setOnlyOvertime(e.target.checked)}
+                      className="rounded text-amber-600"
+                    />
+                    Chỉ xem ngoài giờ HC
+                  </label>
+                </div>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    placeholder="Tìm CCHN, tên NV, bác sĩ, khoa..."
+                    className="pl-8 pr-3 py-1.5 border border-slate-300 rounded-xl text-xs w-60 focus:ring-2 focus:ring-teal-500 outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* VIEW 2: MA TRẬN CHẤM CÔNG THEO NGÀY TRONG THÁNG */}
+              {viewTab === 'matrix' && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="font-extrabold text-slate-800">
+                      Bảng chấm công Tháng {String(monthDaysInfo.month).padStart(2, '0')}/{monthDaysInfo.year} — Di chuột vào ô ngày để xem chi tiết ca sáng/chiều & ghi chú ngoài giờ
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px] font-bold">
+                      <span className="flex items-center gap-1">
+                        <span className="w-3 h-3 rounded bg-emerald-100 border border-emerald-400 inline-block" /> Trong giờ HC
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <span className="w-3 h-3 rounded bg-amber-100 border border-amber-400 inline-block" /> Có ngoài giờ (NG)
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <span className="w-3 h-3 rounded bg-rose-100 border border-rose-400 inline-block" /> Cuối tuần (NG)
+                      </span>
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-max border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-800 text-white">
+                          <th className="sticky left-0 z-20 bg-slate-800 px-2 py-2 border border-slate-700 text-center w-10">
+                            STT
+                          </th>
+                          <th className="sticky left-10 z-20 bg-slate-800 px-3 py-2 border border-slate-700 text-left min-w-[230px]">
+                            CCHN • Tên nhân viên / Bác sĩ
+                          </th>
+                          <th className="px-2.5 py-2 border border-slate-700 text-center min-w-[130px]">
+                            Chức danh / Vai trò
+                          </th>
+                          {monthDaysInfo.days.map(d => (
+                            <th
+                              key={d.day}
+                              className={cn(
+                                'px-1 py-1 border border-slate-700 text-center min-w-[56px]',
+                                d.isWeekend ? 'bg-rose-900/80 text-rose-100' : 'bg-slate-800'
+                              )}
+                            >
+                              <div className="font-black text-[11px]">{String(d.day).padStart(2, '0')}</div>
+                              <div className="text-[9.5px] opacity-80">{DOW_LABELS[d.dow]}</div>
+                            </th>
+                          ))}
+                          <th className="px-2 py-2 border border-slate-700 text-center bg-teal-800">Ngày làm</th>
+                          <th className="px-2 py-2 border border-slate-700 text-center bg-teal-800">Ngày NG</th>
+                          <th className="px-2 py-2 border border-slate-700 text-center bg-teal-800">Giờ HC</th>
+                          <th className="px-2 py-2 border border-slate-700 text-center bg-teal-800">Giờ NG</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredSummaries.map((st, idx) => (
+                          <tr key={st.staffCode} className="hover:bg-slate-50/80 border-b border-slate-200">
+                            <td className="sticky left-0 z-10 bg-white px-2 py-2 border-r border-slate-200 text-center font-bold text-slate-500">
+                              {idx + 1}
+                            </td>
+                            <td className="sticky left-10 z-10 bg-white px-3 py-2 border-r border-slate-200">
+                              <div className="font-extrabold text-slate-900 font-mono text-[11.5px]">
+                                {st.staffCode}
+                                {st.maNv && <span className="ml-1.5 text-[10px] text-slate-400 font-normal">({st.maNv})</span>}
+                              </div>
+                              {st.staffName ? (
+                                <div className="text-[11.5px] text-teal-800 font-extrabold">{st.staffName}</div>
+                              ) : (
+                                <div className="text-[10.5px] text-slate-400 italic">(Chưa có trong DS nhân viên)</div>
+                              )}
+                            </td>
+                            <td className="px-2 py-2 border-r border-slate-200 text-center space-y-0.5">
+                              <div className="text-[11px] font-bold text-slate-800">{st.chucDanh}</div>
+                              <span
+                                className={cn(
+                                  'inline-block px-2 py-0.5 rounded-full text-[9.5px] font-bold border',
+                                  st.roles.length === 2
+                                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                    : st.roles[0] === 'BS_CHI_DINH'
+                                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                    : st.roles[0] === 'NV_THUC_HIEN'
+                                    ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                    : 'bg-slate-50 text-slate-500 border-slate-200'
+                                )}
+                              >
+                                {st.roleLabel}
+                              </span>
+                            </td>
+                            {monthDaysInfo.days.map(d => {
+                              const rec = st.dailyMap[d.day];
+                              if (!rec) {
+                                return (
+                                  <td
+                                    key={d.day}
+                                    className={cn(
+                                      'px-1 py-1.5 border-r border-slate-100 text-center text-slate-300',
+                                      d.isWeekend && 'bg-slate-50'
+                                    )}
+                                  >
+                                    —
+                                  </td>
+                                );
+                              }
+                              const tooltip = [
+                                `${rec.staffCode}${rec.staffName ? ` — ${rec.staffName}` : ''} (${rec.chucDanh})`,
+                                `Ngày ${rec.dateKey} (${rec.dayOfWeekLabel})`,
+                                `Khung giờ: ${rec.firstTime} → ${rec.lastTime}`,
+                                rec.morningRange ? `Sáng: ${rec.morningRange}` : '',
+                                rec.afternoonRange ? `Chiều: ${rec.afternoonRange}` : '',
+                                `Trong HC: ${formatMinutesAsHours(rec.inOfficeMinutes)} | Ngoài HC: ${formatMinutesAsHours(rec.overtimeMinutes)}`,
+                                `YL: ${rec.ylCount} | TH: ${rec.thCount} | KQ: ${rec.kqCount} | HS: ${rec.hoSoCount}`,
+                                rec.overtimeNotes.length > 0 ? `Ghi chú: ${rec.overtimeNotes.join('; ')}` : '',
+                              ]
+                                .filter(Boolean)
+                                .join('\n');
+
+                              return (
+                                <td
+                                  key={d.day}
+                                  title={tooltip}
+                                  className={cn(
+                                    'px-1 py-1 border-r border-slate-200 text-center leading-tight font-mono text-[10px] cursor-help',
+                                    rec.statusType === 'WEEKEND_OVERTIME'
+                                      ? 'bg-rose-100 text-rose-900 font-bold'
+                                      : rec.hasOvertime
+                                      ? 'bg-amber-100 text-amber-950 font-bold'
+                                      : 'bg-emerald-100 text-emerald-900 font-semibold'
+                                  )}
+                                >
+                                  <div>{rec.firstTime}</div>
+                                  {rec.lastTime !== rec.firstTime && <div>{rec.lastTime}</div>}
+                                  {rec.hasOvertime && (
+                                    <div className="text-[9px] font-black text-rose-700 mt-0.5">NG</div>
+                                  )}
+                                </td>
+                              );
+                            })}
+                            <td className="px-2 py-2 border-l border-slate-200 text-center font-black text-slate-900 bg-teal-50/40">
+                              {st.totalWorkDays}
+                            </td>
+                            <td className="px-2 py-2 border-l border-slate-200 text-center font-bold text-amber-700 bg-teal-50/40">
+                              {st.overtimeDays}
+                            </td>
+                            <td className="px-2 py-2 border-l border-slate-200 text-center font-bold text-emerald-700 bg-teal-50/40">
+                              {roundHours(st.inOfficeMinutes).toFixed(2)}
+                            </td>
+                            <td className="px-2 py-2 border-l border-slate-200 text-center font-bold text-rose-700 bg-teal-50/40">
+                              {roundHours(st.overtimeMinutes).toFixed(2)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* VIEW 3: CHI TIẾT THEO NHÂN SỰ & NGÀY */}
+              {viewTab === 'daily' && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-full border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-800 text-white text-left">
+                          <th className="px-2.5 py-2.5 text-center">STT</th>
+                          <th className="px-2.5 py-2.5">Ngày</th>
+                          <th className="px-2 py-2.5 text-center">Thứ</th>
+                          <th className="px-3 py-2.5">Chứng chỉ hành nghề</th>
+                          <th className="px-3 py-2.5">Tên nhân viên / Bác sĩ</th>
+                          <th className="px-2.5 py-2.5 text-center">Chức danh / Vai trò</th>
+                          <th className="px-2.5 py-2.5 text-center">Từ giờ → Đến giờ</th>
+                          <th className="px-2.5 py-2.5 text-center">Ca sáng</th>
+                          <th className="px-2.5 py-2.5 text-center">Ca chiều</th>
+                          <th className="px-2 py-2.5 text-center">YL / TH / KQ</th>
+                          <th className="px-2 py-2.5 text-center">Giờ HC</th>
+                          <th className="px-2 py-2.5 text-center">Giờ NG</th>
+                          <th className="px-3 py-2.5">Phân loại & Ghi chú ngoài giờ</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {filteredDaily.map((rec, idx) => {
+                          const [y, m, d] = rec.dateKey.split('-');
+                          return (
+                            <tr key={rec.key} className="hover:bg-slate-50">
+                              <td className="px-2.5 py-2 text-center text-slate-500 font-bold">{idx + 1}</td>
+                              <td className="px-2.5 py-2 font-mono font-bold text-slate-800 whitespace-nowrap">
+                                {d}/{m}/{y}
+                              </td>
+                              <td className="px-2 py-2 text-center">
+                                <span
+                                  className={cn(
+                                    'px-1.5 py-0.5 rounded text-[10px] font-bold',
+                                    rec.isWeekend ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-700'
+                                  )}
+                                >
+                                  {rec.dayOfWeekLabel}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 font-mono font-extrabold text-slate-900 whitespace-nowrap">
+                                {rec.staffCode}
+                              </td>
+                              <td className="px-3 py-2">
+                                <div className="font-extrabold text-teal-800">{rec.staffName || '—'}</div>
+                                {rec.maNv && <div className="text-[10.5px] text-slate-400 font-mono">Mã NV: {rec.maNv}</div>}
+                              </td>
+                              <td className="px-2.5 py-2 text-center">
+                                <div className="font-bold text-slate-800 text-[11px]">{rec.chucDanh}</div>
+                                <span className="text-[10px] text-slate-500">{rec.roleLabel}</span>
+                              </td>
+                              <td className="px-2.5 py-2 text-center font-mono font-black text-slate-900 whitespace-nowrap">
+                                {rec.firstTime} → {rec.lastTime}
+                              </td>
+                              <td className="px-2.5 py-2 text-center font-mono text-slate-700 whitespace-nowrap">
+                                {rec.morningRange || '—'}
+                              </td>
+                              <td className="px-2.5 py-2 text-center font-mono text-slate-700 whitespace-nowrap">
+                                {rec.afternoonRange || '—'}
+                              </td>
+                              <td className="px-2 py-2 text-center font-mono text-[11px] whitespace-nowrap">
+                                <span className="text-blue-700 font-bold">{rec.ylCount}</span> /{' '}
+                                <span className="text-purple-700 font-bold">{rec.thCount}</span> /{' '}
+                                <span className="text-teal-700 font-bold">{rec.kqCount}</span>
+                              </td>
+                              <td className="px-2 py-2 text-center font-bold text-emerald-700 whitespace-nowrap">
+                                {formatMinutesAsHours(rec.inOfficeMinutes)}
+                              </td>
+                              <td className="px-2 py-2 text-center font-bold text-amber-700 whitespace-nowrap">
+                                {rec.overtimeMinutes > 0 ? formatMinutesAsHours(rec.overtimeMinutes) : '—'}
+                              </td>
+                              <td className="px-3 py-2">
+                                <span
+                                  className={cn(
+                                    'inline-block px-2 py-0.5 rounded-md text-[10.5px] font-bold',
+                                    rec.statusType === 'WEEKEND_OVERTIME'
+                                      ? 'bg-rose-100 text-rose-800'
+                                      : rec.hasOvertime
+                                      ? 'bg-amber-100 text-amber-900'
+                                      : 'bg-emerald-100 text-emerald-800'
+                                  )}
+                                >
+                                  {rec.statusLabel}
+                                </span>
+                                {rec.overtimeNotes.length > 0 && (
+                                  <div className="text-[11px] text-amber-800 mt-0.5">
+                                    {rec.overtimeNotes.join(' • ')}
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* VIEW 4: TỔNG HỢP THEO NHÂN SỰ */}
+              {viewTab === 'summary' && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-full border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-teal-800 text-white text-left">
+                          <th className="px-2.5 py-2.5 text-center">STT</th>
+                          <th className="px-3 py-2.5">Chứng chỉ hành nghề</th>
+                          <th className="px-3 py-2.5">Tên nhân viên / Bác sĩ</th>
+                          <th className="px-2.5 py-2.5 text-center">Chức danh</th>
+                          <th className="px-2.5 py-2.5 text-center">Vai trò (XML3)</th>
+                          <th className="px-2.5 py-2.5 text-center">Tổng ngày</th>
+                          <th className="px-2.5 py-2.5 text-center">Ngày HC</th>
+                          <th className="px-2.5 py-2.5 text-center">Ngày có NG</th>
+                          <th className="px-2.5 py-2.5 text-center">Sớm nhất → Muộn nhất</th>
+                          <th className="px-2.5 py-2.5 text-center">Tổng giờ HC</th>
+                          <th className="px-2.5 py-2.5 text-center">Tổng giờ NG</th>
+                          <th className="px-3 py-2.5">Các ngày làm việc</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {filteredSummaries.map((st, idx) => (
+                          <tr key={st.staffCode} className="hover:bg-slate-50">
+                            <td className="px-2.5 py-2 text-center font-bold text-slate-500">{idx + 1}</td>
+                            <td className="px-3 py-2 font-mono font-extrabold text-slate-900 whitespace-nowrap">
+                              {st.staffCode}
+                            </td>
+                            <td className="px-3 py-2">
+                              <div className="font-extrabold text-teal-800">{st.staffName || '—'}</div>
+                              {st.maNv && <div className="text-[10.5px] text-slate-400 font-mono">Mã NV: {st.maNv}</div>}
+                            </td>
+                            <td className="px-2.5 py-2 text-center font-bold text-slate-800">{st.chucDanh}</td>
+                            <td className="px-2.5 py-2 text-center">
+                              <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold border border-slate-200 whitespace-nowrap">
+                                {st.roleLabel}
+                              </span>
+                            </td>
+                            <td className="px-2.5 py-2 text-center font-black text-slate-900">{st.totalWorkDays}</td>
+                            <td className="px-2.5 py-2 text-center font-bold text-emerald-700">{st.inOfficeOnlyDays}</td>
+                            <td className="px-2.5 py-2 text-center font-bold text-amber-700">{st.overtimeDays}</td>
+                            <td className="px-2.5 py-2 text-center font-mono font-bold text-slate-800 whitespace-nowrap">
+                              {st.earliestTime ? `${st.earliestTime} → ${st.latestTime}` : '—'}
+                            </td>
+                            <td className="px-2.5 py-2 text-center font-bold text-emerald-700 whitespace-nowrap">
+                              {roundHours(st.inOfficeMinutes).toFixed(2)}g ({formatMinutesAsHours(st.inOfficeMinutes)})
+                            </td>
+                            <td className="px-2.5 py-2 text-center font-bold text-rose-700 whitespace-nowrap">
+                              {roundHours(st.overtimeMinutes).toFixed(2)}g ({formatMinutesAsHours(st.overtimeMinutes)})
+                            </td>
+                            <td className="px-3 py-2 text-[11px] text-slate-600 max-w-xs">
+                              {st.workDatesList.length > 0 ? st.workDatesList.join(', ') : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

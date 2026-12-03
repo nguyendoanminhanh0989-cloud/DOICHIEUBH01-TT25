@@ -1,0 +1,1391 @@
+import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
+
+export type ChamCongRole = 'BS_CHI_DINH' | 'NV_THUC_HIEN';
+export type ChamCongRoleFilter = 'ALL' | 'BS_CHI_DINH' | 'NV_THUC_HIEN';
+export type SaturdayMode = 'MORNING_ONLY' | 'OFF_DAY' | 'FULL_WORKDAY';
+
+export interface OfficeHoursConfig {
+  morningStart: string;     // HH:mm, VD: "07:00"
+  morningEnd: string;       // HH:mm, VD: "11:30"
+  afternoonStart: string;   // HH:mm, VD: "13:30"
+  afternoonEnd: string;     // HH:mm, VD: "17:00"
+  saturdayMode: SaturdayMode;
+  sundayIsOvertime: boolean;
+}
+
+export const DEFAULT_OFFICE_HOURS: OfficeHoursConfig = {
+  morningStart: '07:00',
+  morningEnd: '11:30',
+  afternoonStart: '13:30',
+  afternoonEnd: '17:00',
+  saturdayMode: 'MORNING_ONLY',
+  sundayIsOvertime: true,
+};
+
+export interface StaffDirectoryItem {
+  maNv: string;
+  tenNhanVien: string;
+  cmt: string;
+  trinhDo: string;
+  chucDanh: string;
+  chucVu: string;
+  cchn: string;       // Chứng chỉ hành nghề (chuẩn hóa bỏ xuống dòng/khoảng trắng thừa)
+  isDoctor: boolean;  // Nhận diện Bác sĩ từ Chức danh / Trình độ
+}
+
+export interface RawAttendanceEvent {
+  staffCode: string;
+  role: ChamCongRole;
+  eventType: 'YL' | 'TH_YL' | 'KQ';
+  dateKey: string;       // YYYY-MM-DD
+  monthKey: string;      // YYYY-MM
+  dayOfMonth: number;    // 1..31
+  minuteOfDay: number;   // 0..1439
+  timeStr: string;       // HH:mm
+  maLk: string;
+  maKhoa: string;
+  tenDichVu: string;
+  sourceFile: string;
+}
+
+export interface DailyStaffRecord {
+  key: string;             // `${staffCode}|${dateKey}`
+  staffCode: string;       // Chứng chỉ hành nghề
+  maNv: string;
+  staffName: string;       // Tên nhân viên
+  chucDanh: string;        // Chức danh (VD: Bác Sĩ, Cử nhân xét nghiệm...)
+  trinhDo: string;
+  chucVu: string;
+  isDoctor: boolean;
+  inDirectory: boolean;
+  roles: ChamCongRole[];
+  roleLabel: string;       // "BS chỉ định" | "NV thực hiện" | "BS chỉ định & NV thực hiện"
+  departments: string[];
+  dateKey: string;         // YYYY-MM-DD
+  monthKey: string;        // YYYY-MM
+  dayOfMonth: number;
+  dayOfWeek: number;       // 0=CN, 1=T2..6=T7
+  dayOfWeekLabel: string;  // "T2".."T7","CN"
+  isWeekend: boolean;
+  isSaturday: boolean;
+  isSunday: boolean;
+  firstMinute: number;
+  lastMinute: number;
+  firstTime: string;       // HH:mm
+  lastTime: string;        // HH:mm
+  morningRange: string;    // "07:16 - 11:20" hoặc ""
+  afternoonRange: string;  // "13:35 - 16:50" hoặc ""
+  totalMinutes: number;
+  inOfficeMinutes: number;
+  overtimeMinutes: number;
+  ylCount: number;
+  thCount: number;
+  kqCount: number;
+  hoSoCount: number;
+  hasOvertime: boolean;
+  statusType: 'IN_OFFICE' | 'HAS_OVERTIME' | 'WEEKEND_OVERTIME';
+  statusLabel: string;
+  overtimeNotes: string[];
+  eventsCount: number;
+}
+
+export interface StaffMonthlySummary {
+  staffCode: string;       // Chứng chỉ hành nghề
+  maNv: string;
+  staffName: string;       // Tên nhân viên
+  chucDanh: string;        // Chức danh / Bác sĩ
+  trinhDo: string;
+  chucVu: string;
+  isDoctor: boolean;
+  inDirectory: boolean;
+  roles: ChamCongRole[];
+  roleLabel: string;
+  departments: string[];
+  totalWorkDays: number;
+  inOfficeOnlyDays: number;
+  overtimeDays: number;
+  weekendDays: number;
+  workDatesList: string[]; // ["01/12", "03/12", ...]
+  earliestTime: string;
+  latestTime: string;
+  totalMinutes: number;
+  inOfficeMinutes: number;
+  overtimeMinutes: number;
+  ylCount: number;
+  thCount: number;
+  kqCount: number;
+  hoSoCount: number;
+  dailyMap: Record<number, DailyStaffRecord>; // dayOfMonth -> DailyStaffRecord
+}
+
+export function normalizeCchnKey(raw: string): string {
+  return String(raw || '')
+    .replace(/[\r\n\t]+/g, '')
+    .replace(/\s+/g, '')
+    .trim()
+    .toUpperCase();
+}
+
+export function parseHHMMToMinutes(hhmm: string, fallback: number): number {
+  const m = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return fallback;
+  const h = Math.max(0, Math.min(23, Number(m[1])));
+  const min = Math.max(0, Math.min(59, Number(m[2])));
+  return h * 60 + min;
+}
+
+export function minutesToHHMM(mins: number): string {
+  const clamped = Math.max(0, Math.min(1439, Math.round(mins)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+export function formatMinutesAsHours(mins: number): string {
+  if (!mins || mins <= 0) return '0g';
+  const h = Math.floor(mins / 60);
+  const m = Math.round(mins % 60);
+  if (h === 0) return `${m}p`;
+  if (m === 0) return `${h}g`;
+  return `${h}g${String(m).padStart(2, '0')}p`;
+}
+
+export function roundHours(mins: number): number {
+  return Math.round((mins / 60) * 100) / 100;
+}
+
+export function formatRealDateTime(d = new Date()): {
+  fullDateTime: string;
+  dateOnly: string;
+  fileStamp: string;
+  vnSignDate: string;
+} {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const dd = pad(d.getDate());
+  const mm = pad(d.getMonth() + 1);
+  const yyyy = d.getFullYear();
+  const hh = pad(d.getHours());
+  const min = pad(d.getMinutes());
+  const ss = pad(d.getSeconds());
+  return {
+    fullDateTime: `${dd}/${mm}/${yyyy} ${hh}:${min}:${ss}`,
+    dateOnly: `${dd}/${mm}/${yyyy}`,
+    fileStamp: `${dd}${mm}${yyyy}_${hh}${min}`,
+    vnSignDate: `Ngày ${dd} tháng ${mm} năm ${yyyy}`,
+  };
+}
+
+function stripDiacriticsUpper(str: string): string {
+  return String(str || '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Đọc danh sách nhân viên từ mảng hàng Excel (mẫu chuẩn 7 cột:
+ * MÃ NV | Tên nhân viên | CMT Nhân viên | Trình độ | Chức danh | Chức vụ | Chứng chỉ hành nghề)
+ * Không lưu vào localStorage (chỉ dùng trong phiên).
+ */
+export function extractStaffDirectoryFromSheetRows(rawRows: any[][]): StaffDirectoryItem[] {
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
+
+  // Tìm dòng tiêu đề trong 10 dòng đầu
+  let headerIdx = -1;
+  let colMap = {
+    maNv: -1,
+    tenNhanVien: -1,
+    cmt: -1,
+    trinhDo: -1,
+    chucDanh: -1,
+    chucVu: -1,
+    cchn: -1,
+  };
+
+  for (let i = 0; i < Math.min(10, rawRows.length); i++) {
+    const row = rawRows[i];
+    if (!Array.isArray(row)) continue;
+    const norm = row.map(c => stripDiacriticsUpper(String(c || '')));
+
+    const findCol = (preds: Array<(s: string) => boolean>) => {
+      for (const pred of preds) {
+        const idx = norm.findIndex(pred);
+        if (idx >= 0) return idx;
+      }
+      return -1;
+    };
+
+    const cCchn = findCol([
+      s => s.includes('CHUNG CHI HANH NGHE') || s.includes('CCHN') || s.includes('GPHN') || s.includes('GIAY PHEP HANH NGHE'),
+    ]);
+    const cTen = findCol([
+      s => s.includes('TEN NHAN VIEN') || s.includes('HO TEN') || s.includes('HO VA TEN') || s === 'TEN',
+    ]);
+
+    if (cCchn >= 0 || cTen >= 0) {
+      headerIdx = i;
+      colMap = {
+        maNv: findCol([s => s === 'MA NV' || s.includes('MA NHAN VIEN') || s === 'MANV']),
+        tenNhanVien: cTen,
+        cmt: findCol([s => s.includes('CMT') || s.includes('CCCD') || s.includes('CMND')]),
+        trinhDo: findCol([s => s.includes('TRINH DO')]),
+        chucDanh: findCol([s => s.includes('CHUC DANH')]),
+        chucVu: findCol([s => s.includes('CHUC VU')]),
+        cchn: cCchn,
+      };
+      break;
+    }
+  }
+
+  // Fallback nếu file đơn giản không có header chuẩn (2 cột: CCHN | Họ tên, hoặc 7 cột cố định)
+  const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
+  if (headerIdx < 0) {
+    const first = rawRows[0] || [];
+    if (first.length >= 7) {
+      colMap = { maNv: 0, tenNhanVien: 1, cmt: 2, trinhDo: 3, chucDanh: 4, chucVu: 5, cchn: 6 };
+    } else {
+      colMap = { maNv: -1, tenNhanVien: 1, cmt: -1, trinhDo: -1, chucDanh: -1, chucVu: -1, cchn: 0 };
+    }
+  }
+
+  const cleanText = (v: any) =>
+    String(v ?? '')
+      .replace(/[\r\n]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const cleanCchn = (v: any) =>
+    String(v ?? '')
+      .replace(/[\r\n\t]+/g, '')
+      .replace(/\s+/g, '')
+      .trim();
+
+  const items: StaffDirectoryItem[] = [];
+  for (let i = startRow; i < rawRows.length; i++) {
+    const r = rawRows[i];
+    if (!Array.isArray(r)) continue;
+    const maNv = colMap.maNv >= 0 ? cleanText(r[colMap.maNv]) : '';
+    const tenNhanVien = colMap.tenNhanVien >= 0 ? cleanText(r[colMap.tenNhanVien]) : '';
+    const cmt = colMap.cmt >= 0 ? cleanText(r[colMap.cmt]) : '';
+    const trinhDo = colMap.trinhDo >= 0 ? cleanText(r[colMap.trinhDo]) : '';
+    const chucDanh = colMap.chucDanh >= 0 ? cleanText(r[colMap.chucDanh]) : '';
+    const chucVu = colMap.chucVu >= 0 ? cleanText(r[colMap.chucVu]) : '';
+    const cchn = colMap.cchn >= 0 ? cleanCchn(r[colMap.cchn]) : '';
+
+    if (!maNv && !tenNhanVien && !cchn) continue;
+
+    const combinedRoleText = stripDiacriticsUpper(`${chucDanh} ${trinhDo}`);
+    const isDoctor = combinedRoleText.includes('BAC SI') || combinedRoleText.includes('BAC SY') || /\bBS\b/.test(combinedRoleText);
+
+    items.push({
+      maNv,
+      tenNhanVien,
+      cmt,
+      trinhDo,
+      chucDanh,
+      chucVu,
+      cchn,
+      isDoctor,
+    });
+  }
+
+  return items;
+}
+
+export async function parseStaffDirectoryExcel(file: File): Promise<StaffDirectoryItem[]> {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array' });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const rawRows = XLSX.utils.sheet_to_json<any[]>(ws, { header: 1, raw: false, defval: '' });
+  return extractStaffDirectoryFromSheetRows(rawRows);
+}
+
+/**
+ * Chuẩn hóa chuỗi ngày giờ XML3 (yyyyMMddHHmm, yyyyMMddHHmmss, dd/MM/yyyy HH:mm, yyyy-MM-dd HH:mm, Excel serial)
+ */
+export function parseXml3DateTime(raw: unknown): {
+  dateKey: string;
+  monthKey: string;
+  dayOfMonth: number;
+  minuteOfDay: number;
+  timeStr: string;
+} | null {
+  if (raw === null || raw === undefined) return null;
+
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 20000 && raw < 100000) {
+    const utcDays = Math.floor(raw - 25569);
+    const frac = raw - Math.floor(raw);
+    const d = new Date(utcDays * 86400 * 1000);
+    const year = d.getUTCFullYear();
+    const month = d.getUTCMonth() + 1;
+    const day = d.getUTCDate();
+    const totalMins = Math.round(frac * 1440);
+    const hh = Math.floor(totalMins / 60) % 24;
+    const mm = totalMins % 60;
+    return buildParsedDate(year, month, day, hh, mm);
+  }
+
+  const s = String(raw).trim();
+  if (!s) return null;
+
+  const digits = s.replace(/\D/g, '');
+  if ((digits.length === 12 || digits.length === 14) && (digits.startsWith('19') || digits.startsWith('20'))) {
+    const year = Number(digits.slice(0, 4));
+    const month = Number(digits.slice(4, 6));
+    const day = Number(digits.slice(6, 8));
+    const hh = Number(digits.slice(8, 10));
+    const mm = Number(digits.slice(10, 12));
+    return buildParsedDate(year, month, day, hh, mm);
+  }
+
+  const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s+(\d{1,2}):(\d{2})/);
+  if (dmy) {
+    return buildParsedDate(Number(dmy[3]), Number(dmy[2]), Number(dmy[1]), Number(dmy[4]), Number(dmy[5]));
+  }
+
+  const ymd = s.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})[T\s]+(\d{1,2}):(\d{2})/);
+  if (ymd) {
+    return buildParsedDate(Number(ymd[1]), Number(ymd[2]), Number(ymd[3]), Number(ymd[4]), Number(ymd[5]));
+  }
+
+  return null;
+}
+
+function buildParsedDate(year: number, month: number, day: number, hh: number, mm: number) {
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  const mmStr = String(month).padStart(2, '0');
+  const ddStr = String(day).padStart(2, '0');
+  const hhStr = String(hh).padStart(2, '0');
+  const minStr = String(mm).padStart(2, '0');
+  return {
+    dateKey: `${year}-${mmStr}-${ddStr}`,
+    monthKey: `${year}-${mmStr}`,
+    dayOfMonth: day,
+    minuteOfDay: hh * 60 + mm,
+    timeStr: `${hhStr}:${minStr}`,
+  };
+}
+
+export function splitStaffCodes(raw: unknown): string[] {
+  if (raw === null || raw === undefined) return [];
+  return Array.from(
+    new Set(
+      String(raw)
+        .split(/[;,]+/)
+        .map(s => s.replace(/[\r\n\t]+/g, '').trim())
+        .filter(Boolean)
+    )
+  );
+}
+
+function normalizeHeaderKey(k: string): string {
+  return String(k || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '_');
+}
+
+function pickCol(row: Record<string, any>, aliases: string[]): any {
+  for (const a of aliases) {
+    if (row[a] !== undefined && row[a] !== null && String(row[a]).trim() !== '') {
+      return row[a];
+    }
+  }
+  return '';
+}
+
+export function extractAttendanceEventsFromRows(
+  rows: Array<Record<string, any>>,
+  sourceFile: string
+): { events: RawAttendanceEvent[]; totalRows: number; skippedRows: number } {
+  const events: RawAttendanceEvent[] = [];
+  let skippedRows = 0;
+
+  for (const origRow of rows) {
+    if (!origRow || typeof origRow !== 'object') {
+      skippedRows++;
+      continue;
+    }
+    const row: Record<string, any> = {};
+    for (const [k, v] of Object.entries(origRow)) {
+      row[normalizeHeaderKey(k)] = v;
+    }
+
+    const maLk = String(pickCol(row, ['MA_LK']) || '').trim();
+    const maKhoa = String(pickCol(row, ['MA_KHOA']) || '').trim();
+    const tenDichVu = String(pickCol(row, ['TEN_DICH_VU', 'TEN_VAT_TU']) || '').trim();
+
+    const doctors = splitStaffCodes(pickCol(row, ['MA_BAC_SI', 'BAC_SI', 'BS_CHI_DINH', 'MA_BS']));
+    const performers = splitStaffCodes(
+      pickCol(row, ['NGUOI_THUC_HIEN', 'MA_NV_THUC_HIEN', 'NV_THUC_HIEN', 'MA_NGUOI_THUC_HIEN'])
+    );
+
+    const ylTime = parseXml3DateTime(pickCol(row, ['NGAY_YL', 'NGAYGIO_YL', 'THOI_GIAN_YL']));
+    const thTime = parseXml3DateTime(pickCol(row, ['NGAY_TH_YL', 'NGAYGIO_TH_YL', 'THOI_GIAN_TH']));
+    const kqTime = parseXml3DateTime(pickCol(row, ['NGAY_KQ', 'NGAYGIO_KQ', 'THOI_GIAN_KQ']));
+
+    let rowProduced = 0;
+
+    if (ylTime && doctors.length > 0) {
+      for (const code of doctors) {
+        events.push({
+          staffCode: code,
+          role: 'BS_CHI_DINH',
+          eventType: 'YL',
+          ...ylTime,
+          maLk,
+          maKhoa,
+          tenDichVu,
+          sourceFile,
+        });
+        rowProduced++;
+      }
+    }
+
+    if (thTime && performers.length > 0) {
+      for (const code of performers) {
+        events.push({
+          staffCode: code,
+          role: 'NV_THUC_HIEN',
+          eventType: 'TH_YL',
+          ...thTime,
+          maLk,
+          maKhoa,
+          tenDichVu,
+          sourceFile,
+        });
+        rowProduced++;
+      }
+    }
+
+    if (kqTime && performers.length > 0) {
+      for (const code of performers) {
+        events.push({
+          staffCode: code,
+          role: 'NV_THUC_HIEN',
+          eventType: 'KQ',
+          ...kqTime,
+          maLk,
+          maKhoa,
+          tenDichVu,
+          sourceFile,
+        });
+        rowProduced++;
+      }
+    }
+
+    if (rowProduced === 0) skippedRows++;
+  }
+
+  return { events, totalRows: rows.length, skippedRows };
+}
+
+export async function parseAttendanceFile(
+  file: File
+): Promise<{ events: RawAttendanceEvent[]; totalRows: number; skippedRows: number }> {
+  const lower = file.name.toLowerCase();
+
+  if (lower.endsWith('.xml')) {
+    const text = await file.text();
+    const rows = parseXml3FromXmlText(text);
+    return extractAttendanceEventsFromRows(rows, file.name);
+  }
+
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array' });
+  const allRows: Array<Record<string, any>> = [];
+
+  for (const sheetName of wb.SheetNames) {
+    const ws = wb.Sheets[sheetName];
+    const jsonRows = XLSX.utils.sheet_to_json<Record<string, any>>(ws, { raw: false, defval: '' });
+    if (jsonRows.length > 0) {
+      allRows.push(...jsonRows);
+    }
+  }
+
+  return extractAttendanceEventsFromRows(allRows, file.name);
+}
+
+function parseXml3FromXmlText(xmlText: string): Array<Record<string, any>> {
+  const rows: Array<Record<string, any>> = [];
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(xmlText, 'text/xml');
+
+  const extractFromXml3Doc = (xml3Doc: Document) => {
+    const nodes = xml3Doc.getElementsByTagName('CHI_TIET_DVKT');
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      const obj: Record<string, string> = {};
+      for (let j = 0; j < node.children.length; j++) {
+        const ch = node.children[j];
+        obj[ch.tagName.toUpperCase()] = (ch.textContent || '').trim();
+      }
+      rows.push(obj);
+    }
+  };
+
+  if (doc.getElementsByTagName('CHI_TIET_DVKT').length > 0) {
+    extractFromXml3Doc(doc);
+    return rows;
+  }
+
+  const fileNodes = doc.getElementsByTagName('FILEHOSO');
+  for (let i = 0; i < fileNodes.length; i++) {
+    const loai = fileNodes[i].getElementsByTagName('LOAIHOSO')[0]?.textContent?.trim().toUpperCase();
+    if (loai !== 'XML3') continue;
+    const b64 = fileNodes[i].getElementsByTagName('NOIDUNGFILE')[0]?.textContent?.trim();
+    if (!b64) continue;
+    try {
+      const bin = atob(b64.replace(/\s+/g, ''));
+      const bytes = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+      const decoded = new TextDecoder('utf-8').decode(bytes);
+      const subDoc = parser.parseFromString(decoded, 'text/xml');
+      extractFromXml3Doc(subDoc);
+    } catch {}
+  }
+
+  return rows;
+}
+
+const DOW_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+
+function getDayOfWeek(dateKey: string): number {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, m - 1, d).getDay();
+}
+
+function getOfficeIntervalsForDay(
+  dayOfWeek: number,
+  cfg: OfficeHoursConfig
+): Array<[number, number]> {
+  const mStart = parseHHMMToMinutes(cfg.morningStart, 420);
+  const mEnd = parseHHMMToMinutes(cfg.morningEnd, 690);
+  const aStart = parseHHMMToMinutes(cfg.afternoonStart, 810);
+  const aEnd = parseHHMMToMinutes(cfg.afternoonEnd, 1020);
+
+  if (dayOfWeek === 0) {
+    return cfg.sundayIsOvertime ? [] : [[mStart, mEnd], [aStart, aEnd]];
+  }
+  if (dayOfWeek === 6) {
+    if (cfg.saturdayMode === 'OFF_DAY') return [];
+    if (cfg.saturdayMode === 'MORNING_ONLY') return [[mStart, mEnd]];
+    return [[mStart, mEnd], [aStart, aEnd]];
+  }
+  return [[mStart, mEnd], [aStart, aEnd]];
+}
+
+function overlapMinutes(aStart: number, aEnd: number, bStart: number, bEnd: number): number {
+  const start = Math.max(aStart, bStart);
+  const end = Math.min(aEnd, bEnd);
+  return end > start ? end - start : 0;
+}
+
+function isMinuteInOffice(minute: number, intervals: Array<[number, number]>): boolean {
+  return intervals.some(([s, e]) => minute >= s && minute <= e);
+}
+
+/**
+ * Tổng hợp dữ liệu chấm công 100% dựa trên cấu hình thời gian setup & danh sách nhân viên đã import.
+ */
+export function computeAttendanceReport(
+  events: RawAttendanceEvent[],
+  officeCfg: OfficeHoursConfig,
+  staffDirectory: StaffDirectoryItem[],
+  roleFilter: ChamCongRoleFilter = 'ALL',
+  monthFilter?: string,
+  includeDirectoryStaffWithZeroWork = false
+): {
+  dailyRecords: DailyStaffRecord[];
+  staffSummaries: StaffMonthlySummary[];
+  availableMonths: string[];
+} {
+  // Lập bảng tra cứu nhân sự theo Chứng chỉ hành nghề chuẩn hóa
+  const dirByCchn = new Map<string, StaffDirectoryItem>();
+  for (const item of staffDirectory) {
+    const key = normalizeCchnKey(item.cchn);
+    if (key && !dirByCchn.has(key)) {
+      dirByCchn.set(key, item);
+    }
+  }
+
+  const monthSet = new Set<string>();
+  for (const ev of events) monthSet.add(ev.monthKey);
+  const availableMonths = Array.from(monthSet).sort();
+
+  const filtered = events.filter(ev => {
+    if (roleFilter !== 'ALL' && ev.role !== roleFilter) return false;
+    if (monthFilter && ev.monthKey !== monthFilter) return false;
+    return true;
+  });
+
+  const mStart = parseHHMMToMinutes(officeCfg.morningStart, 420);
+  const mEnd = parseHHMMToMinutes(officeCfg.morningEnd, 690);
+  const aStart = parseHHMMToMinutes(officeCfg.afternoonStart, 810);
+  const aEnd = parseHHMMToMinutes(officeCfg.afternoonEnd, 1020);
+  const lunchMid = Math.floor((mEnd + aStart) / 2);
+
+  const dailyBuckets = new Map<string, RawAttendanceEvent[]>();
+  for (const ev of filtered) {
+    const normCode = normalizeCchnKey(ev.staffCode);
+    const key = `${normCode}|${ev.dateKey}`;
+    const arr = dailyBuckets.get(key);
+    if (arr) arr.push(ev);
+    else dailyBuckets.set(key, [ev]);
+  }
+
+  const dailyRecords: DailyStaffRecord[] = [];
+
+  for (const [key, list] of dailyBuckets.entries()) {
+    list.sort((a, b) => a.minuteOfDay - b.minuteOfDay);
+    const firstEv = list[0];
+    const normKey = normalizeCchnKey(firstEv.staffCode);
+    const dirInfo = dirByCchn.get(normKey);
+    const staffCode = dirInfo?.cchn || firstEv.staffCode;
+    const dateKey = firstEv.dateKey;
+    const dow = getDayOfWeek(dateKey);
+    const isSunday = dow === 0;
+    const isSaturday = dow === 6;
+    const isWeekend = isSunday || isSaturday;
+    const officeIntervals = getOfficeIntervalsForDay(dow, officeCfg);
+
+    const roleSet = new Set<ChamCongRole>();
+    const deptSet = new Set<string>();
+    const hoSoSet = new Set<string>();
+    let ylCount = 0;
+    let thCount = 0;
+    let kqCount = 0;
+
+    const morningMins: number[] = [];
+    const afternoonMins: number[] = [];
+    const lunchMins: number[] = [];
+    const overtimeMinsList: number[] = [];
+
+    for (const ev of list) {
+      roleSet.add(ev.role);
+      if (ev.maKhoa) deptSet.add(ev.maKhoa);
+      if (ev.maLk) hoSoSet.add(ev.maLk);
+      if (ev.eventType === 'YL') ylCount++;
+      else if (ev.eventType === 'TH_YL') thCount++;
+      else if (ev.eventType === 'KQ') kqCount++;
+
+      if (ev.minuteOfDay < lunchMid) morningMins.push(ev.minuteOfDay);
+      else afternoonMins.push(ev.minuteOfDay);
+
+      if (ev.minuteOfDay > mEnd && ev.minuteOfDay < aStart) {
+        lunchMins.push(ev.minuteOfDay);
+      }
+      if (!isMinuteInOffice(ev.minuteOfDay, officeIntervals)) {
+        overtimeMinsList.push(ev.minuteOfDay);
+      }
+    }
+
+    const firstMinute = list[0].minuteOfDay;
+    const lastMinute = list[list.length - 1].minuteOfDay;
+
+    const segments: Array<[number, number]> = [];
+    if (morningMins.length > 0 && afternoonMins.length > 0 && lunchMins.length === 0) {
+      segments.push([morningMins[0], morningMins[morningMins.length - 1]]);
+      segments.push([afternoonMins[0], afternoonMins[afternoonMins.length - 1]]);
+    } else {
+      segments.push([firstMinute, lastMinute]);
+    }
+
+    let totalMinutes = 0;
+    let inOfficeMinutes = 0;
+    for (const [segS, segE] of segments) {
+      const segLen = Math.max(0, segE - segS);
+      totalMinutes += segLen;
+      for (const [oS, oE] of officeIntervals) {
+        inOfficeMinutes += overlapMinutes(segS, segE, oS, oE);
+      }
+    }
+    const overtimeMinutes = Math.max(0, totalMinutes - inOfficeMinutes);
+
+    const overtimeNotes: string[] = [];
+    if (officeIntervals.length === 0) {
+      overtimeNotes.push(isSunday ? 'Làm việc Chủ Nhật (Ngoài giờ HC)' : 'Làm việc Thứ 7 (Ngoài giờ HC)');
+    } else {
+      const early = overtimeMinsList.filter(m => m < mStart);
+      if (early.length > 0) {
+        overtimeNotes.push(`Sớm trước ${officeCfg.morningStart} (${minutesToHHMM(early[0])})`);
+      }
+      if (isSaturday && officeCfg.saturdayMode === 'MORNING_ONLY') {
+        const satAft = overtimeMinsList.filter(m => m > mEnd);
+        if (satAft.length > 0) {
+          overtimeNotes.push(`Chiều Thứ 7 (${minutesToHHMM(satAft[0])}–${minutesToHHMM(satAft[satAft.length - 1])})`);
+        }
+      } else {
+        if (lunchMins.length > 0) {
+          overtimeNotes.push(`Giờ nghỉ trưa (${minutesToHHMM(lunchMins[0])}–${minutesToHHMM(lunchMins[lunchMins.length - 1])})`);
+        }
+        const late = overtimeMinsList.filter(m => m > aEnd);
+        if (late.length > 0) {
+          overtimeNotes.push(`Sau ${officeCfg.afternoonEnd} (${minutesToHHMM(late[0])}–${minutesToHHMM(late[late.length - 1])})`);
+        }
+      }
+    }
+
+    const hasOvertime = overtimeMinutes > 0 || overtimeMinsList.length > 0;
+    let statusType: DailyStaffRecord['statusType'] = 'IN_OFFICE';
+    let statusLabel = 'Trong giờ HC';
+    if (officeIntervals.length === 0) {
+      statusType = 'WEEKEND_OVERTIME';
+      statusLabel = isSunday ? 'Chủ Nhật (Ngoài giờ)' : 'Thứ 7 (Ngoài giờ)';
+    } else if (hasOvertime) {
+      statusType = 'HAS_OVERTIME';
+      statusLabel = 'Có ngoài giờ HC';
+    }
+
+    const roles = Array.from(roleSet);
+    const roleLabel =
+      roles.length === 2
+        ? 'BS chỉ định & NV thực hiện'
+        : roles[0] === 'BS_CHI_DINH'
+        ? 'BS chỉ định'
+        : 'NV thực hiện';
+
+    const isDoctor = dirInfo ? dirInfo.isDoctor : roles.includes('BS_CHI_DINH');
+
+    dailyRecords.push({
+      key,
+      staffCode,
+      maNv: dirInfo?.maNv || '',
+      staffName: dirInfo?.tenNhanVien || '',
+      chucDanh: dirInfo?.chucDanh || (isDoctor ? 'Bác Sĩ' : 'Nhân viên'),
+      trinhDo: dirInfo?.trinhDo || '',
+      chucVu: dirInfo?.chucVu || '',
+      isDoctor,
+      inDirectory: Boolean(dirInfo),
+      roles,
+      roleLabel,
+      departments: Array.from(deptSet).sort(),
+      dateKey,
+      monthKey: firstEv.monthKey,
+      dayOfMonth: firstEv.dayOfMonth,
+      dayOfWeek: dow,
+      dayOfWeekLabel: DOW_LABELS[dow],
+      isWeekend,
+      isSaturday,
+      isSunday,
+      firstMinute,
+      lastMinute,
+      firstTime: minutesToHHMM(firstMinute),
+      lastTime: minutesToHHMM(lastMinute),
+      morningRange:
+        morningMins.length > 0
+          ? `${minutesToHHMM(morningMins[0])} - ${minutesToHHMM(morningMins[morningMins.length - 1])}`
+          : '',
+      afternoonRange:
+        afternoonMins.length > 0
+          ? `${minutesToHHMM(afternoonMins[0])} - ${minutesToHHMM(afternoonMins[afternoonMins.length - 1])}`
+          : '',
+      totalMinutes,
+      inOfficeMinutes,
+      overtimeMinutes,
+      ylCount,
+      thCount,
+      kqCount,
+      hoSoCount: hoSoSet.size,
+      hasOvertime,
+      statusType,
+      statusLabel,
+      overtimeNotes,
+      eventsCount: list.length,
+    });
+  }
+
+  dailyRecords.sort((a, b) => {
+    if (a.dateKey !== b.dateKey) return a.dateKey.localeCompare(b.dateKey);
+    return a.staffCode.localeCompare(b.staffCode);
+  });
+
+  // Tổng hợp theo từng nhân sự
+  const staffMap = new Map<string, DailyStaffRecord[]>();
+  for (const rec of dailyRecords) {
+    const normKey = normalizeCchnKey(rec.staffCode);
+    const arr = staffMap.get(normKey);
+    if (arr) arr.push(rec);
+    else staffMap.set(normKey, [rec]);
+  }
+
+  const staffSummaries: StaffMonthlySummary[] = [];
+  const includedNormKeys = new Set<string>();
+
+  for (const [normKey, recs] of staffMap.entries()) {
+    includedNormKeys.add(normKey);
+    const dirInfo = dirByCchn.get(normKey);
+    const firstRec = recs[0];
+    const roleSet = new Set<ChamCongRole>();
+    const deptSet = new Set<string>();
+    const dailyMap: Record<number, DailyStaffRecord> = {};
+    let earliestMin = 1440;
+    let latestMin = 0;
+    let totalMinutes = 0;
+    let inOfficeMinutes = 0;
+    let overtimeMinutes = 0;
+    let inOfficeOnlyDays = 0;
+    let overtimeDays = 0;
+    let weekendDays = 0;
+    let ylCount = 0;
+    let thCount = 0;
+    let kqCount = 0;
+    let hoSoCount = 0;
+
+    for (const r of recs) {
+      r.roles.forEach(rl => roleSet.add(rl));
+      r.departments.forEach(dp => deptSet.add(dp));
+      dailyMap[r.dayOfMonth] = r;
+      if (r.firstMinute < earliestMin) earliestMin = r.firstMinute;
+      if (r.lastMinute > latestMin) latestMin = r.lastMinute;
+      totalMinutes += r.totalMinutes;
+      inOfficeMinutes += r.inOfficeMinutes;
+      overtimeMinutes += r.overtimeMinutes;
+      if (r.hasOvertime) overtimeDays++;
+      else inOfficeOnlyDays++;
+      if (r.isWeekend) weekendDays++;
+      ylCount += r.ylCount;
+      thCount += r.thCount;
+      kqCount += r.kqCount;
+      hoSoCount += r.hoSoCount;
+    }
+
+    const roles = Array.from(roleSet);
+    const roleLabel =
+      roles.length === 2
+        ? 'BS chỉ định & NV thực hiện'
+        : roles[0] === 'BS_CHI_DINH'
+        ? 'BS chỉ định'
+        : 'NV thực hiện';
+    const isDoctor = dirInfo ? dirInfo.isDoctor : roles.includes('BS_CHI_DINH');
+
+    const workDatesList = recs.map(r => {
+      const [, m, d] = r.dateKey.split('-');
+      return `${d}/${m}`;
+    });
+
+    staffSummaries.push({
+      staffCode: dirInfo?.cchn || firstRec.staffCode,
+      maNv: dirInfo?.maNv || '',
+      staffName: dirInfo?.tenNhanVien || '',
+      chucDanh: dirInfo?.chucDanh || (isDoctor ? 'Bác Sĩ' : 'Nhân viên'),
+      trinhDo: dirInfo?.trinhDo || '',
+      chucVu: dirInfo?.chucVu || '',
+      isDoctor,
+      inDirectory: Boolean(dirInfo),
+      roles,
+      roleLabel,
+      departments: Array.from(deptSet).sort(),
+      totalWorkDays: recs.length,
+      inOfficeOnlyDays,
+      overtimeDays,
+      weekendDays,
+      workDatesList,
+      earliestTime: earliestMin < 1440 ? minutesToHHMM(earliestMin) : '',
+      latestTime: latestMin > 0 ? minutesToHHMM(latestMin) : '',
+      totalMinutes,
+      inOfficeMinutes,
+      overtimeMinutes,
+      ylCount,
+      thCount,
+      kqCount,
+      hoSoCount,
+      dailyMap,
+    });
+  }
+
+  // Nếu bật tùy chọn hiển thị cả nhân sự có CCHN trong danh sách NV nhưng chưa có dữ liệu XML3
+  if (includeDirectoryStaffWithZeroWork && staffDirectory.length > 0) {
+    for (const item of staffDirectory) {
+      const normKey = normalizeCchnKey(item.cchn);
+      if (!normKey || includedNormKeys.has(normKey)) continue;
+      if (roleFilter === 'BS_CHI_DINH' && !item.isDoctor) continue;
+      includedNormKeys.add(normKey);
+      staffSummaries.push({
+        staffCode: item.cchn,
+        maNv: item.maNv,
+        staffName: item.tenNhanVien,
+        chucDanh: item.chucDanh || (item.isDoctor ? 'Bác Sĩ' : 'Nhân viên'),
+        trinhDo: item.trinhDo,
+        chucVu: item.chucVu,
+        isDoctor: item.isDoctor,
+        inDirectory: true,
+        roles: [],
+        roleLabel: 'Chưa có lượt XML3',
+        departments: [],
+        totalWorkDays: 0,
+        inOfficeOnlyDays: 0,
+        overtimeDays: 0,
+        weekendDays: 0,
+        workDatesList: [],
+        earliestTime: '',
+        latestTime: '',
+        totalMinutes: 0,
+        inOfficeMinutes: 0,
+        overtimeMinutes: 0,
+        ylCount: 0,
+        thCount: 0,
+        kqCount: 0,
+        hoSoCount: 0,
+        dailyMap: {},
+      });
+    }
+  }
+
+  staffSummaries.sort((a, b) => {
+    // Ưu tiên người có ngày làm việc -> Bác sĩ -> Mã CCHN
+    if ((a.totalWorkDays > 0 ? 0 : 1) !== (b.totalWorkDays > 0 ? 0 : 1)) {
+      return a.totalWorkDays > 0 ? -1 : 1;
+    }
+    if (a.isDoctor !== b.isDoctor) return a.isDoctor ? -1 : 1;
+    return a.staffCode.localeCompare(b.staffCode);
+  });
+
+  return { dailyRecords, staffSummaries, availableMonths };
+}
+
+/**
+ * Xuất file Excel Chấm Công 3 sheet chuẩn đẹp bằng ExcelJS.
+ * - Đầy đủ: Chứng chỉ hành nghề, Tên nhân viên, Chức danh / Bác sĩ, Thời gian làm việc (100% tính theo giờ setup)
+ * - Thời gian xuất & ngày tháng dựa theo thời gian thực tế (`new Date()`).
+ */
+export async function exportChamCongWorkbook(params: {
+  dailyRecords: DailyStaffRecord[];
+  staffSummaries: StaffMonthlySummary[];
+  monthKey: string; // YYYY-MM
+  officeCfg: OfficeHoursConfig;
+  roleFilter: ChamCongRoleFilter;
+}): Promise<void> {
+  const { dailyRecords, staffSummaries, monthKey, officeCfg, roleFilter } = params;
+  const now = new Date();
+  const realTime = formatRealDateTime(now);
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Check Cham Cong XML3';
+  wb.created = now;
+
+  const [yearNum, monthNum] = monthKey
+    ? monthKey.split('-').map(Number)
+    : [now.getFullYear(), now.getMonth() + 1];
+  const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
+  const roleTitle =
+    roleFilter === 'BS_CHI_DINH'
+      ? 'BÁC SĨ CHỈ ĐỊNH (Y LỆNH)'
+      : roleFilter === 'NV_THUC_HIEN'
+      ? 'NHÂN VIÊN THỰC HIỆN (THỰC HIỆN & KẾT QUẢ)'
+      : 'BÁC SĨ CHỈ ĐỊNH & NHÂN VIÊN THỰC HIỆN';
+
+  const satLabel =
+    officeCfg.saturdayMode === 'OFF_DAY'
+      ? 'Thứ 7: Ngoài giờ cả ngày'
+      : officeCfg.saturdayMode === 'MORNING_ONLY'
+      ? 'Thứ 7: Làm sáng, chiều ngoài giờ'
+      : 'Thứ 7: Hành chính cả ngày';
+
+  const setupSummaryText = `Giờ hành chính (Setup): Sáng ${officeCfg.morningStart}–${officeCfg.morningEnd} | Chiều ${officeCfg.afternoonStart}–${officeCfg.afternoonEnd} | ${satLabel} | CN: ${officeCfg.sundayIsOvertime ? 'Ngoài giờ' : 'Hành chính'}  •  Thời gian xuất: ${realTime.fullDateTime}`;
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'CBD5E1' } },
+    left: { style: 'thin', color: { argb: 'CBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
+    right: { style: 'thin', color: { argb: 'CBD5E1' } },
+  };
+
+  // =========================================================================
+  // SHEET 1: BẢNG CHẤM CÔNG MA TRẬN THEO NGÀY TRONG THÁNG
+  // =========================================================================
+  const ws1 = wb.addWorksheet('ChamCong_TheoThang', {
+    views: [{ state: 'frozen', xSplit: 6, ySplit: 5 }],
+  });
+
+  const fixedHeaders1 = [
+    'STT',
+    'Chứng chỉ hành nghề',
+    'Mã NV',
+    'Tên nhân viên',
+    'Chức danh / Bác sĩ',
+    'Vai trò (XML3)',
+  ];
+  const tailHeaders1 = ['Tổng ngày làm', 'Ngày HC', 'Ngày có NG', 'Giờ trong HC', 'Giờ ngoài HC'];
+  const totalCols1 = fixedHeaders1.length + daysInMonth + tailHeaders1.length;
+
+  ws1.mergeCells(1, 1, 1, totalCols1);
+  ws1.getCell(1, 1).value = `BẢNG CHẤM CÔNG TỪ XML3 — THÁNG ${String(monthNum).padStart(2, '0')}/${yearNum} (${roleTitle})`;
+  ws1.getCell(1, 1).font = { name: 'Times New Roman', size: 14, bold: true, color: { argb: '1E3A8A' } };
+  ws1.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws1.getRow(1).height = 26;
+
+  ws1.mergeCells(2, 1, 2, totalCols1);
+  ws1.getCell(2, 1).value = setupSummaryText;
+  ws1.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
+  ws1.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws1.getRow(2).height = 18;
+
+  fixedHeaders1.forEach((h, idx) => {
+    const col = idx + 1;
+    ws1.mergeCells(4, col, 5, col);
+    const cell = ws1.getCell(4, col);
+    cell.value = h;
+    cell.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '1D4ED8' } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.border = thinBorder;
+    ws1.getCell(5, col).border = thinBorder;
+  });
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const col = fixedHeaders1.length + d;
+    const dow = new Date(yearNum, monthNum - 1, d).getDay();
+    const isWknd = dow === 0 || dow === 6;
+
+    const cTop = ws1.getCell(4, col);
+    cTop.value = String(d).padStart(2, '0');
+    cTop.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: isWknd ? 'B91C1C' : 'FFFFFF' } };
+    cTop.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isWknd ? 'FEE2E2' : '1D4ED8' } };
+    cTop.alignment = { horizontal: 'center', vertical: 'middle' };
+    cTop.border = thinBorder;
+
+    const cBot = ws1.getCell(5, col);
+    cBot.value = DOW_LABELS[dow];
+    cBot.font = { name: 'Times New Roman', size: 9, bold: true, color: { argb: isWknd ? 'B91C1C' : '1E3A8A' } };
+    cBot.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isWknd ? 'FEF2F2' : 'DBEAFE' } };
+    cBot.alignment = { horizontal: 'center', vertical: 'middle' };
+    cBot.border = thinBorder;
+  }
+
+  tailHeaders1.forEach((h, idx) => {
+    const col = fixedHeaders1.length + daysInMonth + 1 + idx;
+    ws1.mergeCells(4, col, 5, col);
+    const cell = ws1.getCell(4, col);
+    cell.value = h;
+    cell.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '0F766E' } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.border = thinBorder;
+    ws1.getCell(5, col).border = thinBorder;
+  });
+
+  ws1.getRow(4).height = 20;
+  ws1.getRow(5).height = 18;
+
+  staffSummaries.forEach((st, idx) => {
+    const rIdx = 6 + idx;
+    const row = ws1.getRow(rIdx);
+    row.height = 26;
+
+    const baseVals = [
+      idx + 1,
+      st.staffCode,
+      st.maNv || '',
+      st.staffName || '',
+      st.chucDanh || (st.isDoctor ? 'Bác Sĩ' : 'Nhân viên'),
+      st.roleLabel,
+    ];
+    baseVals.forEach((v, bIdx) => {
+      const c = row.getCell(bIdx + 1);
+      c.value = v;
+      c.font = { name: 'Times New Roman', size: 10, bold: bIdx === 1 || bIdx === 3 };
+      c.alignment = {
+        horizontal: bIdx === 0 || bIdx === 2 || bIdx === 5 ? 'center' : 'left',
+        vertical: 'middle',
+        wrapText: true,
+      };
+      c.border = thinBorder;
+    });
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const col = fixedHeaders1.length + d;
+      const cell = row.getCell(col);
+      const dow = new Date(yearNum, monthNum - 1, d).getDay();
+      const rec = st.dailyMap[d];
+
+      if (rec) {
+        const rangeTxt = rec.firstTime === rec.lastTime ? rec.firstTime : `${rec.firstTime}\n${rec.lastTime}`;
+        cell.value = rec.hasOvertime ? `${rangeTxt}\n(NG)` : rangeTxt;
+        cell.font = {
+          name: 'Times New Roman',
+          size: 8.5,
+          bold: rec.hasOvertime,
+          color: { argb: rec.statusType === 'WEEKEND_OVERTIME' ? '991B1B' : rec.hasOvertime ? '9A3412' : '065F46' },
+        };
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: {
+            argb:
+              rec.statusType === 'WEEKEND_OVERTIME'
+                ? 'FEE2E2'
+                : rec.hasOvertime
+                ? 'FFEDD5'
+                : 'DCFCE7',
+          },
+        };
+      } else {
+        cell.value = '';
+        if (dow === 0 || dow === 6) {
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'F8FAFC' } };
+        }
+      }
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.border = thinBorder;
+    }
+
+    const tailVals = [
+      st.totalWorkDays,
+      st.inOfficeOnlyDays,
+      st.overtimeDays,
+      roundHours(st.inOfficeMinutes),
+      roundHours(st.overtimeMinutes),
+    ];
+    tailVals.forEach((v, tIdx) => {
+      const col = fixedHeaders1.length + daysInMonth + 1 + tIdx;
+      const cell = row.getCell(col);
+      cell.value = v;
+      cell.font = { name: 'Times New Roman', size: 10, bold: tIdx === 0 || tIdx === 4 };
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      if (tIdx >= 3) cell.numFmt = '0.00';
+      cell.border = thinBorder;
+    });
+  });
+
+  // Dòng ngày tháng thực tế cuối Sheet 1
+  const footerRow1 = 6 + staffSummaries.length + 2;
+  ws1.mergeCells(footerRow1, totalCols1 - 6, footerRow1, totalCols1);
+  ws1.getCell(footerRow1, totalCols1 - 6).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
+  ws1.getCell(footerRow1, totalCols1 - 6).font = { name: 'Times New Roman', size: 10, italic: true };
+  ws1.getCell(footerRow1, totalCols1 - 6).alignment = { horizontal: 'center' };
+
+  [5, 20, 12, 24, 20, 20].forEach((w, i) => (ws1.getColumn(i + 1).width = w));
+  for (let d = 1; d <= daysInMonth; d++) ws1.getColumn(fixedHeaders1.length + d).width = 8.5;
+  for (let t = 1; t <= tailHeaders1.length; t++) ws1.getColumn(fixedHeaders1.length + daysInMonth + t).width = 12;
+
+  // =========================================================================
+  // SHEET 2: CHI TIẾT GIỜ LÀM VIỆC THEO NHÂN SỰ & NGÀY
+  // =========================================================================
+  const ws2 = wb.addWorksheet('ChiTiet_GioLamViec', {
+    views: [{ state: 'frozen', ySplit: 4 }],
+  });
+
+  const headers2 = [
+    'STT',
+    'Ngày',
+    'Thứ',
+    'Chứng chỉ hành nghề',
+    'Mã NV',
+    'Tên nhân viên',
+    'Chức danh / Bác sĩ',
+    'Vai trò (XML3)',
+    'Khoa',
+    'Từ giờ',
+    'Đến giờ',
+    'Khung sáng',
+    'Khung chiều',
+    'Lượt YL',
+    'Lượt TH',
+    'Lượt KQ',
+    'Số HS',
+    'Tổng giờ làm',
+    'Giờ trong HC',
+    'Giờ ngoài HC',
+    'Phân loại',
+    'Ghi chú ngoài giờ HC',
+  ];
+
+  ws2.mergeCells(1, 1, 1, headers2.length);
+  ws2.getCell(1, 1).value = `CHI TIẾT THỜI GIAN LÀM VIỆC THEO NGÀY — THÁNG ${String(monthNum).padStart(2, '0')}/${yearNum}`;
+  ws2.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: '1E3A8A' } };
+  ws2.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws2.getRow(1).height = 24;
+
+  ws2.mergeCells(2, 1, 2, headers2.length);
+  ws2.getCell(2, 1).value = setupSummaryText;
+  ws2.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
+  ws2.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws2.getRow(2).height = 18;
+
+  const hRow2 = ws2.getRow(4);
+  hRow2.height = 24;
+  headers2.forEach((h, i) => {
+    const c = hRow2.getCell(i + 1);
+    c.value = h;
+    c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '1D4ED8' } };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = thinBorder;
+  });
+
+  dailyRecords.forEach((rec, idx) => {
+    const [y, m, d] = rec.dateKey.split('-');
+    const row = ws2.getRow(5 + idx);
+    row.height = 20;
+    const vals = [
+      idx + 1,
+      `${d}/${m}/${y}`,
+      rec.dayOfWeekLabel,
+      rec.staffCode,
+      rec.maNv || '',
+      rec.staffName || '',
+      rec.chucDanh || (rec.isDoctor ? 'Bác Sĩ' : 'Nhân viên'),
+      rec.roleLabel,
+      rec.departments.join(', '),
+      rec.firstTime,
+      rec.lastTime,
+      rec.morningRange,
+      rec.afternoonRange,
+      rec.ylCount,
+      rec.thCount,
+      rec.kqCount,
+      rec.hoSoCount,
+      roundHours(rec.totalMinutes),
+      roundHours(rec.inOfficeMinutes),
+      roundHours(rec.overtimeMinutes),
+      rec.statusLabel,
+      rec.overtimeNotes.join('; '),
+    ];
+    vals.forEach((v, i) => {
+      const c = row.getCell(i + 1);
+      c.value = v;
+      c.font = { name: 'Times New Roman', size: 10, bold: i === 3 || i === 5 };
+      c.border = thinBorder;
+      if ([3, 5, 6, 7, 21].includes(i)) {
+        c.alignment = { horizontal: 'left', vertical: 'middle' };
+      } else {
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+      }
+      if ([17, 18, 19].includes(i)) c.numFmt = '0.00';
+      if (i === 20 && rec.hasOvertime) {
+        c.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: rec.statusType === 'WEEKEND_OVERTIME' ? 'FEE2E2' : 'FFEDD5' },
+        };
+        c.font = {
+          name: 'Times New Roman',
+          size: 10,
+          bold: true,
+          color: { argb: rec.statusType === 'WEEKEND_OVERTIME' ? '991B1B' : '9A3412' },
+        };
+      }
+    });
+  });
+
+  const widths2 = [5, 12, 6, 20, 12, 24, 20, 22, 10, 9, 9, 15, 15, 8, 8, 8, 8, 11, 12, 12, 18, 34];
+  widths2.forEach((w, i) => (ws2.getColumn(i + 1).width = w));
+
+  // =========================================================================
+  // SHEET 3: TỔNG HỢP THEO NHÂN SỰ
+  // =========================================================================
+  const ws3 = wb.addWorksheet('TongHop_NhanSu', {
+    views: [{ state: 'frozen', ySplit: 4 }],
+  });
+
+  const headers3 = [
+    'STT',
+    'Chứng chỉ hành nghề',
+    'Mã NV',
+    'Tên nhân viên',
+    'Chức danh / Bác sĩ',
+    'Chức vụ',
+    'Vai trò (XML3)',
+    'Khoa',
+    'Tổng ngày làm',
+    'Ngày trong HC',
+    'Ngày có NG',
+    'Ngày T7/CN',
+    'Sớm nhất',
+    'Muộn nhất',
+    'Tổng giờ làm',
+    'Giờ trong HC',
+    'Giờ ngoài HC',
+    'Lượt YL',
+    'Lượt TH',
+    'Lượt KQ',
+    'Danh sách ngày làm việc',
+  ];
+
+  ws3.mergeCells(1, 1, 1, headers3.length);
+  ws3.getCell(1, 1).value = `TỔNG HỢP CHẤM CÔNG THEO NHÂN SỰ — THÁNG ${String(monthNum).padStart(2, '0')}/${yearNum}`;
+  ws3.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: '0F766E' } };
+  ws3.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws3.getRow(1).height = 24;
+
+  ws3.mergeCells(2, 1, 2, headers3.length);
+  ws3.getCell(2, 1).value = setupSummaryText;
+  ws3.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
+  ws3.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws3.getRow(2).height = 18;
+
+  const hRow3 = ws3.getRow(4);
+  hRow3.height = 24;
+  headers3.forEach((h, i) => {
+    const c = hRow3.getCell(i + 1);
+    c.value = h;
+    c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '0F766E' } };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = thinBorder;
+  });
+
+  staffSummaries.forEach((st, idx) => {
+    const row = ws3.getRow(5 + idx);
+    row.height = 22;
+    const vals = [
+      idx + 1,
+      st.staffCode,
+      st.maNv || '',
+      st.staffName || '',
+      st.chucDanh || (st.isDoctor ? 'Bác Sĩ' : 'Nhân viên'),
+      st.chucVu || '',
+      st.roleLabel,
+      st.departments.join(', '),
+      st.totalWorkDays,
+      st.inOfficeOnlyDays,
+      st.overtimeDays,
+      st.weekendDays,
+      st.earliestTime,
+      st.latestTime,
+      roundHours(st.totalMinutes),
+      roundHours(st.inOfficeMinutes),
+      roundHours(st.overtimeMinutes),
+      st.ylCount,
+      st.thCount,
+      st.kqCount,
+      st.workDatesList.join(', '),
+    ];
+    vals.forEach((v, i) => {
+      const c = row.getCell(i + 1);
+      c.value = v;
+      c.font = { name: 'Times New Roman', size: 10, bold: i === 1 || i === 3 || i === 8 };
+      c.border = thinBorder;
+      c.alignment = {
+        horizontal: [1, 3, 4, 5, 6, 20].includes(i) ? 'left' : 'center',
+        vertical: 'middle',
+        wrapText: i === 20,
+      };
+      if ([14, 15, 16].includes(i)) c.numFmt = '0.00';
+    });
+  });
+
+  const widths3 = [5, 20, 12, 24, 20, 14, 22, 10, 11, 11, 11, 10, 10, 10, 12, 12, 12, 9, 9, 9, 34];
+  widths3.forEach((w, i) => (ws3.getColumn(i + 1).width = w));
+
+  // Xuất file tải xuống kèm ngày giờ xuất thực tế
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `ChamCong_XML3_T${String(monthNum).padStart(2, '0')}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
