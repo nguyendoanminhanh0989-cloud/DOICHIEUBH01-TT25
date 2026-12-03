@@ -599,6 +599,37 @@ function isMinuteInOffice(minute: number, intervals: Array<[number, number]>): b
 }
 
 /**
+ * Trả về các đoạn ngoài giờ thực tế [ovS, ovE] (ovE > ovS) bằng cách lấy
+ * hiệu tập hợp giữa các phân đoạn làm việc và các khung giờ hành chính.
+ */
+function subtractIntervals(
+  segments: Array<[number, number]>,
+  officeIntervals: Array<[number, number]>
+): Array<[number, number]> {
+  const sortedOffice = [...officeIntervals]
+    .filter(([s, e]) => e > s)
+    .sort((a, b) => a[0] - b[0]);
+
+  const out: Array<[number, number]> = [];
+  for (const [segS, segE] of segments) {
+    if (segE <= segS) continue;
+    let cursor = segS;
+    for (const [oS, oE] of sortedOffice) {
+      if (oE <= cursor) continue;
+      if (oS >= segE) break;
+      if (oS > cursor) {
+        out.push([cursor, Math.min(oS, segE)]);
+      }
+      cursor = Math.max(cursor, Math.min(oE, segE));
+    }
+    if (cursor < segE) {
+      out.push([cursor, segE]);
+    }
+  }
+  return out;
+}
+
+/**
  * Tổng hợp dữ liệu chấm công 100% dựa trên cấu hình thời gian setup & danh sách nhân viên đã import.
  */
 export function computeAttendanceReport(
@@ -696,24 +727,30 @@ export function computeAttendanceReport(
     const firstMinute = list[0].minuteOfDay;
     const lastMinute = list[list.length - 1].minuteOfDay;
 
-    // Phân đoạn hoạt động theo từng khung (Sáng / Trưa / Chiều) để KHÔNG bao giờ tính nhầm khoảng trống nghỉ trưa thành giờ làm việc hay giờ ngoài HC
+    // Chia các mốc hoạt động trong ngày thành các phân đoạn liên tục hợp lý dựa trên lunchMid:
+    // - Nếu chỉ có sáng hoặc chiều: 1 đoạn [first, last]
+    // - Nếu có cả sáng và chiều và khoảng trống qua lunchMid <= 30p (làm xuyên trưa): nối thành 1 đoạn
+    // - Nếu khoảng trống qua lunchMid > 30p: giữ 2 đoạn Sáng & Chiều tách biệt (không cộng nhầm giờ nghỉ trưa)
     const segments: Array<[number, number]> = [];
-    const strictMorning = list.filter(ev => ev.minuteOfDay <= mEnd).map(ev => ev.minuteOfDay);
-    const strictLunch = list
-      .filter(ev => ev.minuteOfDay > mEnd && ev.minuteOfDay < aStart)
-      .map(ev => ev.minuteOfDay);
-    const strictAfternoon = list.filter(ev => ev.minuteOfDay >= aStart).map(ev => ev.minuteOfDay);
+    const morningGroup = list.filter(ev => ev.minuteOfDay < lunchMid).map(ev => ev.minuteOfDay);
+    const afternoonGroup = list.filter(ev => ev.minuteOfDay >= lunchMid).map(ev => ev.minuteOfDay);
 
-    if (strictMorning.length > 0) {
-      segments.push([strictMorning[0], strictMorning[strictMorning.length - 1]]);
-    }
-    if (strictLunch.length > 0) {
-      segments.push([strictLunch[0], strictLunch[strictLunch.length - 1]]);
-    }
-    if (strictAfternoon.length > 0) {
-      segments.push([strictAfternoon[0], strictAfternoon[strictAfternoon.length - 1]]);
-    }
-    if (segments.length === 0) {
+    if (morningGroup.length > 0 && afternoonGroup.length > 0) {
+      const mFirst = morningGroup[0];
+      const mLast = morningGroup[morningGroup.length - 1];
+      const aFirst = afternoonGroup[0];
+      const aLast = afternoonGroup[afternoonGroup.length - 1];
+      if (aFirst - mLast <= 30) {
+        segments.push([mFirst, aLast]);
+      } else {
+        segments.push([mFirst, mLast]);
+        segments.push([aFirst, aLast]);
+      }
+    } else if (morningGroup.length > 0) {
+      segments.push([morningGroup[0], morningGroup[morningGroup.length - 1]]);
+    } else if (afternoonGroup.length > 0) {
+      segments.push([afternoonGroup[0], afternoonGroup[afternoonGroup.length - 1]]);
+    } else {
       segments.push([firstMinute, lastMinute]);
     }
 
@@ -726,61 +763,43 @@ export function computeAttendanceReport(
         inOfficeMinutes += overlapMinutes(segS, segE, oS, oE);
       }
     }
-    const overtimeMinutes = Math.max(0, totalMinutes - inOfficeMinutes);
 
-    // Xác định chính xác từng khung giờ ngoài giờ hành chính ("từ mấy giờ đến mấy giờ, ngày nào")
+    // Trích xuất chính xác các khung ngoài giờ hành chính bằng hiệu tập hợp (segments \ officeIntervals)
+    const ovIntervals = subtractIntervals(segments, officeIntervals);
+    const overtimeMinutes = ovIntervals.reduce((sum, [s, e]) => sum + (e - s), 0);
+
     const [, mmStr, ddStr] = dateKey.split('-');
     const dateShort = `${ddStr}/${mmStr} (${DOW_LABELS[dow]})`;
     const overtimeRanges: string[] = [];
     const overtimeNotes: string[] = [];
 
-    if (officeIntervals.length === 0) {
-      const rangeStr = firstMinute === lastMinute
-        ? minutesToHHMM(firstMinute)
-        : `${minutesToHHMM(firstMinute)}–${minutesToHHMM(lastMinute)}`;
-      overtimeRanges.push(rangeStr);
-      overtimeNotes.push(
-        `${dateShort}: ${rangeStr} (${isSunday ? 'Chủ Nhật' : 'Thứ 7'})`
-      );
-    } else {
-      // 1. Sớm trước giờ bắt đầu sáng
-      const early = overtimeMinsList.filter(m => m < mStart);
-      if (early.length > 0) {
-        const eStart = early[0];
-        const eEnd = Math.min(lastMinute, mStart);
-        const r = eStart === eEnd ? minutesToHHMM(eStart) : `${minutesToHHMM(eStart)}–${minutesToHHMM(eEnd)}`;
-        overtimeRanges.push(r);
-        overtimeNotes.push(`${dateShort}: ${r} (Sớm trước ${officeCfg.morningStart})`);
+    const classifyOvertimeReason = (ovS: number, ovE: number): string => {
+      if (officeIntervals.length === 0) {
+        return isSunday ? 'Chủ Nhật' : 'Thứ 7';
       }
+      if (ovE <= mStart) return `Sớm trước ${officeCfg.morningStart}`;
+      if (isSaturday && officeCfg.saturdayMode === 'MORNING_ONLY' && ovS >= mEnd) {
+        return `Chiều T7 sau ${officeCfg.morningEnd}`;
+      }
+      if (ovS >= mEnd && ovE <= aStart) return 'Nghỉ trưa';
+      if (ovS >= aEnd) return `Sau ${officeCfg.afternoonEnd}`;
+      return 'Ngoài giờ HC';
+    };
 
-      if (isSaturday && officeCfg.saturdayMode === 'MORNING_ONLY') {
-        // Thứ 7 chỉ làm sáng -> mọi hoạt động sau morningEnd đều là ngoài giờ chiều T7
-        const satAft = overtimeMinsList.filter(m => m > mEnd);
-        if (satAft.length > 0) {
-          const sStart = satAft[0];
-          const sEnd = satAft[satAft.length - 1];
-          const r = sStart === sEnd ? minutesToHHMM(sStart) : `${minutesToHHMM(sStart)}–${minutesToHHMM(sEnd)}`;
-          overtimeRanges.push(r);
-          overtimeNotes.push(`${dateShort}: ${r} (Chiều T7 sau ${officeCfg.morningEnd})`);
-        }
-      } else {
-        // 2. Giờ nghỉ trưa (chỉ tính nếu người dùng bật lunchIsOvertime)
-        if (officeCfg.lunchIsOvertime && lunchMins.length > 0) {
-          const lStart = lunchMins[0];
-          const lEnd = lunchMins[lunchMins.length - 1];
-          const r = lStart === lEnd ? minutesToHHMM(lStart) : `${minutesToHHMM(lStart)}–${minutesToHHMM(lEnd)}`;
-          overtimeRanges.push(r);
-          overtimeNotes.push(`${dateShort}: ${r} (Nghỉ trưa)`);
-        }
+    for (const [ovS, ovE] of ovIntervals) {
+      const rangeStr = `${minutesToHHMM(ovS)}–${minutesToHHMM(ovE)}`;
+      overtimeRanges.push(rangeStr);
+      overtimeNotes.push(`${dateShort}: ${rangeStr} (${classifyOvertimeReason(ovS, ovE)})`);
+    }
 
-        // 3. Sau giờ kết thúc chiều
-        const late = overtimeMinsList.filter(m => m > aEnd);
-        if (late.length > 0) {
-          const lStart = Math.max(firstMinute, aEnd);
-          const lEnd = late[late.length - 1];
-          const r = lStart === lEnd ? minutesToHHMM(lEnd) : `${minutesToHHMM(lStart)}–${minutesToHHMM(lEnd)}`;
-          overtimeRanges.push(r);
-          overtimeNotes.push(`${dateShort}: ${r} (Sau ${officeCfg.afternoonEnd})`);
+    // Xử lý mốc đơn lẻ nằm ngoài giờ HC nhưng đoạn có độ dài 0p (chưa thuộc bất kỳ ovInterval nào)
+    for (const m of overtimeMinsList) {
+      const covered = ovIntervals.some(([s, e]) => m >= s && m <= e);
+      if (!covered) {
+        const tStr = minutesToHHMM(m);
+        if (!overtimeRanges.includes(tStr)) {
+          overtimeRanges.push(tStr);
+          overtimeNotes.push(`${dateShort}: ${tStr} (${classifyOvertimeReason(m, m)}, 1 mốc đơn lẻ)`);
         }
       }
     }
@@ -856,8 +875,9 @@ export function computeAttendanceReport(
   }
 
   dailyRecords.sort((a, b) => {
-    if (a.dateKey !== b.dateKey) return a.dateKey.localeCompare(b.dateKey);
-    return a.staffCode.localeCompare(b.staffCode);
+    if (a.isDoctor !== b.isDoctor) return a.isDoctor ? -1 : 1;
+    if (a.staffCode !== b.staffCode) return a.staffCode.localeCompare(b.staffCode);
+    return a.dateKey.localeCompare(b.dateKey);
   });
 
   // Tổng hợp theo từng nhân sự
@@ -1086,6 +1106,7 @@ export function buildChamCongWorkbook(params: {
   const addMonthlyMatrixSheet = (
     sheetName: string,
     title: string,
+    scopeText: string,
     summaries: StaffMonthlySummary[],
     headerColorHex: string
   ) => {
@@ -1118,7 +1139,7 @@ export function buildChamCongWorkbook(params: {
     ws.getRow(1).height = 26;
 
     ws.mergeCells(2, 1, 2, totalCols);
-    ws.getCell(2, 1).value = setupSummaryText;
+    ws.getCell(2, 1).value = `${scopeText}  •  ${setupSummaryText}`;
     ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
     ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(2).height = 18;
@@ -1173,7 +1194,8 @@ export function buildChamCongWorkbook(params: {
     summaries.forEach((st, idx) => {
       const rIdx = 6 + idx;
       const row = ws.getRow(rIdx);
-      row.height = 28;
+      const ovDetailsText = st.overtimeDetailsList.join('; ');
+      row.height = Math.max(38, 14 + Math.ceil((ovDetailsText.length || 1) / 36) * 14);
 
       const baseVals = [
         idx + 1,
@@ -1276,6 +1298,7 @@ export function buildChamCongWorkbook(params: {
   const addDailyDetailsSheet = (
     sheetName: string,
     title: string,
+    scopeText: string,
     records: DailyStaffRecord[],
     headerColorHex: string
   ) => {
@@ -1315,7 +1338,7 @@ export function buildChamCongWorkbook(params: {
     ws.getRow(1).height = 24;
 
     ws.mergeCells(2, 1, 2, headers.length);
-    ws.getCell(2, 1).value = setupSummaryText;
+    ws.getCell(2, 1).value = `${scopeText}  •  ${setupSummaryText}`;
     ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
     ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(2).height = 18;
@@ -1334,7 +1357,8 @@ export function buildChamCongWorkbook(params: {
     records.forEach((rec, idx) => {
       const [y, m, d] = rec.dateKey.split('-');
       const row = ws.getRow(5 + idx);
-      row.height = 20;
+      const ovNotesText = rec.overtimeNotes.join('; ');
+      row.height = Math.max(22, 10 + Math.ceil((ovNotesText.length || 1) / 34) * 13);
       const vals = [
         idx + 1,
         `${d}/${m}/${y}`,
@@ -1394,6 +1418,7 @@ export function buildChamCongWorkbook(params: {
   addMonthlyMatrixSheet(
     '1_ChamCong_TatCa',
     `BẢNG CHẤM CÔNG TẤT CẢ NHÂN SỰ — THÁNG ${mmPad}/${yearNum}`,
+    'Phạm vi: TẤT CẢ (BS chỉ định + NV thực hiện)',
     repAll.staffSummaries,
     '1D4ED8'
   );
@@ -1402,6 +1427,7 @@ export function buildChamCongWorkbook(params: {
   addMonthlyMatrixSheet(
     '2_BS_ChiDinh_TheoThang',
     `BẢNG CHẤM CÔNG BÁC SĨ CHỈ ĐỊNH (Y LỆNH) — THÁNG ${mmPad}/${yearNum}`,
+    'Phạm vi: RIÊNG BÁC SĨ CHỈ ĐỊNH (Chỉ tính từ NGAY_YL / NGAYGIO_YL)',
     repBs.staffSummaries,
     '1E40AF'
   );
@@ -1410,6 +1436,7 @@ export function buildChamCongWorkbook(params: {
   addMonthlyMatrixSheet(
     '3_NV_ThucHien_TheoThang',
     `BẢNG CHẤM CÔNG NHÂN VIÊN THỰC HIỆN (TH/KQ) — THÁNG ${mmPad}/${yearNum}`,
+    'Phạm vi: RIÊNG NHÂN VIÊN THỰC HIỆN (Chỉ tính từ NGAY_TH_YL & NGAY_KQ)',
     repNv.staffSummaries,
     '6D28D9'
   );
@@ -1418,6 +1445,7 @@ export function buildChamCongWorkbook(params: {
   addDailyDetailsSheet(
     '4_NgoaiGio_HanhChinh',
     `DANH SÁCH LÀM VIỆC NGOÀI GIỜ HÀNH CHÍNH — THÁNG ${mmPad}/${yearNum}`,
+    'Phạm vi: TẤT CẢ (BS chỉ định + NV thực hiện)',
     overtimeDaily,
     'B45309'
   );
@@ -1426,6 +1454,7 @@ export function buildChamCongWorkbook(params: {
   addDailyDetailsSheet(
     '5_ChiTiet_TheoNgay',
     `CHI TIẾT THỜI GIAN LÀM VIỆC THEO NGÀY — THÁNG ${mmPad}/${yearNum}`,
+    'Phạm vi: TẤT CẢ (BS chỉ định + NV thực hiện)',
     repAll.dailyRecords,
     '1D4ED8'
   );
@@ -1467,7 +1496,7 @@ export function buildChamCongWorkbook(params: {
   ws6.getRow(1).height = 24;
 
   ws6.mergeCells(2, 1, 2, headers6.length);
-  ws6.getCell(2, 1).value = setupSummaryText;
+  ws6.getCell(2, 1).value = `Phạm vi: TẤT CẢ (BS chỉ định + NV thực hiện)  •  ${setupSummaryText}`;
   ws6.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
   ws6.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
   ws6.getRow(2).height = 18;
@@ -1485,7 +1514,9 @@ export function buildChamCongWorkbook(params: {
 
   repAll.staffSummaries.forEach((st, idx) => {
     const row = ws6.getRow(5 + idx);
-    row.height = 22;
+    const workText = st.workDatesList.join(', ');
+    const ovText = st.overtimeDetailsList.join('; ');
+    row.height = Math.max(24, 10 + Math.ceil(Math.max(workText.length / 26, ovText.length / 36, 1)) * 13);
     const vals = [
       idx + 1,
       st.staffCode,
