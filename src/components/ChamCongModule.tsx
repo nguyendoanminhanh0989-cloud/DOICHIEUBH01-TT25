@@ -40,6 +40,7 @@ import {
   normalizeDvktGroupCode,
   getDvktGroupName,
   normalizeCchnKey,
+  getEffectiveWorkDays,
   parseAttendanceFile,
   parseStaffDirectoryExcel,
   computeAttendanceReport,
@@ -78,6 +79,15 @@ const formatMoneyVn = (val: number): string => {
 };
 
 const DOW_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+const WEEKDAY_CHECKBOXES: Array<{ dow: number; short: string; label: string }> = [
+  { dow: 1, short: 'T2', label: 'Thứ 2' },
+  { dow: 2, short: 'T3', label: 'Thứ 3' },
+  { dow: 3, short: 'T4', label: 'Thứ 4' },
+  { dow: 4, short: 'T5', label: 'Thứ 5' },
+  { dow: 5, short: 'T6', label: 'Thứ 6' },
+  { dow: 6, short: 'T7', label: 'Thứ 7' },
+  { dow: 0, short: 'CN', label: 'Chủ Nhật' },
+];
 const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
 const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
 
@@ -406,6 +416,25 @@ export default function ChamCongModule() {
     };
   }, [filteredSummaries, filteredDaily]);
 
+  const effectiveWorkDays = useMemo(() => getEffectiveWorkDays(officeCfg), [officeCfg]);
+
+  const toggleWorkDay = (dow: number) => {
+    const nextSet = new Set(effectiveWorkDays);
+    if (nextSet.has(dow)) nextSet.delete(dow);
+    else nextSet.add(dow);
+    const nextWorkDays = [1, 2, 3, 4, 5, 6, 0].filter(d => nextSet.has(d));
+    const nextSaturdayMode: SaturdayMode = !nextSet.has(6)
+      ? 'OFF_DAY'
+      : officeCfg.saturdayMode === 'OFF_DAY'
+        ? 'FULL_WORKDAY'
+        : officeCfg.saturdayMode;
+    updateOfficeCfg({
+      workDays: nextWorkDays,
+      sundayIsOvertime: !nextSet.has(0),
+      saturdayMode: nextSaturdayMode,
+    });
+  };
+
   const monthDaysInfo = useMemo(() => {
     const now = new Date();
     if (!activeMonth) {
@@ -416,10 +445,10 @@ export default function ChamCongModule() {
     const days = [];
     for (let d = 1; d <= count; d++) {
       const dow = new Date(y, m - 1, d).getDay();
-      days.push({ day: d, dow, isWeekend: dow === 0 || dow === 6 });
+      days.push({ day: d, dow, isWeekend: !effectiveWorkDays.has(dow) });
     }
     return { year: y, month: m, days };
-  }, [activeMonth]);
+  }, [activeMonth, effectiveWorkDays]);
 
   const dvktBaseReport = useMemo(() => {
     return computeDvktReport(dvktRecords, staffDirectory, dvktRole, activeMonth || undefined);
@@ -730,7 +759,7 @@ export default function ChamCongModule() {
             </div>
             <div>
               <h2 className="text-base font-black text-slate-900 tracking-tight">
-                CHECK CHẤM CÔNG & DOANH THU TỪ XML3 + THUỐC (XML2)
+                CHẤM CÔNG VÀ DOANH THU (XML 2 + XML 3)
               </h2>
               <p className="text-xs text-slate-500">
                 100% tính theo giờ Setup (Sáng <b>{officeCfg.morningStart}–{officeCfg.morningEnd}</b> • Chiều{' '}
@@ -1065,37 +1094,81 @@ export default function ChamCongModule() {
               </div>
             </div>
 
-            {/* Quy định Thứ 7, Chủ Nhật & Giờ nghỉ trưa */}
+            {/* Quy định 7 ngày làm việc hành chính & Ngoài giờ */}
             <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-3">
-              <div className="text-xs font-black text-amber-900 uppercase">
-                Khung NGOÀI giờ hành chính & Cuối tuần
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <div className="text-xs font-black text-amber-900 uppercase">
+                  Ngày làm việc hành chính (7 ngày) &amp; Ngoài giờ
+                </div>
+                <span className="text-[10.5px] font-bold text-amber-800">
+                  Tích = Giờ HC • Bỏ tích = Nghỉ (NG cả ngày)
+                </span>
               </div>
 
               <div className="space-y-2.5 text-xs">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Quy định ngày Thứ 7</label>
-                  <select
-                    value={officeCfg.saturdayMode}
-                    onChange={e => updateOfficeCfg({ saturdayMode: e.target.value as SaturdayMode })}
-                    className="w-full px-3 py-2 bg-white border border-amber-300 rounded-lg font-bold text-slate-800"
-                  >
-                    <option value="MORNING_ONLY">Thứ 7 làm hành chính Ca Sáng ({officeCfg.morningStart}–{officeCfg.morningEnd}), Chiều tính Ngoài giờ</option>
-                    <option value="OFF_DAY">Thứ 7 tính Ngoài giờ hành chính cả ngày</option>
-                    <option value="FULL_WORKDAY">Thứ 7 tính Giờ hành chính cả ngày (Sáng + Chiều)</option>
-                  </select>
+                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                    {WEEKDAY_CHECKBOXES.map(day => {
+                      const isChecked = effectiveWorkDays.has(day.dow);
+                      return (
+                        <label
+                          key={day.dow}
+                          className={cn(
+                            'flex flex-col items-center justify-center gap-1 px-1.5 py-2 rounded-lg border cursor-pointer select-none transition text-center',
+                            isChecked
+                              ? 'bg-emerald-50 border-emerald-400 text-emerald-900 shadow-2xs'
+                              : 'bg-rose-50/70 border-rose-200 text-rose-700 hover:border-rose-300'
+                          )}
+                          title={
+                            isChecked
+                              ? `${day.label}: Tính Giờ hành chính (bấm để đổi thành Ngày nghỉ)`
+                              : `${day.label}: Ngày nghỉ — tính Ngoài giờ cả ngày (bấm để tích Giờ hành chính)`
+                          }
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleWorkDay(day.dow)}
+                            className="rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                          />
+                          <span className="text-[11px] font-black leading-none">{day.label}</span>
+                          <span
+                            className={cn(
+                              'text-[9.5px] font-bold leading-none',
+                              isChecked ? 'text-emerald-700' : 'text-rose-600'
+                            )}
+                          >
+                            {isChecked
+                              ? day.dow === 6 && officeCfg.saturdayMode === 'MORNING_ONLY'
+                                ? 'Sáng HC'
+                                : 'Giờ HC'
+                              : 'Ngoài giờ'}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer select-none pt-1">
-                  <input
-                    type="checkbox"
-                    checked={officeCfg.sundayIsOvertime}
-                    onChange={e => updateOfficeCfg({ sundayIsOvertime: e.target.checked })}
-                    className="rounded text-amber-600 focus:ring-amber-500"
-                  />
-                  Chủ Nhật tính Ngoài giờ hành chính cả ngày
-                </label>
+                {effectiveWorkDays.has(6) && (
+                  <div className="bg-white/80 border border-amber-200 rounded-lg px-2.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-slate-700">Chế độ ngày Thứ 7 (đang tích HC):</span>
+                    <select
+                      value={officeCfg.saturdayMode === 'OFF_DAY' ? 'FULL_WORKDAY' : officeCfg.saturdayMode}
+                      onChange={e => updateOfficeCfg({ saturdayMode: e.target.value as SaturdayMode })}
+                      className="px-2.5 py-1 bg-white border border-amber-300 rounded-lg font-bold text-slate-800 text-xs outline-none cursor-pointer"
+                    >
+                      <option value="MORNING_ONLY">
+                        Làm hành chính Ca Sáng ({officeCfg.morningStart}–{officeCfg.morningEnd}), Chiều Ngoài giờ
+                      </option>
+                      <option value="FULL_WORKDAY">
+                        Làm Giờ hành chính cả ngày (Sáng + Chiều)
+                      </option>
+                    </select>
+                  </div>
+                )}
 
-                <label className="flex items-start gap-2 font-bold text-slate-800 cursor-pointer select-none">
+                <label className="flex items-start gap-2 font-bold text-slate-800 cursor-pointer select-none pt-0.5">
                   <input
                     type="checkbox"
                     checked={officeCfg.lunchIsOvertime}
@@ -1126,16 +1199,19 @@ export default function ChamCongModule() {
                   <span className="px-2 py-0.5 rounded bg-white border border-amber-300 font-mono font-bold">
                     Tối: sau {officeCfg.afternoonEnd}
                   </span>
-                  {officeCfg.saturdayMode !== 'FULL_WORKDAY' && (
+                  {effectiveWorkDays.has(6) && officeCfg.saturdayMode === 'MORNING_ONLY' && (
                     <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-300 text-rose-800 font-bold">
-                      {officeCfg.saturdayMode === 'OFF_DAY' ? 'Cả ngày T7' : 'Chiều T7'}
+                      Chiều T7
                     </span>
                   )}
-                  {officeCfg.sundayIsOvertime && (
-                    <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-300 text-rose-800 font-bold">
-                      Cả ngày CN
+                  {WEEKDAY_CHECKBOXES.filter(d => !effectiveWorkDays.has(d.dow)).map(d => (
+                    <span
+                      key={d.dow}
+                      className="px-2 py-0.5 rounded bg-rose-50 border border-rose-300 text-rose-800 font-bold"
+                    >
+                      Cả ngày {d.short}
                     </span>
-                  )}
+                  ))}
                 </div>
               </div>
             </div>

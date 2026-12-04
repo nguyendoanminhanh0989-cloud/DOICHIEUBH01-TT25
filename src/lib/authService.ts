@@ -70,7 +70,7 @@ export const ALL_MODULES: { id: AppModuleId; label: string }[] = [
   { id: 'CHUNG_TU', label: 'Hồ sơ Chứng từ TT25' },
   { id: 'XML_3176', label: 'Đọc & Ký XML 3176' },
   { id: 'KHAM_SUC_KHOE', label: 'Khám Sức Khỏe' },
-  { id: 'CHAM_CONG', label: 'Check Chấm Công (XML3)' },
+  { id: 'CHAM_CONG', label: 'Chấm Công và Doanh Thu (XML 2 + XML 3)' },
 ];
 
 export function normalizeAllowedModules(raw: unknown, defaultAll = false): AppModuleId[] {

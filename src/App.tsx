@@ -2018,8 +2018,8 @@ export default function App() {
                 },
                 {
                   id: 'CHAM_CONG' as AppModuleId,
-                  label: 'CHẤM CÔNG',
-                  badge: 'XML3',
+                  label: 'CHẤM CÔNG VÀ DOANH THU',
+                  badge: 'XML 2 + XML 3',
                   activeCls: 'bg-teal-600 text-white border-teal-600 shadow-xs',
                   idleCls: 'bg-white text-slate-600 border-slate-300 hover:bg-teal-50 hover:border-teal-300',
                   badgeIdleCls: 'bg-teal-50 text-teal-700 border-teal-200',
@@ -2297,9 +2297,9 @@ export default function App() {
                 ) : (
                   <Lock className="w-5 h-5 text-rose-400 shrink-0" />
                 )}
-                <span className={!canUserAccessModule(currentUser, 'CHAM_CONG') ? 'line-through' : undefined}>CHECK CHẤM CÔNG</span>
+                <span className={!canUserAccessModule(currentUser, 'CHAM_CONG') ? 'line-through' : undefined}>CHẤM CÔNG VÀ DOANH THU</span>
                 <span className={cn("text-[10px] px-2 py-0.5 rounded font-bold", canUserAccessModule(currentUser, 'CHAM_CONG') ? "bg-white/20" : "bg-rose-500/80 text-white")}>
-                  {canUserAccessModule(currentUser, 'CHAM_CONG') ? 'XML3' : 'Khóa quyền'}
+                  {canUserAccessModule(currentUser, 'CHAM_CONG') ? 'XML 2 + XML 3' : 'Khóa quyền'}
                 </span>
               </button>
             </div>

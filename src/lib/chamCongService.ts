@@ -13,6 +13,7 @@ export interface OfficeHoursConfig {
   lunchIsOvertime: boolean; // false = 07:00-17:00 trong ngày HC không báo ngoài giờ trưa; true = tính riêng khung nghỉ trưa là ngoài giờ
   saturdayMode: SaturdayMode;
   sundayIsOvertime: boolean;
+  workDays?: number[];      // Các ngày làm giờ hành chính trong tuần (0=CN, 1=T2, 2=T3, 3=T4, 4=T5, 5=T6, 6=T7)
 }
 
 export const DEFAULT_OFFICE_HOURS: OfficeHoursConfig = {
@@ -23,6 +24,7 @@ export const DEFAULT_OFFICE_HOURS: OfficeHoursConfig = {
   lunchIsOvertime: false,
   saturdayMode: 'MORNING_ONLY',
   sundayIsOvertime: true,
+  workDays: [1, 2, 3, 4, 5, 6],
 };
 
 export interface StaffDirectoryItem {
@@ -1005,6 +1007,21 @@ function parseXml3FromXmlText(xmlText: string): Array<Record<string, any>> {
 }
 
 const DOW_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+const DOW_FULL_LABELS = ['Chủ Nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+
+/**
+ * Lấy tập các thứ (0=CN..6=T7) được cấu hình là ngày làm việc hành chính.
+ * Tương thích ngược nếu `workDays` chưa được thiết lập.
+ */
+export function getEffectiveWorkDays(cfg: OfficeHoursConfig): Set<number> {
+  if (Array.isArray(cfg.workDays)) {
+    return new Set(cfg.workDays);
+  }
+  const set = new Set<number>([1, 2, 3, 4, 5]);
+  if (cfg.saturdayMode !== 'OFF_DAY') set.add(6);
+  if (!cfg.sundayIsOvertime) set.add(0);
+  return set;
+}
 
 function getDayOfWeek(dateKey: string): number {
   const [y, m, d] = dateKey.split('-').map(Number);
@@ -1015,6 +1032,11 @@ function getOfficeIntervalsForDay(
   dayOfWeek: number,
   cfg: OfficeHoursConfig
 ): Array<[number, number]> {
+  const workDays = getEffectiveWorkDays(cfg);
+  if (!workDays.has(dayOfWeek)) {
+    return [];
+  }
+
   const mStart = parseHHMMToMinutes(cfg.morningStart, 420);
   const mEnd = parseHHMMToMinutes(cfg.morningEnd, 690);
   const aStart = parseHHMMToMinutes(cfg.afternoonStart, 810);
@@ -1023,13 +1045,8 @@ function getOfficeIntervalsForDay(
     ? [[mStart, mEnd], [aStart, aEnd]]
     : [[mStart, aEnd]];
 
-  if (dayOfWeek === 0) {
-    return cfg.sundayIsOvertime ? [] : fullDayIntervals;
-  }
-  if (dayOfWeek === 6) {
-    if (cfg.saturdayMode === 'OFF_DAY') return [];
-    if (cfg.saturdayMode === 'MORNING_ONLY') return [[mStart, mEnd]];
-    return fullDayIntervals;
+  if (dayOfWeek === 6 && cfg.saturdayMode === 'MORNING_ONLY') {
+    return [[mStart, mEnd]];
   }
   return fullDayIntervals;
 }
@@ -1221,7 +1238,7 @@ export function computeAttendanceReport(
 
     const classifyOvertimeReason = (ovS: number, ovE: number): string => {
       if (officeIntervals.length === 0) {
-        return isSunday ? 'Chủ Nhật' : 'Thứ 7';
+        return DOW_FULL_LABELS[dow] || 'Ngày nghỉ';
       }
       if (ovE <= mStart) return `Sớm trước ${officeCfg.morningStart}`;
       if (isSaturday && officeCfg.saturdayMode === 'MORNING_ONLY' && ovS >= mEnd) {
@@ -1255,7 +1272,7 @@ export function computeAttendanceReport(
     let statusLabel = 'Trong giờ HC';
     if (officeIntervals.length === 0) {
       statusType = 'WEEKEND_OVERTIME';
-      statusLabel = isSunday ? 'Chủ Nhật (Ngoài giờ)' : 'Thứ 7 (Ngoài giờ)';
+      statusLabel = `${DOW_FULL_LABELS[dow] || 'Ngày nghỉ'} (Ngoài giờ)`;
     } else if (hasOvertime) {
       statusType = 'HAS_OVERTIME';
       statusLabel = 'Có ngoài giờ HC';
@@ -2571,14 +2588,16 @@ export function buildChamCongWorkbook(params: {
   const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
   const mmPad = String(monthNum).padStart(2, '0');
 
-  const satLabel =
-    officeCfg.saturdayMode === 'OFF_DAY'
-      ? 'Thứ 7: Ngoài giờ cả ngày'
-      : officeCfg.saturdayMode === 'MORNING_ONLY'
-      ? 'Thứ 7: Làm sáng, chiều ngoài giờ'
-      : 'Thứ 7: Hành chính cả ngày';
+  const effectiveWorkDays = getEffectiveWorkDays(officeCfg);
+  const weekOrder = [1, 2, 3, 4, 5, 6, 0];
+  const hcDaysList = weekOrder
+    .filter(d => effectiveWorkDays.has(d))
+    .map(d => (d === 6 && officeCfg.saturdayMode === 'MORNING_ONLY' ? 'T7 (Sáng)' : DOW_LABELS[d]));
+  const offDaysList = weekOrder
+    .filter(d => !effectiveWorkDays.has(d))
+    .map(d => DOW_LABELS[d]);
 
-  const setupSummaryText = `Giờ hành chính (Setup 24h): Sáng ${officeCfg.morningStart}–${officeCfg.morningEnd} | Chiều ${officeCfg.afternoonStart}–${officeCfg.afternoonEnd} | ${satLabel} | CN: ${officeCfg.sundayIsOvertime ? 'Ngoài giờ' : 'Hành chính'} | Trưa: ${officeCfg.lunchIsOvertime ? 'Ngoài giờ' : 'Trong HC'}  •  Thời gian xuất: ${realTime.fullDateTime}`;
+  const setupSummaryText = `Giờ hành chính (Setup 24h): Sáng ${officeCfg.morningStart}–${officeCfg.morningEnd} | Chiều ${officeCfg.afternoonStart}–${officeCfg.afternoonEnd} | Ngày HC: ${hcDaysList.length > 0 ? hcDaysList.join(', ') : 'Không'} | Ngày nghỉ (NG): ${offDaysList.length > 0 ? offDaysList.join(', ') : 'Không'} | Trưa: ${officeCfg.lunchIsOvertime ? 'Ngoài giờ' : 'Trong HC'}  •  Thời gian xuất: ${realTime.fullDateTime}`;
 
   const thinBorder: Partial<ExcelJS.Borders> = {
     top: { style: 'thin', color: { argb: 'CBD5E1' } },
