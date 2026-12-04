@@ -126,7 +126,7 @@ export default function ChamCongModule() {
   const [loadedFiles, setLoadedFiles] = useState<Array<{ name: string; rows: number; events: number }>>([]);
   const [appendMode, setAppendMode] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [exportingKind, setExportingKind] = useState<'all' | 'attendance' | 'kpi' | null>(null);
   const [isExportingDvkt, setIsExportingDvkt] = useState<boolean>(false);
   const [isExportingRevenue, setIsExportingRevenue] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -427,9 +427,9 @@ export default function ChamCongModule() {
     setDvktSearch('');
   };
 
-  const handleExportExcel = async () => {
+  const handleExportAll = async () => {
     if (events.length === 0) return;
-    setIsExporting(true);
+    setExportingKind('all');
     try {
       await exportChamCongWorkbook({
         events,
@@ -438,11 +438,49 @@ export default function ChamCongModule() {
         monthKey: activeMonth,
         officeCfg,
         includeZeroWorkStaff,
+        exportMode: 'ALL',
       });
     } catch (err: any) {
-      alert(`Lỗi xuất Excel: ${err?.message || String(err)}`);
+      alert(`Lỗi xuất Excel Toàn bộ: ${err?.message || String(err)}`);
     } finally {
-      setIsExporting(false);
+      setExportingKind(null);
+    }
+  };
+
+  const handleExportAttendanceOnly = async () => {
+    if (events.length === 0) return;
+    setExportingKind('attendance');
+    try {
+      await exportChamCongWorkbook({
+        events,
+        dvktRecords: [],
+        staffDirectory,
+        monthKey: activeMonth,
+        officeCfg,
+        includeZeroWorkStaff,
+        exportMode: 'ATTENDANCE_ONLY',
+      });
+    } catch (err: any) {
+      alert(`Lỗi xuất Excel Chấm công nhân viên: ${err?.message || String(err)}`);
+    } finally {
+      setExportingKind(null);
+    }
+  };
+
+  const handleExportKpiDvktRevenue = async () => {
+    if (dvktRecords.length === 0) return;
+    setExportingKind('kpi');
+    try {
+      await exportDvktReportWorkbook({
+        dvktRecords,
+        staffDirectory,
+        monthKey: activeMonth,
+        roleFilter: 'ALL',
+      });
+    } catch (err: any) {
+      alert(`Lỗi xuất Excel KPI DVKT & Doanh thu: ${err?.message || String(err)}`);
+    } finally {
+      setExportingKind(null);
     }
   };
 
@@ -594,13 +632,35 @@ export default function ChamCongModule() {
 
             <button
               type="button"
-              onClick={handleExportExcel}
-              disabled={events.length === 0 || isExporting}
-              title="Xuất 1 file Excel đầy đủ tất cả các sheet: Tất cả, BS chỉ định, NV thực hiện, Ngoài giờ HC, Chi tiết theo ngày, Tổng hợp nhân sự và Danh sách NV"
-              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+              onClick={handleExportAll}
+              disabled={events.length === 0 || exportingKind !== null}
+              title="1. Tải file Excel toàn bộ (gồm cả Chấm công nhân viên + KPI DVKT + Tổng hợp Doanh thu NV)"
+              className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
-              <Download className="w-4 h-4" />
-              {isExporting ? 'Đang xuất...' : 'Xuất Excel (Toàn bộ mẫu)'}
+              <Download className="w-3.5 h-3.5" />
+              {exportingKind === 'all' ? 'Đang xuất...' : '1. Tải toàn bộ'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportAttendanceOnly}
+              disabled={events.length === 0 || exportingKind !== null}
+              title="2. Tải riêng file Excel Chấm công nhân viên (Bảng chấm công tháng, Ngoài giờ HC, Chi tiết ngày, Tổng hợp nhân sự, DS nhân viên)"
+              className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+            >
+              <Clock className="w-3.5 h-3.5" />
+              {exportingKind === 'attendance' ? 'Đang xuất...' : '2. Tải chấm công NV'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportKpiDvktRevenue}
+              disabled={dvktRecords.length === 0 || exportingKind !== null}
+              title="3. Tải file Excel Báo cáo KPI DVKT & Doanh thu (Chi tiết DVKT NV/BS có AutoFilter, Tổng hợp theo nhóm DVKT, Tổng hợp Doanh thu 1 hàng/NV)"
+              className="px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+            >
+              <TrendingUp className="w-3.5 h-3.5" />
+              {exportingKind === 'kpi' ? 'Đang xuất...' : '3. Tải KPI DVKT & Doanh thu'}
             </button>
 
             {events.length > 0 && (

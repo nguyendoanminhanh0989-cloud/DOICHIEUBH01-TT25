@@ -2251,6 +2251,7 @@ export function buildChamCongWorkbook(params: {
   monthKey: string; // YYYY-MM
   officeCfg: OfficeHoursConfig;
   includeZeroWorkStaff?: boolean;
+  exportMode?: 'ALL' | 'ATTENDANCE_ONLY';
 }): { wb: ExcelJS.Workbook; fileName: string; sheetNames: string[] } {
   const {
     events,
@@ -2259,6 +2260,7 @@ export function buildChamCongWorkbook(params: {
     monthKey,
     officeCfg,
     includeZeroWorkStaff = false,
+    exportMode = 'ALL',
   } = params;
   const now = new Date();
   const realTime = formatRealDateTime(now);
@@ -2846,8 +2848,8 @@ export function buildChamCongWorkbook(params: {
     [5, 14, 26, 18, 14, 22, 16, 22, 22].forEach((w, i) => (ws7.getColumn(i + 1).width = w));
   }
 
-  // SHEET 8 - 11: THỐNG KÊ SỐ LƯỢNG, NHÓM & THÀNH TIỀN DVKT (có AutoFilter + SUBTOTAL trong Excel)
-  if (dvktRecords.length > 0) {
+  // SHEET 8 - 12: THỐNG KÊ SỐ LƯỢNG, NHÓM DVKT & TỔNG HỢP DOANH THU NV (chỉ xuất khi exportMode === 'ALL')
+  if (exportMode !== 'ATTENDANCE_ONLY' && dvktRecords.length > 0) {
     const dvktNv = computeDvktReport(dvktRecords, staffDirectory, 'NV_THUC_HIEN', monthKey || undefined);
     const dvktBs = computeDvktReport(dvktRecords, staffDirectory, 'BS_CHI_DINH', monthKey || undefined);
 
@@ -2909,7 +2911,10 @@ export function buildChamCongWorkbook(params: {
     );
   }
 
-  const fileName = `ChamCong_XML3_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
+  const fileName =
+    exportMode === 'ATTENDANCE_ONLY'
+      ? `ChamCong_NhanVien_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`
+      : `ChamCong_ToanBo_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
   const sheetNames = wb.worksheets.map(s => s.name);
   return { wb, fileName, sheetNames };
 }
@@ -2921,6 +2926,7 @@ export async function exportChamCongWorkbook(params: {
   monthKey: string; // YYYY-MM
   officeCfg: OfficeHoursConfig;
   includeZeroWorkStaff?: boolean;
+  exportMode?: 'ALL' | 'ATTENDANCE_ONLY';
 }): Promise<void> {
   const { wb, fileName } = buildChamCongWorkbook(params);
   const buffer = await wb.xlsx.writeBuffer();
@@ -3079,7 +3085,7 @@ export function buildDvktReportWorkbook(params: {
     roleFilter
   );
 
-  const prefix = hasCustomFilter ? 'BaoCao_DVKT_Loc' : 'BaoCao_DVKT_XML3';
+  const prefix = hasCustomFilter ? 'BaoCao_DVKT_Loc' : 'KPI_DVKT_DoanhThu';
   const fileName = `${prefix}_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
   const sheetNames = wb.worksheets.map(s => s.name);
   return { wb, fileName, sheetNames };
