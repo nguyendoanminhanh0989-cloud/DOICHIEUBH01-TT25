@@ -12,8 +12,8 @@ MỤC LỤC (7 PHẦN ĐẦY ĐỦ):
   PHẦN 5: KHÁM SỨC KHỎE (EMRHUB / API — QĐ 2062/QĐ-BYT)
   PHẦN 6: HƯỚNG DẪN CẤU HÌNH CHỮ KÝ SỐ (VNPT SMARTCA & CỔNG BHYT) VÀ CÁCH KÝ
           BẰNG USB TOKEN (.BAT)
-  PHẦN 7: CHECK CHẤM CÔNG TỪ XML3 (BÁC SĨ CHỈ ĐỊNH & NHÂN VIÊN THỰC HIỆN ->
-          XUẤT EXCEL 7 SHEET)
+  PHẦN 7: CHẤM CÔNG VÀ DOANH THU (XML 2 + XML 3) (NHÂN VIÊN HIS/CỔNG ->
+          SETUP 7 NGÀY -> 6 BẢNG BÁO CÁO WEB -> 4 BỘ FILE EXCEL)
   PHỤ LỤC: XỬ LÝ NHANH 10 LỖI HAY GẶP
 
 ================================================================================
@@ -26,9 +26,10 @@ MỤC LỤC (7 PHẦN ĐẦY ĐỦ):
 - Lưu phiên tự động:
   + Các phần 1, 2, 4, 5 tự lưu tạm theo phiên trình duyệt (bấm F5 không mất;
     tắt hẳn trình duyệt mới tự xóa).
-  + Riêng Phần 3 (Hồ sơ chứng từ TT25) và Phần 7 (Check Chấm Công XML3 — Danh sách
-    nhân viên & file XML3) lưu tạm RAM (F5 sẽ xóa sạch để bảo mật, không lưu
-    trên trình duyệt, nên Xuất Excel / XML hoặc Gửi Cổng ngay sau khi làm xong).
+  + Riêng Phần 3 (Hồ sơ chứng từ TT25) và Phần 7 (Chấm Công và Doanh Thu
+    XML 2 + XML 3 — Danh sách nhân viên & file XML3/Thuốc) lưu tạm RAM (F5 sẽ xóa
+    sạch để bảo mật, không lưu trên trình duyệt, nên Xuất Excel / XML hoặc Gửi
+    Cổng ngay sau khi làm xong).
 - Cần tải lại file hướng dẫn này: Bấm "HDSD (.txt)" ở góc trên phải Header hoặc
   "Tải HDSD 6 phần (.txt)" ở màn hình Trang chủ.
 
@@ -585,70 +586,169 @@ Cách xử lý dứt điểm (4 bước):
       mục `C:\CongCuKySo\` vào danh sách an toàn.
 
 ================================================================================
-PHẦN 7: CHECK CHẤM CÔNG TỪ XML3 (BÁC SĨ CHỈ ĐỊNH & NHÂN VIÊN THỰC HIỆN)
+PHẦN 7: CHẤM CÔNG VÀ DOANH THU (XML 2 + XML 3)
 ================================================================================
 >>> QUY TRÌNH 4 BƯỚC:
-    1. Setup giờ hành chính 24/24 & Import DS Nhân viên (không lưu) ->
-    2. Nhập 1 hoặc gộp nhiều file XML3 (.xlsx/.xml) ->
-    3. Xem & lọc trên 3 bảng (Ma trận tháng / Chi tiết ngày / Tổng hợp nhân sự) ->
-    4. Bấm "Xuất Excel (Toàn bộ mẫu)" để tải trọn bộ 7 sheet.
+    1. Setup giờ hành chính 7 ngày & Import DS Nhân viên (mẫu HIS hoặc Cổng) ->
+    2. Nhập 1 hoặc nhiều file XML3 (DVKT) & XML2 (Thuốc/MẪU THUỐC) ->
+    3. Xem & lọc trực tiếp trên 6 Bảng Báo Cáo Web (Tab 2 -> Tab 7) ->
+    4. Tải 4 Bộ File Excel theo nhu cầu (tối đa 16 sheet chi tiết & tổng hợp).
 
 BƯỚC 1 — Tab "1. Setup Thời Gian & DS Nhân Viên":
-  1.1. Setup thời gian làm việc Trong / Ngoài giờ hành chính (Định dạng 24/24):
+  1.1. Setup thời gian hành chính (24/24) & Tích chọn 7 ngày trong tuần:
        - Chọn giờ bắt đầu & kết thúc cho Ca Sáng (VD: `07:00` – `11:30`) và
-         Ca Chiều (VD: `13:30` – `17:00`) bằng bộ chọn `Giờ (00–23h) : Phút (00–59p)`.
-       - Chọn quy định ngày Thứ 7: `Làm hành chính Ca Sáng, Chiều tính Ngoài giờ`
-         / `Ngoài giờ cả ngày` / `Hành chính cả ngày`.
-       - Tích chọn `Chủ Nhật tính Ngoài giờ hành chính cả ngày` nếu làm việc CN
-         được tính tăng ca / ngoài giờ.
+         Ca Chiều (VD: `13:30` – `17:00`) bằng ô chọn `Giờ (00–23h) : Phút (00–59p)`.
+         (Nếu chọn giờ kết thúc nhỏ hơn hoặc bằng giờ bắt đầu, hệ thống hiện
+         cảnh báo đỏ ngay lập tức để bạn chỉnh lại cho chuẩn xác).
+       - **Tích chọn 7 ngày làm việc (`Thứ 2` -> `Chủ Nhật`)**:
+         + TÍCH CHỌN ngày nào = ngày đó là ngày làm **Giờ hành chính**.
+         + BỎ TÍCH ngày nào   = ngày đó là **Ngày nghỉ (tính Ngoài giờ cả ngày)**.
+           (Phù hợp đơn vị bố trí nghỉ Thứ 7 hoặc nghỉ Chủ Nhật linh hoạt).
+       - **Chế độ riêng cho Thứ 7 & Chủ Nhật** (hiện khi Thứ 7 hoặc Chủ Nhật
+         đang được tích làm Giờ hành chính): mỗi ngày đều có 3 lựa chọn giống
+         nhau ăn trực tiếp theo khung giờ đã setup ở trên:
+         1) `Hành chính Sáng` (Sáng tính HC, Chiều tính Ngoài giờ).
+         2) `Hành chính Chiều` (Chiều tính HC, Sáng tính Ngoài giờ).
+         3) `Hành chính Sáng + Chiều` (Làm hành chính cả ngày).
        - Tùy chọn `Tính hoạt động trong giờ nghỉ trưa là Ngoài giờ HC`: mặc định
-         TẮT để các lượt trả kết quả / làm việc liên tục trong khung giờ hành
-         chính không bị báo nhầm là ngoài giờ.
-       => Mọi bảng chấm công và file Excel xuất ra tính 100% theo giờ đã setup.
+         TẮT để các lượt trả kết quả / kê đơn liên tục trong khung
+         `morningStart–afternoonEnd` không bị báo nhầm là ngoài giờ.
+       => Toàn bộ Bảng chấm công trên web & các file Excel xuất ra tính 100%
+          theo đúng giờ và lịch 7 ngày vừa thiết lập.
 
-  1.2. Import Danh sách Nhân viên (.xlsx / .xls) — KHÔNG LƯU trên trình duyệt:
-       - Bấm nút "Import DS Nhân Viên (.xlsx)" -> chọn file Excel danh sách nhân
-         sự mẫu 7 cột (`MÃ NV`, `Tên nhân viên`, `CMT Nhân viên`, `Trình độ`,
-         `Chức danh`, `Chức vụ`, `Chứng chỉ hành nghề`).
-       - Hệ thống tự động ghép theo `Chứng chỉ hành nghề` (tự bỏ xuống dòng /
-         khoảng trắng thừa) để hiển thị đầy đủ Tên nhân viên, Mã NV, Chức danh /
-         Bác sĩ trong mọi bảng.
-       - Lưu ý bảo mật: Danh sách nhân viên & dữ liệu XML3 chỉ giữ tạm trên RAM
-         trong phiên làm việc, bấm F5 hoặc đóng trang web sẽ tự xóa sạch.
+  1.2. Cách tải & Import file Danh sách Nhân viên (hỗ trợ cả 2 mẫu: HIS & Cổng):
+       - **Mẫu A — File Nhân viên xuất từ phần mềm HIS (mẫu `rp_nhanvien_mẫu`)**:
+         + Xuất từ HIS danh sách cán bộ nhân viên ra file `.xlsx` / `.xls` có đủ
+           7 cột thông tin: `MÃ NV`, `Tên nhân viên`, `CMT Nhân viên` (CCCD),
+           `Trình độ`, `Chức danh`, `Chức vụ`, `Chứng chỉ hành nghề`.
+       - **Mẫu B — File Nhân viên tải từ Cổng BHYT / Mẫu Bảng 2 TT12
+         (`mẫu nhân viên trên cổng`)**:
+         + Trên Cổng Giám định BHYT (hoặc file Bảng 2 Nhân lực KCB TT12), tải
+           danh sách nhân lực về Excel gồm các cột chuẩn như `HO_TEN`,
+           `SO_DINH_DANH` (CCCD), `CHUCDANH_NN` (hệ thống tự phiên mã số `1`
+           thành `Bác sĩ`...), `VI_TRI`, `MACCHN` (mã chứng chỉ hành nghề).
+         + Bạn KHÔNG cần sửa lại tên cột — phần mềm tự nhận diện cả 2 mẫu và
+           chỉ trích đúng các cột thông tin nhân sự cần thiết.
+       - **Thao tác nạp**: Vào Tab `1. Setup Thời Gian & DS Nhân Viên` -> bấm nút
+         "Import DS Nhân Viên (.xlsx)" -> chọn file Excel Mẫu A hoặc Mẫu B.
+       - Hệ thống tự động chuẩn hóa `Chứng chỉ hành nghề` (bỏ xuống dòng / khoảng
+         trắng thừa) để ghép chuẩn với `MA_BAC_SI` và `NGUOI_THUC_HIEN`.
+       - Tích ô "Hiển thị cả nhân viên chưa phát sinh lượt (0 ngày công)" nếu
+         muốn các nhân sự không phát sinh hồ sơ vẫn hiện đủ trong bảng tháng.
+       - BẢO MẬT: Danh sách nhân viên & dữ liệu XML2/XML3 chỉ giữ tạm trên RAM
+         trong phiên làm việc, bấm F5 hoặc đóng trang sẽ tự xóa sạch.
 
-BƯỚC 2 — Nhập file XML3 (.xlsx / .xls / .xml):
-  - Tích chọn `Gộp nhiều file XML3` nếu muốn nạp nhiều ngày/nhiều đợt trong tháng.
-  - Bấm "Nhập file XML3 (.xlsx / .xml)" -> chọn file Excel xuất từ bảng XML3
-    (hoặc file `.xml` 3176 có chứa XML3).
-  - NGUYÊN TẮC TÍNH GIỜ TỪ XML3:
-    + Thời gian Y lệnh (`NGAY_YL` / `NGAYGIO_YL`): tính cho **Bác sĩ chỉ định**
-      (`MA_BAC_SI`).
-    + Thời gian Thực hiện (`NGAY_TH_YL` / `NGAYGIO_TH_YL`) & Kết quả (`NGAY_KQ`
-      / `NGAYGIO_KQ`): tính cho **Nhân viên thực hiện** (`NGUOI_THUC_HIEN`).
-    + Hệ thống tách chính xác từng mốc sớm trước giờ làm, giờ nghỉ trưa (nếu bật),
-      sau giờ hành chính, Thứ 7/Chủ Nhật và ghi rõ dạng `Ngày (Thứ): Từ giờ–Đến giờ`.
+BƯỚC 2 — Nhập file XML3 (DVKT) & XML2 (Thuốc):
+  - Tích chọn `Gộp nhiều file XML3 / Thuốc` (mặc định đã bật sẵn) để nạp cộng
+    dồn nhiều ngày, nhiều tháng hoặc nhiều đợt file cùng lúc.
+    (Khi BỎ TÍCH: nạp XML3 mới chỉ thay XML3 cũ và giữ nguyên Thuốc đang có;
+    nạp Thuốc mới chỉ thay Thuốc cũ và giữ nguyên XML3 đang có).
+  - Có 2 cách chọn file rất linh hoạt:
+    1) **Nhập file XML3 / XML2 (.xlsx / .xml)** (nút xanh ngọc hoặc khung nét đứt
+       giữa màn hình): có thể bôi chọn NHIỀU file XML3 và file Thuốc XML2 CÙNG
+       MỘT LẦN (hoặc file `.xml` chứa cả `<CHI_TIET_DVKT>` và `<CHI_TIET_THUOC>`).
+    2) **Nhập file XML2 / Thuốc (.xlsx / .xml)** (nút vàng cam): chọn riêng 1
+       hoặc nhiều file `MẪU THUỐC.xlsx` / XML2 để xem ngay Tab Báo cáo Thuốc.
+  - **NGUYÊN TẮC TÍNH CHẤM CÔNG & DOANH THU TỪ CẢ 2 NGUỒN**:
+    + Từ **XML3 (DVKT)**: `NGAY_YL` tính cho **Bác sĩ chỉ định (`MA_BAC_SI`)**;
+      `NGAY_TH_YL` & `NGAY_KQ` tính cho **NV thực hiện (`NGUOI_THUC_HIEN`)**.
+    + Từ **XML2 (Thuốc)**: `NGAY_YL` tính chung vào giờ Y lệnh chấm công của
+      **Bác sĩ chỉ định (`MA_BAC_SI`)**, đồng thời tự gộp **Tiền thuốc & BHTT
+      thuốc** vào bảng Tổng hợp Doanh thu của từng Bác sĩ.
+    + Dữ liệu chỉ có XML3, chỉ có Thuốc, hoặc có CẢ 2 đều tính được Chấm công!
 
-BƯỚC 3 — Xem, lọc & kiểm tra trực tiếp trên 3 tab báo cáo:
-  - Tab `2. Bảng Chấm Công Tháng`: ma trận từ ngày `01 -> 31`, tô màu phân biệt
-    Trong giờ HC (xanh), Có ngoài giờ (cam, ghi kèm `NG Từ–Đến`), Cuối tuần (đỏ)
-    và cột cuối `Chi tiết ngoài giờ (Ngày • Từ–Đến)`.
-  - Tab `3. Chi Tiết Theo Ngày`: xem từng ngày của từng BS/NV (Ca sáng, Ca chiều,
-    số lượt YL/TH/KQ, số giờ trong HC, số giờ ngoài HC và ghi chú ngoài giờ).
-  - Tab `4. Tổng Hợp Nhân Sự`: tổng hợp số ngày làm, ngày HC, ngày có NG, sớm
-    nhất/muộn nhất, tổng giờ HC/NG, danh sách ngày đi làm và chi tiết ngoài giờ.
-  - Có sẵn bộ lọc theo Tháng, Vai trò (`Tất cả` / `BS chỉ định (YL)` / `NV thực hiện
-    (TH/KQ)`), nút `Chỉ xem ngoài giờ HC` và ô tìm kiếm nhanh.
+BƯỚC 3 — Xem & lọc trực tiếp trên 7 Tab Web (1 Tab Setup + 6 BẢNG BÁO CÁO):
+  Ngoài Tab `1. Setup Thời Gian & DS Nhân Viên`, phần mềm hiển thị **6 Bảng
+  Báo Cáo trực quan** trên web:
+  1) **Bảng 1 — Tab `2. Bảng Chấm Công Tháng`**:
+     - Ý nghĩa: Theo dõi lịch sử đi làm từng ngày `01 -> 31` của từng BS/NV
+       trong tháng (gồm cả ngày làm từ XML3 lẫn ngày kê đơn từ XML2 Thuốc).
+     - Tô màu xanh (Trong giờ HC), cam (Có ngoài giờ kèm `NG Từ–Đến`), đỏ
+       (Ngày nghỉ cuối tuần theo lịch 7 ngày đã setup) & cột `Chi tiết ngoài giờ`.
+  2) **Bảng 2 — Tab `3. Chi Tiết Theo Ngày`**:
+     - Ý nghĩa: Soi từng ca sáng/chiều, giờ đầu–giờ cuối, số lượt `YL/TH/KQ`,
+       số giờ Trong HC, số giờ Ngoài HC và lý do ngoài giờ của từng ngày cụ thể.
+  3) **Bảng 3 — Tab `4. Tổng Hợp Nhân Sự`**:
+     - Ý nghĩa: Tổng hợp công tháng của từng nhân sự: tổng số ngày làm, ngày
+       trong HC, ngày có ngoài giờ, giờ sớm nhất/muộn nhất, tổng giờ HC, tổng
+       giờ ngoài HC và danh sách chi tiết ngày ngoài giờ.
+  4) **Bảng 4 — Tab `5. Thống Kê DVKT & Tiền`**:
+     - Ý nghĩa: Phân tích chi tiết từng Dịch vụ kỹ thuật (XML3) bác sĩ nào chỉ
+       định hoặc nhân viên nào thực hiện, thuộc nhóm nào, số lượng, thành tiền
+       BV/BH và BHTT.
+     - Hỗ trợ lọc theo **Nhóm DVKT** (`1 = Xét nghiệm`, `2 = CĐHA`, `3 = TDCN`,
+       `13 = Công khám`, `18 = Thủ thuật`, `8 = Phẫu thuật`), theo **Bác sĩ / NV**
+       và từ khóa tìm kiếm, kèm nút xuất Excel đúng theo bộ lọc đang chọn.
+  5) **Bảng 5 — Tab `6. Tổng Hợp Doanh Thu NV`**:
+     - Ý nghĩa: Bảng chốt doanh thu — **mỗi nhân viên đúng 1 hàng**, tách riêng
+       2 bảng **Thực hiện** & **Chỉ định**, chỉ báo cáo tiền (không liệt kê SL):
+       `Xét nghiệm` + `CĐHA (Nhóm 2, 3)` + `Công khám` + `DVKT` + `Tiền thuốc
+       (XML2 - ở nhóm Chỉ định khi có file Thuốc)` + `Tổng tiền` + `Tiền BH
+       thanh toán`, kèm biểu đồ tỷ trọng cơ cấu doanh thu trực quan.
+  6) **Bảng 6 — Tab `7. Báo Cáo Thuốc (XML2)`**:
+     - Ý nghĩa: Thống kê kê đơn thuốc của từng Bác sĩ (BS nào kê thuốc gì, số
+       lượt kê, tổng số lượng, tổng tiền thuốc, tiền BH thanh toán), kèm bộ lọc
+       tháng, nhóm thuốc, bác sĩ và tên thuốc.
 
-BƯỚC 4 — Xuất Excel trọn bộ 7 sheet ("Xuất Excel (Toàn bộ mẫu)"):
-  - Bấm nút xanh lá "Xuất Excel (Toàn bộ mẫu)" -> tải về 1 file `.xlsx` gắn ngày
-    giờ xuất thực tế (`ChamCong_XML3_T..._xuat_ddMMyyyy_HHmm.xlsx`) gồm đủ các sheet:
-    1) `1_ChamCong_TatCa`: Ma trận chấm công tháng (Tất cả nhân sự).
-    2) `2_BS_ChiDinh_TheoThang`: Ma trận chấm công tháng (Riêng BS chỉ định Y lệnh).
-    3) `3_NV_ThucHien_TheoThang`: Ma trận chấm công tháng (Riêng NV thực hiện TH/KQ).
-    4) `4_NgoaiGio_HanhChinh`: Danh sách chi tiết các lượt/ngày làm Ngoài giờ HC.
-    5) `5_ChiTiet_TheoNgay`: Chi tiết giờ làm việc theo từng nhân sự & ngày.
-    6) `6_TongHop_NhanSu`: Tổng hợp theo từng nhân sự (kèm chi tiết ngoài giờ).
-    7) `7_DanhSach_NhanVien`: Danh sách nhân viên đã import & trạng thái khớp XML3.
+BƯỚC 4 — Tổng hợp 4 Bộ File Excel xuất về máy & Ý nghĩa từng Sheet:
+  Trên thanh công cụ phía trên có **4 nút tải chính** (tự động gắn ngày giờ xuất):
+
+  [BỘ 1] Nút "1. Tải toàn bộ" (`ChamCong_ToanBo_T...xlsx` — tối đa 16 sheet):
+    Gom tất cả chấm công + DVKT + Doanh thu + Thuốc vào chung 1 file:
+    - Sheet 1 `1_ChamCong_TatCa`: Ma trận chấm công tháng (Tất cả nhân sự).
+    - Sheet 2 `2_BS_ChiDinh_TheoThang`: Ma trận tháng (Riêng BS chỉ định).
+    - Sheet 3 `3_NV_ThucHien_TheoThang`: Ma trận tháng (Riêng NV thực hiện).
+    - Sheet 4 `4_NgoaiGio_HanhChinh`: Danh sách chi tiết các lượt/ngày Ngoài giờ HC.
+    - Sheet 5 `5_ChiTiet_TheoNgay`: Chi tiết giờ làm từng nhân sự & từng ngày.
+    - Sheet 6 `6_TongHop_NhanSu`: Tổng hợp công tháng của từng nhân sự.
+    - Sheet 7 `7_DanhSach_NhanVien`: DS nhân viên đã import & trạng thái khớp DL
+      (chỉ xuất sheet này khi đã import DS nhân viên ở Bước 1).
+    - Sheet 8 `8_DVKT_NV_ThucHien`: Chi tiết số lượng & tiền DVKT theo NV thực
+      hiện (có cột Tên nhóm & AutoFilter lọc theo BS/NV/Nhóm).
+    - Sheet 9 `9_DVKT_BS_ChiDinh`: Chi tiết số lượng & tiền DVKT theo BS chỉ định.
+    - Sheet 10 `10_TongHop_Nhom_NV`: Tổng hợp tiền theo Nhóm DVKT (NV thực hiện).
+    - Sheet 11 `11_TongHop_Nhom_BS`: Tổng hợp tiền theo Nhóm DVKT (BS chỉ định).
+    - Sheet 12 `12_TongHop_DoanhThu_NV`: Mỗi NV 1 hàng, tách Thực hiện & Chỉ định,
+      tổng hợp theo nhóm tiền + Tiền thuốc (XML2) + Tổng tiền + BHTT.
+    - Sheet 13 `13_ChiTiet_Thuoc_TheoBS`: Bác sĩ kê loại thuốc nào, SL & tiền.
+    - Sheet 14 `14_TongHop_TienThuoc_BS`: Mỗi bác sĩ 1 hàng tổng tiền thuốc & BHTT.
+    - Sheet 15 `15_TongHop_TheoLoaiThuoc`: Tổng số lượt, số lượng, doanh thu &
+      BHTT của từng loại thuốc.
+    - Sheet 16 `16_Thuoc_TheoNgay`: Doanh thu & số lượng từng loại thuốc theo ngày.
+    *(Nếu chưa nạp Thuốc chỉ xuất Sheet 1–12; nếu chỉ nạp Thuốc không có XML3
+    sẽ bỏ qua Sheet 8–11 và xuất Sheet 1–7 + Doanh thu + 4 sheet Thuốc).*
+
+  [BỘ 2] Nút "2. Tải chấm công NV" (`ChamCong_NhanVien_T...xlsx` — 6 hoặc 7 sheet):
+    Chỉ xuất riêng phần Chấm công nhân sự (tính chung từ cả XML3 + XML2):
+    - Gồm 6 sheet chấm công (`1_ChamCong_TatCa` -> `6_TongHop_NhanSu`) +
+      `7_DanhSach_NhanVien` (nếu đã import DS nhân viên).
+
+  [BỘ 3] Nút "3. Tải KPI DVKT & Doanh thu" (`KPI_DVKT_DoanhThu_T...xlsx`):
+    Dùng khi chỉ cần số liệu KPI DVKT, Thuốc & Doanh thu (không kèm chấm công):
+    - Khi chỉ có **XML3**: xuất **5 sheet** (`1_DVKT_NV_ThucHien`,
+      `2_TongHop_Nhom_NV`, `3_DVKT_BS_ChiDinh`, `4_TongHop_Nhom_BS`,
+      `5_TongHop_DoanhThu_NV`).
+    - Khi chỉ có **Thuốc XML2**: xuất **6 sheet** (`1_TongHop_DoanhThu_NV`,
+      `2_ChiTiet_Thuoc_TheoBS`, `3_TongHop_TienThuoc_BS`,
+      `4_TongHop_TheoLoaiThuoc`, `5_Thuoc_TheoNgay`, `6_BS_KeThuoc_TheoNgay`).
+    - Khi có đủ **XML3 + Thuốc XML2**: xuất **10 sheet** (4 sheet DVKT +
+      `5_TongHop_DoanhThu_NV` gộp tiền thuốc + 5 sheet Thuốc từ `6` -> `10`).
+    *(Ngoài ra, trong Tab 5 còn có nút xuất Excel riêng theo bộ lọc đang chọn,
+    và trong Tab 6 có nút xuất riêng 1 sheet `TongHop_DoanhThu_NV`).*
+
+  [BỘ 4] Nút "4. Tải Báo cáo Thuốc" (`BaoCao_Thuoc_XML2_...xlsx` — đủ 5 sheet):
+    Xuất chuyên sâu dữ liệu thuốc từ file `MẪU THUỐC.xlsx` / XML2 gồm **5 sheet**:
+    - Sheet 1 `1_ChiTiet_Thuoc_TheoBS`: Chi tiết từng Bác sĩ kê từng loại thuốc
+      (Số lượt kê, Tổng SL, Đơn giá, Tổng tiền, Tiền BH thanh toán).
+    - Sheet 2 `2_TongHop_TienThuoc_BS`: Mỗi Bác sĩ đúng 1 hàng báo cáo tổng tiền
+      thuốc & BHTT (so sánh nhanh tiền thuốc giữa các BS).
+    - Sheet 3 `3_TongHop_TheoLoaiThuoc`: Tổng hợp toàn viện theo từng loại thuốc
+      (Số lượt kê, Tổng số lượng xuất dùng, Tổng tiền, BHTT — có AutoFilter).
+    - Sheet 4 `4_Thuoc_TheoNgay`: Theo dõi biến động từng loại thuốc theo từng
+      ngày y lệnh (Số lượt, Số lượng, Tổng tiền, BHTT từng ngày).
+    - Sheet 5 `5_BS_KeThuoc_TheoNgay`: Tổng hợp theo từng ngày bác sĩ nào kê
+      loại thuốc nào, tổng bao nhiêu lượt/số lượng/tiền trong ngày đó (không
+      tách nhỏ theo từng giờ).
 
 ================================================================================
 PHỤ LỤC: XỬ LÝ NHANH 10 LỖI HAY GẶP
@@ -694,10 +794,13 @@ PHỤ LỤC: XỬ LÝ NHANH 10 LỖI HAY GẶP
       `Keep anyway` -> `Properties` tích `Unblock` -> lưu vào `C:\CongCuKySo\`
       và thêm vào `Exclusions` của Windows Security / phần mềm diệt virus).
 
-10. Check Chấm Công (Phần 7) chưa hiện Tên nhân viên hoặc báo nhầm Ngoài giờ trưa:
+10. Chấm Công & Doanh Thu (Phần 7) chưa hiện Tên nhân viên hoặc báo nhầm Ngoài giờ:
    -> Vào Tab `1. Setup Thời Gian & DS Nhân Viên` để Import file Excel Danh sách
-      nhân viên (có cột `Chứng chỉ hành nghề` khớp với mã CCHN trong XML3; lưu ý
-      danh sách này không lưu nên cần nạp lại nếu F5). Nếu không muốn tính giờ
-      nghỉ trưa là ngoài giờ, bỏ tích ô `Tính hoạt động trong giờ nghỉ trưa là
-      Ngoài giờ HC` (mặc định đã tắt sẵn).
+      nhân viên (hỗ trợ cả file HIS mẫu 7 cột và file tải từ Cổng BHXH/TT12 có
+      cột `Chứng chỉ hành nghề` / `MACCHN`; lưu ý danh sách không lưu trên trình
+      duyệt nên cần nạp lại sau khi F5). Nếu làm Thứ 7/Chủ Nhật theo giờ hành
+      chính, hãy tích chọn ngày tương ứng trong lưới 7 ngày và chọn đúng chế độ
+      `Hành chính Sáng`, `Hành chính Chiều` hoặc `Hành chính Sáng + Chiều`. Nếu
+      không muốn tính giờ nghỉ trưa là ngoài giờ, bỏ tích ô `Tính hoạt động trong
+      giờ nghỉ trưa là Ngoài giờ HC` (mặc định đã tắt sẵn).
 ================================================================================
