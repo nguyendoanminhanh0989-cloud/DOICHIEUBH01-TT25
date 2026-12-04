@@ -51,6 +51,76 @@ export interface RawAttendanceEvent {
   sourceFile: string;
 }
 
+export interface RawDvktRecord {
+  staffCode: string;
+  role: ChamCongRole;
+  monthKey: string;      // YYYY-MM
+  dateKey: string;       // YYYY-MM-DD
+  maLk: string;
+  maKhoa: string;
+  maNhom: string;
+  maDichVu: string;
+  tenDichVu: string;
+  soLuong: number;
+  donGiaBv: number;
+  donGiaBh: number;
+  thanhTienBv: number;
+  thanhTienBh: number;
+  tienBhtt: number;      // Tiền BHXH thanh toán (T_BHTT)
+  tienBncct: number;
+  tienBntt: number;
+  sourceFile: string;
+}
+
+export interface DvktServiceItem {
+  maDichVu: string;
+  tenDichVu: string;
+  maNhom: string;
+  soLanThucHien: number; // Số dòng XML3 phát sinh
+  tongSoLuong: number;   // Tổng cột SO_LUONG
+  donGiaBv: number;
+  donGiaBh: number;
+  tongTienBv: number;
+  tongTienBh: number;
+  tongTienBhtt: number;
+  tongTienBncct: number;
+  tongTienBntt: number;
+}
+
+export interface StaffDvktReport {
+  staffCode: string;
+  maNv: string;
+  staffName: string;
+  chucDanh: string;
+  chucVu: string;
+  isDoctor: boolean;
+  inDirectory: boolean;
+  role: ChamCongRole;
+  departments: string[];
+  tongSoLoaiDvkt: number;
+  tongSoLan: number;
+  tongSoLuong: number;
+  tongTienBv: number;
+  tongTienBh: number;
+  tongTienBhtt: number;
+  tongTienBncct: number;
+  tongTienBntt: number;
+  services: DvktServiceItem[];
+}
+
+export interface DvktReportResult {
+  staffReports: StaffDvktReport[];
+  grandTotals: {
+    totalStaff: number;
+    totalServiceTypes: number;
+    totalExecutions: number;
+    totalQuantity: number;
+    totalTienBv: number;
+    totalTienBh: number;
+    totalTienBhtt: number;
+  };
+}
+
 export interface DailyStaffRecord {
   key: string;             // `${staffCode}|${dateKey}`
   staffCode: string;       // Chứng chỉ hành nghề
@@ -404,11 +474,38 @@ function pickCol(row: Record<string, any>, aliases: string[]): any {
   return '';
 }
 
+function parseMoneyNumber(raw: unknown): number {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  const s = String(raw ?? '').trim();
+  if (!s) return 0;
+  // Hỗ trợ cả định dạng 36500, 36500.5, 36,500.5 hoặc 36.500,5
+  let cleaned = s.replace(/\s+/g, '');
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(cleaned)) {
+    cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+  } else if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(cleaned)) {
+    cleaned = cleaned.replace(/,/g, '');
+  } else {
+    cleaned = cleaned.replace(',', '.');
+  }
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function roundMoney2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
 export function extractAttendanceEventsFromRows(
   rows: Array<Record<string, any>>,
   sourceFile: string
-): { events: RawAttendanceEvent[]; totalRows: number; skippedRows: number } {
+): {
+  events: RawAttendanceEvent[];
+  dvktRecords: RawDvktRecord[];
+  totalRows: number;
+  skippedRows: number;
+} {
   const events: RawAttendanceEvent[] = [];
+  const dvktRecords: RawDvktRecord[] = [];
   let skippedRows = 0;
 
   for (const origRow of rows) {
@@ -423,7 +520,21 @@ export function extractAttendanceEventsFromRows(
 
     const maLk = String(pickCol(row, ['MA_LK']) || '').trim();
     const maKhoa = String(pickCol(row, ['MA_KHOA']) || '').trim();
+    const maNhom = String(pickCol(row, ['MA_NHOM']) || '').trim();
+    const maDichVu = String(pickCol(row, ['MA_DICH_VU', 'MA_VAT_TU']) || '').trim();
     const tenDichVu = String(pickCol(row, ['TEN_DICH_VU', 'TEN_VAT_TU']) || '').trim();
+
+    const soLuongRaw = parseMoneyNumber(pickCol(row, ['SO_LUONG']));
+    const soLuong = soLuongRaw > 0 ? soLuongRaw : 1;
+    const donGiaBv = parseMoneyNumber(pickCol(row, ['DON_GIA_BV', 'DON_GIA']));
+    const donGiaBh = parseMoneyNumber(pickCol(row, ['DON_GIA_BH', 'DON_GIA_BV', 'DON_GIA']));
+    const ttBvRaw = parseMoneyNumber(pickCol(row, ['THANH_TIEN_BV']));
+    const ttBhRaw = parseMoneyNumber(pickCol(row, ['THANH_TIEN_BH']));
+    const thanhTienBv = ttBvRaw > 0 ? ttBvRaw : roundMoney2(soLuong * donGiaBv);
+    const thanhTienBh = ttBhRaw > 0 ? ttBhRaw : roundMoney2(soLuong * donGiaBh);
+    const tienBhtt = parseMoneyNumber(pickCol(row, ['T_BHTT']));
+    const tienBncct = parseMoneyNumber(pickCol(row, ['T_BNCCT']));
+    const tienBntt = parseMoneyNumber(pickCol(row, ['T_BNTT']));
 
     const doctors = splitStaffCodes(pickCol(row, ['MA_BAC_SI', 'BAC_SI', 'BS_CHI_DINH', 'MA_BS']));
     const performers = splitStaffCodes(
@@ -433,6 +544,9 @@ export function extractAttendanceEventsFromRows(
     const ylTime = parseXml3DateTime(pickCol(row, ['NGAY_YL', 'NGAYGIO_YL', 'THOI_GIAN_YL']));
     const thTime = parseXml3DateTime(pickCol(row, ['NGAY_TH_YL', 'NGAYGIO_TH_YL', 'THOI_GIAN_TH']));
     const kqTime = parseXml3DateTime(pickCol(row, ['NGAY_KQ', 'NGAYGIO_KQ', 'THOI_GIAN_KQ']));
+
+    const refTimeForDoc = ylTime || thTime || kqTime;
+    const refTimeForPerf = thTime || kqTime || ylTime;
 
     let rowProduced = 0;
 
@@ -484,15 +598,72 @@ export function extractAttendanceEventsFromRows(
       }
     }
 
+    // Ghi nhận đúng 1 bản ghi DVKT cho mỗi BS chỉ định và mỗi NV thực hiện (KHÔNG cộng đúp giữa TH_YL & KQ)
+    if (maDichVu || tenDichVu) {
+      if (doctors.length > 0 && refTimeForDoc) {
+        for (const code of doctors) {
+          dvktRecords.push({
+            staffCode: code,
+            role: 'BS_CHI_DINH',
+            monthKey: refTimeForDoc.monthKey,
+            dateKey: refTimeForDoc.dateKey,
+            maLk,
+            maKhoa,
+            maNhom,
+            maDichVu: maDichVu || '(Không mã)',
+            tenDichVu: tenDichVu || maDichVu || '(Không tên)',
+            soLuong,
+            donGiaBv,
+            donGiaBh,
+            thanhTienBv,
+            thanhTienBh,
+            tienBhtt,
+            tienBncct,
+            tienBntt,
+            sourceFile,
+          });
+        }
+      }
+      if (performers.length > 0 && refTimeForPerf) {
+        for (const code of performers) {
+          dvktRecords.push({
+            staffCode: code,
+            role: 'NV_THUC_HIEN',
+            monthKey: refTimeForPerf.monthKey,
+            dateKey: refTimeForPerf.dateKey,
+            maLk,
+            maKhoa,
+            maNhom,
+            maDichVu: maDichVu || '(Không mã)',
+            tenDichVu: tenDichVu || maDichVu || '(Không tên)',
+            soLuong,
+            donGiaBv,
+            donGiaBh,
+            thanhTienBv,
+            thanhTienBh,
+            tienBhtt,
+            tienBncct,
+            tienBntt,
+            sourceFile,
+          });
+        }
+      }
+    }
+
     if (rowProduced === 0) skippedRows++;
   }
 
-  return { events, totalRows: rows.length, skippedRows };
+  return { events, dvktRecords, totalRows: rows.length, skippedRows };
 }
 
 export async function parseAttendanceFile(
   file: File
-): Promise<{ events: RawAttendanceEvent[]; totalRows: number; skippedRows: number }> {
+): Promise<{
+  events: RawAttendanceEvent[];
+  dvktRecords: RawDvktRecord[];
+  totalRows: number;
+  skippedRows: number;
+}> {
   const lower = file.name.toLowerCase();
 
   if (lower.endsWith('.xml')) {
@@ -1030,6 +1201,335 @@ export function computeAttendanceReport(
 }
 
 /**
+ * Thống kê số lượng DVKT & tổng tiền theo từng nhân viên (tách riêng theo vai trò NV thực hiện / BS chỉ định để không cộng đúp)
+ */
+export function computeDvktReport(
+  dvktRecords: RawDvktRecord[],
+  staffDirectory: StaffDirectoryItem[],
+  role: ChamCongRole = 'NV_THUC_HIEN',
+  monthFilter?: string
+): DvktReportResult {
+  const dirByCchn = new Map<string, StaffDirectoryItem>();
+  for (const item of staffDirectory) {
+    const key = normalizeCchnKey(item.cchn);
+    if (key && !dirByCchn.has(key)) dirByCchn.set(key, item);
+  }
+
+  const filtered = dvktRecords.filter(r => {
+    if (r.role !== role) return false;
+    if (monthFilter && r.monthKey !== monthFilter) return false;
+    return true;
+  });
+
+  const staffBuckets = new Map<string, RawDvktRecord[]>();
+  for (const rec of filtered) {
+    const normKey = normalizeCchnKey(rec.staffCode);
+    const arr = staffBuckets.get(normKey);
+    if (arr) arr.push(rec);
+    else staffBuckets.set(normKey, [rec]);
+  }
+
+  const staffReports: StaffDvktReport[] = [];
+  const allServiceTypeKeys = new Set<string>();
+  let totalExecutions = 0;
+  let totalQuantity = 0;
+  let totalTienBv = 0;
+  let totalTienBh = 0;
+  let totalTienBhtt = 0;
+
+  for (const [normKey, recs] of staffBuckets.entries()) {
+    const dirInfo = dirByCchn.get(normKey);
+    const deptSet = new Set<string>();
+    const svcMap = new Map<string, DvktServiceItem>();
+
+    let stLan = 0;
+    let stSl = 0;
+    let stBv = 0;
+    let stBh = 0;
+    let stBhtt = 0;
+    let stBncct = 0;
+    let stBntt = 0;
+
+    for (const r of recs) {
+      if (r.maKhoa) deptSet.add(r.maKhoa);
+      const svcKey = `${r.maDichVu}|${r.tenDichVu}|${r.donGiaBh}`;
+      allServiceTypeKeys.add(`${r.maDichVu}|${r.tenDichVu}`);
+
+      let item = svcMap.get(svcKey);
+      if (!item) {
+        item = {
+          maDichVu: r.maDichVu,
+          tenDichVu: r.tenDichVu,
+          maNhom: r.maNhom,
+          soLanThucHien: 0,
+          tongSoLuong: 0,
+          donGiaBv: r.donGiaBv,
+          donGiaBh: r.donGiaBh,
+          tongTienBv: 0,
+          tongTienBh: 0,
+          tongTienBhtt: 0,
+          tongTienBncct: 0,
+          tongTienBntt: 0,
+        };
+        svcMap.set(svcKey, item);
+      }
+
+      item.soLanThucHien += 1;
+      item.tongSoLuong = roundMoney2(item.tongSoLuong + r.soLuong);
+      item.tongTienBv = roundMoney2(item.tongTienBv + r.thanhTienBv);
+      item.tongTienBh = roundMoney2(item.tongTienBh + r.thanhTienBh);
+      item.tongTienBhtt = roundMoney2(item.tongTienBhtt + r.tienBhtt);
+      item.tongTienBncct = roundMoney2(item.tongTienBncct + r.tienBncct);
+      item.tongTienBntt = roundMoney2(item.tongTienBntt + r.tienBntt);
+
+      stLan += 1;
+      stSl = roundMoney2(stSl + r.soLuong);
+      stBv = roundMoney2(stBv + r.thanhTienBv);
+      stBh = roundMoney2(stBh + r.thanhTienBh);
+      stBhtt = roundMoney2(stBhtt + r.tienBhtt);
+      stBncct = roundMoney2(stBncct + r.tienBncct);
+      stBntt = roundMoney2(stBntt + r.tienBntt);
+    }
+
+    const services = Array.from(svcMap.values()).sort((a, b) => {
+      if (b.tongTienBh !== a.tongTienBh) return b.tongTienBh - a.tongTienBh;
+      return b.soLanThucHien - a.soLanThucHien;
+    });
+
+    const isDoctor = dirInfo ? dirInfo.isDoctor : role === 'BS_CHI_DINH';
+
+    staffReports.push({
+      staffCode: dirInfo?.cchn || recs[0].staffCode,
+      maNv: dirInfo?.maNv || '',
+      staffName: dirInfo?.tenNhanVien || '',
+      chucDanh: dirInfo?.chucDanh || (isDoctor ? 'Bác Sĩ' : 'Nhân viên'),
+      chucVu: dirInfo?.chucVu || '',
+      isDoctor,
+      inDirectory: Boolean(dirInfo),
+      role,
+      departments: Array.from(deptSet).sort(),
+      tongSoLoaiDvkt: services.length,
+      tongSoLan: stLan,
+      tongSoLuong: stSl,
+      tongTienBv: stBv,
+      tongTienBh: stBh,
+      tongTienBhtt: stBhtt,
+      tongTienBncct: stBncct,
+      tongTienBntt: stBntt,
+      services,
+    });
+
+    totalExecutions += stLan;
+    totalQuantity = roundMoney2(totalQuantity + stSl);
+    totalTienBv = roundMoney2(totalTienBv + stBv);
+    totalTienBh = roundMoney2(totalTienBh + stBh);
+    totalTienBhtt = roundMoney2(totalTienBhtt + stBhtt);
+  }
+
+  staffReports.sort((a, b) => {
+    if (b.tongTienBh !== a.tongTienBh) return b.tongTienBh - a.tongTienBh;
+    return a.staffCode.localeCompare(b.staffCode);
+  });
+
+  return {
+    staffReports,
+    grandTotals: {
+      totalStaff: staffReports.length,
+      totalServiceTypes: allServiceTypeKeys.size,
+      totalExecutions,
+      totalQuantity,
+      totalTienBv,
+      totalTienBh,
+      totalTienBhtt,
+    },
+  };
+}
+
+/**
+ * Helper tạo sheet ExcelJS báo cáo chi tiết DVKT & thành tiền theo từng nhân viên
+ */
+function addDvktReportSheet(
+  wb: ExcelJS.Workbook,
+  sheetName: string,
+  title: string,
+  subtitle: string,
+  report: DvktReportResult,
+  headerColorHex: string,
+  realTime: ReturnType<typeof formatRealDateTime>,
+  thinBorder: Partial<ExcelJS.Borders>
+): void {
+  const ws = wb.addWorksheet(sheetName, {
+    views: [{ state: 'frozen', ySplit: 4 }],
+  });
+
+  const headers = [
+    'STT',
+    'Chứng chỉ hành nghề',
+    'Mã NV',
+    'Tên nhân viên',
+    'Chức danh / Bác sĩ',
+    'Mã DVKT',
+    'Tên dịch vụ kỹ thuật',
+    'Nhóm',
+    'Số lần',
+    'Tổng SL',
+    'Đơn giá BV',
+    'Đơn giá BH',
+    'Thành tiền BV',
+    'Thành tiền BH',
+    'BH thanh toán (T_BHTT)',
+  ];
+
+  ws.mergeCells(1, 1, 1, headers.length);
+  ws.getCell(1, 1).value = title;
+  ws.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: headerColorHex } };
+  ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 24;
+
+  ws.mergeCells(2, 1, 2, headers.length);
+  ws.getCell(2, 1).value = subtitle;
+  ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
+  ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(2).height = 18;
+
+  const hRow = ws.getRow(4);
+  hRow.height = 24;
+  headers.forEach((h, i) => {
+    const c = hRow.getCell(i + 1);
+    c.value = h;
+    c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = thinBorder;
+  });
+
+  let rowIdx = 5;
+  let stt = 0;
+  const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
+
+  for (const st of report.staffReports) {
+    for (const svc of st.services) {
+      stt++;
+      const row = ws.getRow(rowIdx++);
+      row.height = Math.max(20, 10 + Math.ceil((svc.tenDichVu.length || 1) / 38) * 13);
+      const vals = [
+        stt,
+        st.staffCode,
+        st.maNv || '',
+        st.staffName || '',
+        st.chucDanh || '',
+        svc.maDichVu,
+        svc.tenDichVu,
+        svc.maNhom,
+        svc.soLanThucHien,
+        svc.tongSoLuong,
+        svc.donGiaBv,
+        svc.donGiaBh,
+        svc.tongTienBv,
+        svc.tongTienBh,
+        svc.tongTienBhtt,
+      ];
+      vals.forEach((v, i) => {
+        const c = row.getCell(i + 1);
+        c.value = v;
+        c.font = { name: 'Times New Roman', size: 10, bold: i === 1 || i === 3 };
+        c.border = thinBorder;
+        if ([1, 3, 4, 6].includes(i)) {
+          c.alignment = { horizontal: 'left', vertical: 'middle', wrapText: i === 6 };
+        } else if (i >= 10) {
+          c.alignment = { horizontal: 'right', vertical: 'middle' };
+          c.numFmt = moneyFmt(Number(v));
+        } else {
+          c.alignment = { horizontal: 'center', vertical: 'middle' };
+        }
+      });
+    }
+
+    // Dòng cộng từng nhân viên
+    const subRow = ws.getRow(rowIdx++);
+    subRow.height = 22;
+    const subLabel = `Cộng: ${st.staffName ? `${st.staffName} (${st.staffCode})` : st.staffCode} — ${st.tongSoLoaiDvkt} loại DVKT`;
+    const subVals = [
+      '',
+      subLabel,
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      st.tongSoLan,
+      st.tongSoLuong,
+      '',
+      '',
+      st.tongTienBv,
+      st.tongTienBh,
+      st.tongTienBhtt,
+    ];
+    ws.mergeCells(subRow.number, 2, subRow.number, 8);
+    subVals.forEach((v, i) => {
+      const c = subRow.getCell(i + 1);
+      if (i < 2 || i >= 8) c.value = v;
+      c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: '0F172A' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'EFF6FF' } };
+      c.border = thinBorder;
+      if (i === 1) c.alignment = { horizontal: 'left', vertical: 'middle' };
+      else if (i >= 12) {
+        c.alignment = { horizontal: 'right', vertical: 'middle' };
+        c.numFmt = moneyFmt(Number(v));
+      } else {
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+      }
+    });
+  }
+
+  // Dòng TỔNG CỘNG TOÀN BẢNG
+  const grandRow = ws.getRow(rowIdx++);
+  grandRow.height = 25;
+  ws.mergeCells(grandRow.number, 1, grandRow.number, 8);
+  const gVals = [
+    `TỔNG CỘNG TOÀN BẢNG (${report.grandTotals.totalStaff} nhân sự • ${report.grandTotals.totalServiceTypes} loại DVKT)`,
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    report.grandTotals.totalExecutions,
+    report.grandTotals.totalQuantity,
+    '',
+    '',
+    report.grandTotals.totalTienBv,
+    report.grandTotals.totalTienBh,
+    report.grandTotals.totalTienBhtt,
+  ];
+  gVals.forEach((v, i) => {
+    const c = grandRow.getCell(i + 1);
+    if (i === 0 || i >= 8) c.value = v;
+    c.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+    c.border = thinBorder;
+    if (i === 0) c.alignment = { horizontal: 'center', vertical: 'middle' };
+    else if (i >= 12) {
+      c.alignment = { horizontal: 'right', vertical: 'middle' };
+      c.numFmt = moneyFmt(Number(v));
+    } else {
+      c.alignment = { horizontal: 'center', vertical: 'middle' };
+    }
+  });
+
+  // Dòng ngày tháng xuất thực tế
+  const fRow = rowIdx + 1;
+  ws.mergeCells(fRow, headers.length - 4, fRow, headers.length);
+  ws.getCell(fRow, headers.length - 4).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
+  ws.getCell(fRow, headers.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
+  ws.getCell(fRow, headers.length - 4).alignment = { horizontal: 'center' };
+
+  [5, 20, 12, 24, 20, 16, 42, 8, 9, 9, 14, 14, 16, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+}
+
+/**
  * Tạo Workbook Excel Chấm Công đầy đủ TOÀN BỘ các mẫu trên web (tối đa 7 sheet):
  * 1. 1_ChamCong_TatCa         — Ma trận chấm công tháng (Tất cả)
  * 2. 2_BS_ChiDinh_TheoThang   — Ma trận chấm công tháng (Riêng BS chỉ định - Y lệnh)
@@ -1041,12 +1541,20 @@ export function computeAttendanceReport(
  */
 export function buildChamCongWorkbook(params: {
   events: RawAttendanceEvent[];
+  dvktRecords?: RawDvktRecord[];
   staffDirectory: StaffDirectoryItem[];
   monthKey: string; // YYYY-MM
   officeCfg: OfficeHoursConfig;
   includeZeroWorkStaff?: boolean;
 }): { wb: ExcelJS.Workbook; fileName: string; sheetNames: string[] } {
-  const { events, staffDirectory, monthKey, officeCfg, includeZeroWorkStaff = false } = params;
+  const {
+    events,
+    dvktRecords = [],
+    staffDirectory,
+    monthKey,
+    officeCfg,
+    includeZeroWorkStaff = false,
+  } = params;
   const now = new Date();
   const realTime = formatRealDateTime(now);
 
@@ -1633,6 +2141,34 @@ export function buildChamCongWorkbook(params: {
     [5, 14, 26, 18, 14, 22, 16, 22, 22].forEach((w, i) => (ws7.getColumn(i + 1).width = w));
   }
 
+  // SHEET 8 & 9: THỐNG KÊ SỐ LƯỢNG & THÀNH TIỀN DVKT (nếu có dữ liệu DVKT)
+  if (dvktRecords.length > 0) {
+    const dvktNv = computeDvktReport(dvktRecords, staffDirectory, 'NV_THUC_HIEN', monthKey || undefined);
+    const dvktBs = computeDvktReport(dvktRecords, staffDirectory, 'BS_CHI_DINH', monthKey || undefined);
+
+    addDvktReportSheet(
+      wb,
+      '8_DVKT_NV_ThucHien',
+      `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT THEO NHÂN VIÊN THỰC HIỆN — THÁNG ${mmPad}/${yearNum}`,
+      `Phạm vi: NHÂN VIÊN THỰC HIỆN (NGUOI_THUC_HIEN)  •  Thời gian xuất: ${realTime.fullDateTime}`,
+      dvktNv,
+      '6D28D9',
+      realTime,
+      thinBorder
+    );
+
+    addDvktReportSheet(
+      wb,
+      '9_DVKT_BS_ChiDinh',
+      `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT THEO BÁC SĨ CHỈ ĐỊNH — THÁNG ${mmPad}/${yearNum}`,
+      `Phạm vi: BÁC SĨ CHỈ ĐỊNH (MA_BAC_SI)  •  Thời gian xuất: ${realTime.fullDateTime}`,
+      dvktBs,
+      '1E40AF',
+      realTime,
+      thinBorder
+    );
+  }
+
   const fileName = `ChamCong_XML3_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
   const sheetNames = wb.worksheets.map(s => s.name);
   return { wb, fileName, sheetNames };
@@ -1640,6 +2176,7 @@ export function buildChamCongWorkbook(params: {
 
 export async function exportChamCongWorkbook(params: {
   events: RawAttendanceEvent[];
+  dvktRecords?: RawDvktRecord[];
   staffDirectory: StaffDirectoryItem[];
   monthKey: string; // YYYY-MM
   officeCfg: OfficeHoursConfig;
@@ -1654,6 +2191,72 @@ export async function exportChamCongWorkbook(params: {
   const a = document.createElement('a');
   a.href = url;
   a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Xuất riêng file Excel Báo cáo Thống kê DVKT & Tiền theo nhân viên (2 sheet chi tiết + 1 sheet tổng hợp)
+ */
+export async function exportDvktReportWorkbook(params: {
+  dvktRecords: RawDvktRecord[];
+  staffDirectory: StaffDirectoryItem[];
+  monthKey: string;
+}): Promise<void> {
+  const { dvktRecords, staffDirectory, monthKey } = params;
+  const now = new Date();
+  const realTime = formatRealDateTime(now);
+  const [yearNum, monthNum] = monthKey
+    ? monthKey.split('-').map(Number)
+    : [now.getFullYear(), now.getMonth() + 1];
+  const mmPad = String(monthNum).padStart(2, '0');
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Bao Cao DVKT XML3';
+  wb.created = now;
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'CBD5E1' } },
+    left: { style: 'thin', color: { argb: 'CBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
+    right: { style: 'thin', color: { argb: 'CBD5E1' } },
+  };
+
+  const dvktNv = computeDvktReport(dvktRecords, staffDirectory, 'NV_THUC_HIEN', monthKey || undefined);
+  const dvktBs = computeDvktReport(dvktRecords, staffDirectory, 'BS_CHI_DINH', monthKey || undefined);
+
+  addDvktReportSheet(
+    wb,
+    '1_DVKT_NV_ThucHien',
+    `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT THEO NHÂN VIÊN THỰC HIỆN — THÁNG ${mmPad}/${yearNum}`,
+    `Phạm vi: NHÂN VIÊN THỰC HIỆN (NGUOI_THUC_HIEN)  •  Thời gian xuất: ${realTime.fullDateTime}`,
+    dvktNv,
+    '6D28D9',
+    realTime,
+    thinBorder
+  );
+
+  addDvktReportSheet(
+    wb,
+    '2_DVKT_BS_ChiDinh',
+    `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT THEO BÁC SĨ CHỈ ĐỊNH — THÁNG ${mmPad}/${yearNum}`,
+    `Phạm vi: BÁC SĨ CHỈ ĐỊNH (MA_BAC_SI)  •  Thời gian xuất: ${realTime.fullDateTime}`,
+    dvktBs,
+    '1E40AF',
+    realTime,
+    thinBorder
+  );
+
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `BaoCao_DVKT_XML3_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

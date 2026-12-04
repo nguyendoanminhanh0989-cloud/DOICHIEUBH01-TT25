@@ -18,26 +18,38 @@ import {
   BarChart3,
   ShieldAlert,
   RotateCcw,
+  Coins,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import {
   RawAttendanceEvent,
+  RawDvktRecord,
   OfficeHoursConfig,
   DEFAULT_OFFICE_HOURS,
   StaffDirectoryItem,
+  ChamCongRole,
   ChamCongRoleFilter,
   SaturdayMode,
   normalizeCchnKey,
   parseAttendanceFile,
   parseStaffDirectoryExcel,
   computeAttendanceReport,
+  computeDvktReport,
   exportChamCongWorkbook,
+  exportDvktReportWorkbook,
   formatMinutesAsHours,
   roundHours,
   formatRealDateTime,
 } from '../lib/chamCongService';
 
-type ViewTab = 'setup' | 'matrix' | 'daily' | 'summary';
+type ViewTab = 'setup' | 'matrix' | 'daily' | 'summary' | 'dvkt';
+
+const formatMoneyVn = (val: number): string => {
+  if (!Number.isFinite(val)) return '0';
+  return Number.isInteger(val)
+    ? val.toLocaleString('vi-VN')
+    : val.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+};
 
 const DOW_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
@@ -88,10 +100,12 @@ function Time24Input({
 export default function ChamCongModule() {
   // Toàn bộ dữ liệu chỉ giữ trong phiên (KHÔNG lưu localStorage theo yêu cầu)
   const [events, setEvents] = useState<RawAttendanceEvent[]>([]);
+  const [dvktRecords, setDvktRecords] = useState<RawDvktRecord[]>([]);
   const [loadedFiles, setLoadedFiles] = useState<Array<{ name: string; rows: number; events: number }>>([]);
   const [appendMode, setAppendMode] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [isExportingDvkt, setIsExportingDvkt] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
 
   // Setup thời gian làm việc trong/ngoài giờ hành chính (phiên hiện tại)
@@ -104,6 +118,8 @@ export default function ChamCongModule() {
   const [includeZeroWorkStaff, setIncludeZeroWorkStaff] = useState<boolean>(false);
 
   const [roleFilter, setRoleFilter] = useState<ChamCongRoleFilter>('ALL');
+  const [dvktRole, setDvktRole] = useState<ChamCongRole>('NV_THUC_HIEN');
+  const [dvktSearch, setDvktSearch] = useState<string>('');
   const [selectedMonth, setSelectedMonth] = useState<string>('');
   const [onlyOvertime, setOnlyOvertime] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -122,12 +138,14 @@ export default function ChamCongModule() {
     setErrorMsg('');
     try {
       const incomingEvents: RawAttendanceEvent[] = [];
+      const incomingDvkt: RawDvktRecord[] = [];
       const incomingMeta: Array<{ name: string; rows: number; events: number }> = [];
 
       for (let i = 0; i < fileList.length; i++) {
         const f = fileList[i];
         const parsed = await parseAttendanceFile(f);
         incomingEvents.push(...parsed.events);
+        incomingDvkt.push(...parsed.dvktRecords);
         incomingMeta.push({
           name: f.name,
           rows: parsed.totalRows,
@@ -143,8 +161,10 @@ export default function ChamCongModule() {
       }
 
       const nextEvents = appendMode ? [...events, ...incomingEvents] : incomingEvents;
+      const nextDvkt = appendMode ? [...dvktRecords, ...incomingDvkt] : incomingDvkt;
       const nextFiles = appendMode ? [...loadedFiles, ...incomingMeta] : incomingMeta;
       setEvents(nextEvents);
+      setDvktRecords(nextDvkt);
       setLoadedFiles(nextFiles);
 
       const months = Array.from(new Set(nextEvents.map(e => e.monthKey))).sort();
@@ -187,6 +207,7 @@ export default function ChamCongModule() {
   const handleClearXml3 = () => {
     if (events.length > 0 && !confirm('Xóa toàn bộ dữ liệu XML3 đang nạp?')) return;
     setEvents([]);
+    setDvktRecords([]);
     setLoadedFiles([]);
     setSelectedMonth('');
     setErrorMsg('');
@@ -311,12 +332,46 @@ export default function ChamCongModule() {
     return { year: y, month: m, days };
   }, [activeMonth]);
 
+  const dvktReport = useMemo(() => {
+    return computeDvktReport(dvktRecords, staffDirectory, dvktRole, activeMonth || undefined);
+  }, [dvktRecords, staffDirectory, dvktRole, activeMonth]);
+
+  const filteredDvktStaffReports = useMemo(() => {
+    const q = dvktSearch.trim().toLowerCase();
+    if (!q) return dvktReport.staffReports;
+    return dvktReport.staffReports
+      .map(st => {
+        const staffMatch =
+          st.staffCode.toLowerCase().includes(q) ||
+          st.staffName.toLowerCase().includes(q) ||
+          st.maNv.toLowerCase().includes(q) ||
+          st.chucDanh.toLowerCase().includes(q);
+        if (staffMatch) return st;
+        const matchedSvcs = st.services.filter(
+          s => s.maDichVu.toLowerCase().includes(q) || s.tenDichVu.toLowerCase().includes(q)
+        );
+        if (matchedSvcs.length === 0) return null;
+        return {
+          ...st,
+          services: matchedSvcs,
+          tongSoLoaiDvkt: matchedSvcs.length,
+          tongSoLan: matchedSvcs.reduce((a, b) => a + b.soLanThucHien, 0),
+          tongSoLuong: Math.round(matchedSvcs.reduce((a, b) => a + b.tongSoLuong, 0) * 100) / 100,
+          tongTienBv: Math.round(matchedSvcs.reduce((a, b) => a + b.tongTienBv, 0) * 100) / 100,
+          tongTienBh: Math.round(matchedSvcs.reduce((a, b) => a + b.tongTienBh, 0) * 100) / 100,
+          tongTienBhtt: Math.round(matchedSvcs.reduce((a, b) => a + b.tongTienBhtt, 0) * 100) / 100,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [dvktReport.staffReports, dvktSearch]);
+
   const handleExportExcel = async () => {
     if (events.length === 0) return;
     setIsExporting(true);
     try {
       await exportChamCongWorkbook({
         events,
+        dvktRecords,
         staffDirectory,
         monthKey: activeMonth,
         officeCfg,
@@ -326,6 +381,22 @@ export default function ChamCongModule() {
       alert(`Lỗi xuất Excel: ${err?.message || String(err)}`);
     } finally {
       setIsExporting(false);
+    }
+  };
+
+  const handleExportDvktOnly = async () => {
+    if (dvktRecords.length === 0) return;
+    setIsExportingDvkt(true);
+    try {
+      await exportDvktReportWorkbook({
+        dvktRecords,
+        staffDirectory,
+        monthKey: activeMonth,
+      });
+    } catch (err: any) {
+      alert(`Lỗi xuất Excel DVKT: ${err?.message || String(err)}`);
+    } finally {
+      setIsExportingDvkt(false);
     }
   };
 
@@ -470,6 +541,19 @@ export default function ChamCongModule() {
             >
               <BarChart3 className="w-3.5 h-3.5" />
               4. Tổng Hợp Nhân Sự ({filteredSummaries.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewTab('dvkt')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer',
+                viewTab === 'dvkt'
+                  ? 'bg-purple-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white'
+              )}
+            >
+              <Coins className="w-3.5 h-3.5" />
+              5. Thống Kê DVKT & Tiền
             </button>
           </div>
 
@@ -795,9 +879,241 @@ export default function ChamCongModule() {
       )}
 
       {/* ===================================================================== */}
-      {/* CÁC TAB BÁO CÁO (MATRIX / DAILY / SUMMARY)                            */}
+      {/* TAB 5: THỐNG KÊ SỐ LƯỢNG & THÀNH TIỀN DVKT THEO TỪNG NHÂN VIÊN        */}
       {/* ===================================================================== */}
-      {viewTab !== 'setup' && (
+      {viewTab === 'dvkt' && (
+        <>
+          {dvktRecords.length === 0 ? (
+            <div
+              onClick={() => fileInputRef.current?.click()}
+              className="bg-white rounded-2xl border-2 border-dashed border-purple-300 hover:border-purple-500 p-12 text-center cursor-pointer transition group"
+            >
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center mb-4 group-hover:scale-105 transition">
+                <Coins className="w-8 h-8" />
+              </div>
+              <h3 className="text-lg font-black text-slate-800">
+                Nhập file XML3 để xem Thống kê số lượng & tiền DVKT theo từng nhân viên
+              </h3>
+              <p className="text-sm text-slate-500 mt-1.5 max-w-2xl mx-auto">
+                Tự động tính số lần thực hiện, tổng số lượng, đơn giá BV/BH, thành tiền và tổng tiền BHXH thanh toán (<code>T_BHTT</code>) của từng loại DVKT cho từng nhân viên thực hiện & bác sĩ chỉ định.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {/* KPI tổng quan DVKT */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">
+                    Nhân sự có DVKT ({dvktRole === 'NV_THUC_HIEN' ? 'NV thực hiện' : 'BS chỉ định'})
+                  </div>
+                  <div className="text-2xl font-black text-purple-700 mt-1">
+                    {dvktReport.grandTotals.totalStaff}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Tổng loại DVKT: <b>{dvktReport.grandTotals.totalServiceTypes}</b>
+                  </div>
+                </div>
+                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng lượt & số lượng</div>
+                  <div className="text-2xl font-black text-slate-900 mt-1">
+                    {dvktReport.grandTotals.totalExecutions.toLocaleString('vi-VN')} lượt
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Tổng SL (SO_LUONG): <b>{formatMoneyVn(dvktReport.grandTotals.totalQuantity)}</b>
+                  </div>
+                </div>
+                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng Thành tiền (BH)</div>
+                  <div className="text-2xl font-black text-blue-700 mt-1">
+                    {formatMoneyVn(dvktReport.grandTotals.totalTienBh)} đ
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Thành tiền BV: <b>{formatMoneyVn(dvktReport.grandTotals.totalTienBv)} đ</b>
+                  </div>
+                </div>
+                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng BHXH thanh toán (T_BHTT)</div>
+                  <div className="text-2xl font-black text-emerald-700 mt-1">
+                    {formatMoneyVn(dvktReport.grandTotals.totalTienBhtt)} đ
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Khớp 100% XML3 (không cộng đúp)
+                  </div>
+                </div>
+              </div>
+
+              {/* Thanh lọc & xuất riêng báo cáo DVKT */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {report.availableMonths.length > 0 && (
+                    <select
+                      value={activeMonth}
+                      onChange={e => setSelectedMonth(e.target.value)}
+                      className="px-3 py-1.5 bg-purple-50 border border-purple-300 text-purple-900 rounded-xl text-xs font-extrabold outline-none cursor-pointer"
+                    >
+                      {report.availableMonths.map(m => {
+                        const [yy, mm] = m.split('-');
+                        return (
+                          <option key={m} value={m}>
+                            Tháng {mm}/{yy}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  )}
+
+                  <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setDvktRole('NV_THUC_HIEN')}
+                      className={cn(
+                        'px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer',
+                        dvktRole === 'NV_THUC_HIEN'
+                          ? 'bg-purple-600 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5" />
+                      Nhân viên thực hiện (NGUOI_THUC_HIEN)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDvktRole('BS_CHI_DINH')}
+                      className={cn(
+                        'px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer',
+                        dvktRole === 'BS_CHI_DINH'
+                          ? 'bg-blue-600 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      <Stethoscope className="w-3.5 h-3.5" />
+                      Bác sĩ chỉ định (MA_BAC_SI)
+                    </button>
+                  </div>
+
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={dvktSearch}
+                      onChange={e => setDvktSearch(e.target.value)}
+                      placeholder="Tìm tên NV, CCHN, mã/tên DVKT..."
+                      className="pl-8 pr-3 py-1.5 border border-slate-300 rounded-xl text-xs w-64 focus:ring-2 focus:ring-purple-500 outline-none"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleExportDvktOnly}
+                  disabled={isExportingDvkt}
+                  className="px-3.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {isExportingDvkt ? 'Đang xuất...' : 'Xuất riêng Excel Báo cáo DVKT'}
+                </button>
+              </div>
+
+              {/* Danh sách từng nhân viên & chi tiết DVKT */}
+              <div className="space-y-3">
+                {filteredDvktStaffReports.map((st, sIdx) => (
+                  <div
+                    key={st.staffCode}
+                    className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
+                  >
+                    <div className="px-4 py-2.5 bg-gradient-to-r from-purple-50 to-indigo-50 border-b border-purple-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="w-6 h-6 rounded-lg bg-purple-600 text-white font-black flex items-center justify-center text-[11px]">
+                          {sIdx + 1}
+                        </span>
+                        <span className="font-mono font-black text-slate-900">{st.staffCode}</span>
+                        {st.staffName && (
+                          <span className="font-extrabold text-purple-900 text-sm">{st.staffName}</span>
+                        )}
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-purple-200 text-purple-800 font-bold text-[10.5px]">
+                          {st.chucDanh}
+                        </span>
+                        {st.maNv && (
+                          <span className="text-[11px] text-slate-500 font-mono">Mã NV: {st.maNv}</span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 font-bold">
+                        <span className="text-slate-700">
+                          <b>{st.tongSoLoaiDvkt}</b> loại • <b>{st.tongSoLan}</b> lần (SL: {formatMoneyVn(st.tongSoLuong)})
+                        </span>
+                        <span className="text-blue-700">
+                          Tiền BH: <b>{formatMoneyVn(st.tongTienBh)} đ</b>
+                        </span>
+                        <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
+                          BH thanh toán: <b>{formatMoneyVn(st.tongTienBhtt)} đ</b>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                            <th className="px-2.5 py-2 text-center w-10">STT</th>
+                            <th className="px-2.5 py-2 text-left">Mã DVKT</th>
+                            <th className="px-3 py-2 text-left">Tên dịch vụ kỹ thuật</th>
+                            <th className="px-2 py-2 text-center">Nhóm</th>
+                            <th className="px-2.5 py-2 text-center">Số lần</th>
+                            <th className="px-2.5 py-2 text-center">Tổng SL</th>
+                            <th className="px-2.5 py-2 text-right">Đơn giá BV</th>
+                            <th className="px-2.5 py-2 text-right">Đơn giá BH</th>
+                            <th className="px-2.5 py-2 text-right">Thành tiền BV</th>
+                            <th className="px-2.5 py-2 text-right">Thành tiền BH</th>
+                            <th className="px-3 py-2 text-right text-emerald-800">BH thanh toán</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {st.services.map((svc, idx) => (
+                            <tr key={`${svc.maDichVu}_${svc.donGiaBh}_${idx}`} className="hover:bg-slate-50">
+                              <td className="px-2.5 py-1.5 text-center text-slate-400 font-bold">{idx + 1}</td>
+                              <td className="px-2.5 py-1.5 font-mono font-bold text-slate-800 whitespace-nowrap">
+                                {svc.maDichVu}
+                              </td>
+                              <td className="px-3 py-1.5 text-slate-800 font-medium">{svc.tenDichVu}</td>
+                              <td className="px-2 py-1.5 text-center font-mono text-slate-500">{svc.maNhom || '—'}</td>
+                              <td className="px-2.5 py-1.5 text-center font-black text-purple-700">
+                                {svc.soLanThucHien}
+                              </td>
+                              <td className="px-2.5 py-1.5 text-center font-bold text-slate-800">
+                                {formatMoneyVn(svc.tongSoLuong)}
+                              </td>
+                              <td className="px-2.5 py-1.5 text-right font-mono text-slate-600 whitespace-nowrap">
+                                {formatMoneyVn(svc.donGiaBv)}
+                              </td>
+                              <td className="px-2.5 py-1.5 text-right font-mono text-slate-700 whitespace-nowrap">
+                                {formatMoneyVn(svc.donGiaBh)}
+                              </td>
+                              <td className="px-2.5 py-1.5 text-right font-mono text-slate-700 whitespace-nowrap">
+                                {formatMoneyVn(svc.tongTienBv)}
+                              </td>
+                              <td className="px-2.5 py-1.5 text-right font-mono font-bold text-blue-700 whitespace-nowrap">
+                                {formatMoneyVn(svc.tongTienBh)}
+                              </td>
+                              <td className="px-3 py-1.5 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
+                                {formatMoneyVn(svc.tongTienBhtt)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ===================================================================== */}
+      {/* CÁC TAB BÁO CÁO CHẤM CÔNG (MATRIX / DAILY / SUMMARY)                  */}
+      {/* ===================================================================== */}
+      {viewTab !== 'setup' && viewTab !== 'dvkt' && (
         <>
           {events.length === 0 ? (
             <div
