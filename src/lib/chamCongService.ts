@@ -319,9 +319,34 @@ function stripDiacriticsUpper(str: string): string {
     .trim();
 }
 
+const BHXH_CHUC_DANH_NN_MAP: Record<string, string> = {
+  '1': 'Bác sĩ',
+  '2': 'Y sĩ',
+  '3': 'Điều dưỡng',
+  '4': 'Hộ sinh',
+  '5': 'Kỹ thuật y',
+  '6': 'Dinh dưỡng lâm sàng',
+  '7': 'Cấp cứu viên ngoại viện',
+  '8': 'Tâm lý lâm sàng',
+  '9': 'Lương y',
+  '10': 'Người có bài thuốc gia truyền',
+  '11': 'Dược sĩ',
+};
+
+function mapBhxhChucDanhCode(raw: string): string {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  if (/^\d+(?:\.0+)?$/.test(s)) {
+    const code = String(parseInt(s, 10));
+    return BHXH_CHUC_DANH_NN_MAP[code] || s;
+  }
+  return s;
+}
+
 /**
- * Đọc danh sách nhân viên từ mảng hàng Excel (mẫu chuẩn 7 cột:
- * MÃ NV | Tên nhân viên | CMT Nhân viên | Trình độ | Chức danh | Chức vụ | Chứng chỉ hành nghề)
+ * Đọc danh sách nhân viên từ mảng hàng Excel. Hỗ trợ cả:
+ * - Mẫu chuẩn 7 cột: MÃ NV | Tên nhân viên | CMT Nhân viên | Trình độ | Chức danh | Chức vụ | Chứng chỉ hành nghề
+ * - Mẫu xuất từ Cổng BHXH: HO_TEN | SO_DINH_DANH | CHUCDANH_NN | VI_TRI | MACCHN ... (chỉ trích xuất các cột chuẩn như cũ)
  * Không lưu vào localStorage (chỉ dùng trong phiên).
  */
 export function extractStaffDirectoryFromSheetRows(rawRows: any[][]): StaffDirectoryItem[] {
@@ -353,10 +378,12 @@ export function extractStaffDirectoryFromSheetRows(rawRows: any[][]): StaffDirec
     };
 
     const cCchn = findCol([
-      s => s.includes('CHUNG CHI HANH NGHE') || s.includes('CCHN') || s.includes('GPHN') || s.includes('GIAY PHEP HANH NGHE'),
+      s => s === 'MACCHN' || s === 'MA CCHN' || s === 'SO CCHN' || s === 'CCHN' || s === 'CHUNG CHI HANH NGHE',
+      s => s.includes('CHUNG CHI HANH NGHE') || s.includes('GIAY PHEP HANH NGHE'),
+      s => (s.includes('CCHN') || s.includes('GPHN')) && !s.includes('NGAY') && !s.includes('NOI'),
     ]);
     const cTen = findCol([
-      s => s.includes('TEN NHAN VIEN') || s.includes('HO TEN') || s.includes('HO VA TEN') || s === 'TEN',
+      s => s.includes('TEN NHAN VIEN') || s === 'HO TEN' || s.includes('HO TEN') || s.includes('HO VA TEN') || s === 'TEN',
     ]);
 
     if (cCchn >= 0 || cTen >= 0) {
@@ -364,10 +391,10 @@ export function extractStaffDirectoryFromSheetRows(rawRows: any[][]): StaffDirec
       colMap = {
         maNv: findCol([s => s === 'MA NV' || s.includes('MA NHAN VIEN') || s === 'MANV']),
         tenNhanVien: cTen,
-        cmt: findCol([s => s.includes('CMT') || s.includes('CCCD') || s.includes('CMND')]),
+        cmt: findCol([s => s.includes('CMT') || s.includes('CCCD') || s.includes('CMND') || s.includes('SO DINH DANH') || s.includes('DINH DANH')]),
         trinhDo: findCol([s => s.includes('TRINH DO')]),
-        chucDanh: findCol([s => s.includes('CHUC DANH')]),
-        chucVu: findCol([s => s.includes('CHUC VU')]),
+        chucDanh: findCol([s => s.includes('CHUC DANH') || s.includes('CHUCDANH')]),
+        chucVu: findCol([s => s.includes('CHUC VU') || s === 'VI TRI' || s.includes('VI TRI')]),
         cchn: cCchn,
       };
       break;
@@ -398,6 +425,8 @@ export function extractStaffDirectoryFromSheetRows(rawRows: any[][]): StaffDirec
       .trim();
 
   const items: StaffDirectoryItem[] = [];
+  const itemIdxByCchn = new Map<string, number>();
+
   for (let i = startRow; i < rawRows.length; i++) {
     const r = rawRows[i];
     if (!Array.isArray(r)) continue;
@@ -405,7 +434,8 @@ export function extractStaffDirectoryFromSheetRows(rawRows: any[][]): StaffDirec
     const tenNhanVien = colMap.tenNhanVien >= 0 ? cleanText(r[colMap.tenNhanVien]) : '';
     const cmt = colMap.cmt >= 0 ? cleanText(r[colMap.cmt]) : '';
     const trinhDo = colMap.trinhDo >= 0 ? cleanText(r[colMap.trinhDo]) : '';
-    const chucDanh = colMap.chucDanh >= 0 ? cleanText(r[colMap.chucDanh]) : '';
+    const rawChucDanh = colMap.chucDanh >= 0 ? cleanText(r[colMap.chucDanh]) : '';
+    const chucDanh = mapBhxhChucDanhCode(rawChucDanh);
     const chucVu = colMap.chucVu >= 0 ? cleanText(r[colMap.chucVu]) : '';
     const cchn = colMap.cchn >= 0 ? cleanCchn(r[colMap.cchn]) : '';
 
@@ -413,6 +443,27 @@ export function extractStaffDirectoryFromSheetRows(rawRows: any[][]): StaffDirec
 
     const combinedRoleText = stripDiacriticsUpper(`${chucDanh} ${trinhDo}`);
     const isDoctor = combinedRoleText.includes('BAC SI') || combinedRoleText.includes('BAC SY') || /\bBS\b/.test(combinedRoleText);
+
+    const normKey = cchn ? normalizeCchnKey(cchn) : '';
+    if (normKey && itemIdxByCchn.has(normKey)) {
+      const prevIdx = itemIdxByCchn.get(normKey)!;
+      const prev = items[prevIdx];
+      items[prevIdx] = {
+        maNv: prev.maNv || maNv,
+        tenNhanVien: prev.tenNhanVien || tenNhanVien,
+        cmt: prev.cmt || cmt,
+        trinhDo: prev.trinhDo || trinhDo,
+        chucDanh: prev.chucDanh || chucDanh,
+        chucVu: prev.chucVu || chucVu,
+        cchn: prev.cchn || cchn,
+        isDoctor: prev.isDoctor || isDoctor,
+      };
+      continue;
+    }
+
+    if (normKey) {
+      itemIdxByCchn.set(normKey, items.length);
+    }
 
     items.push({
       maNv,

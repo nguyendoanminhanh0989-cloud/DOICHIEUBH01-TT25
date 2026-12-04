@@ -211,7 +211,7 @@ export default function ChamCongModule() {
       const parsed = await parseStaffDirectoryExcel(file);
       if (parsed.length === 0) {
         setErrorMsg(
-          'Không đọc được danh sách nhân viên. Vui lòng kiểm tra file Excel có cột "Tên nhân viên" / "Chứng chỉ hành nghề".'
+          'Không đọc được danh sách nhân viên. Vui lòng kiểm tra file Excel có cột "Tên nhân viên" / "HO_TEN" / "Chứng chỉ hành nghề" / "MACCHN".'
         );
         return;
       }
@@ -812,7 +812,8 @@ export default function ChamCongModule() {
                   2. Import Danh Sách Nhân Viên (Không lưu trên trình duyệt)
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Đọc mẫu Excel 7 cột: <b>MÃ NV • Tên nhân viên • CMT • Trình độ • Chức danh • Chức vụ • Chứng chỉ hành nghề</b>. Tự xóa khi F5/tắt web.
+                  Hỗ trợ cả <b>mẫu 7 cột cũ</b> (MÃ NV • Tên NV • CMT • Trình độ • Chức danh • Chức vụ • CCHN) và{' '}
+                  <b>mẫu trên Cổng BHXH</b> (HO_TEN • SO_DINH_DANH • CHUCDANH_NN • VI_TRI • MACCHN) — chỉ lấy đúng các cột thông tin chuẩn như cũ, tự xóa khi F5/tắt web.
                 </p>
               </div>
               <div className="flex items-center gap-2">
