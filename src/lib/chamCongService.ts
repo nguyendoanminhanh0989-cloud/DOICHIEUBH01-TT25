@@ -3,7 +3,8 @@ import ExcelJS from 'exceljs';
 
 export type ChamCongRole = 'BS_CHI_DINH' | 'NV_THUC_HIEN';
 export type ChamCongRoleFilter = 'ALL' | 'BS_CHI_DINH' | 'NV_THUC_HIEN';
-export type SaturdayMode = 'MORNING_ONLY' | 'OFF_DAY' | 'FULL_WORKDAY';
+export type DayShiftMode = 'OFF_DAY' | 'MORNING_ONLY' | 'AFTERNOON_ONLY' | 'FULL_WORKDAY';
+export type SaturdayMode = DayShiftMode;
 
 export interface OfficeHoursConfig {
   morningStart: string;     // HH:mm (24h), VD: "07:00"
@@ -12,6 +13,7 @@ export interface OfficeHoursConfig {
   afternoonEnd: string;     // HH:mm (24h), VD: "17:00"
   lunchIsOvertime: boolean; // false = 07:00-17:00 trong ngày HC không báo ngoài giờ trưa; true = tính riêng khung nghỉ trưa là ngoài giờ
   saturdayMode: SaturdayMode;
+  sundayMode?: DayShiftMode;
   sundayIsOvertime: boolean;
   workDays?: number[];      // Các ngày làm giờ hành chính trong tuần (0=CN, 1=T2, 2=T3, 3=T4, 4=T5, 5=T6, 6=T7)
 }
@@ -23,6 +25,7 @@ export const DEFAULT_OFFICE_HOURS: OfficeHoursConfig = {
   afternoonEnd: '17:00',
   lunchIsOvertime: false,
   saturdayMode: 'MORNING_ONLY',
+  sundayMode: 'OFF_DAY',
   sundayIsOvertime: true,
   workDays: [1, 2, 3, 4, 5, 6],
 };
@@ -1019,8 +1022,28 @@ export function getEffectiveWorkDays(cfg: OfficeHoursConfig): Set<number> {
   }
   const set = new Set<number>([1, 2, 3, 4, 5]);
   if (cfg.saturdayMode !== 'OFF_DAY') set.add(6);
-  if (!cfg.sundayIsOvertime) set.add(0);
+  const effectiveSunMode = cfg.sundayMode ?? (cfg.sundayIsOvertime ? 'OFF_DAY' : 'FULL_WORKDAY');
+  if (effectiveSunMode !== 'OFF_DAY') set.add(0);
   return set;
+}
+
+/**
+ * Xác định chính xác chế độ ca làm việc hành chính của từng thứ (0=CN..6=T7),
+ * đảm bảo đồng bộ chặt chẽ giữa tích chọn 7 ngày và chế độ Sáng / Chiều / Sáng + Chiều của T7 & CN.
+ */
+export function getEffectiveDayShiftMode(dayOfWeek: number, cfg: OfficeHoursConfig): DayShiftMode {
+  const workDays = getEffectiveWorkDays(cfg);
+  if (!workDays.has(dayOfWeek)) {
+    return 'OFF_DAY';
+  }
+  if (dayOfWeek === 6) {
+    return cfg.saturdayMode === 'OFF_DAY' ? 'FULL_WORKDAY' : cfg.saturdayMode;
+  }
+  if (dayOfWeek === 0) {
+    const sunMode = cfg.sundayMode ?? (cfg.sundayIsOvertime ? 'OFF_DAY' : 'FULL_WORKDAY');
+    return sunMode === 'OFF_DAY' ? 'FULL_WORKDAY' : sunMode;
+  }
+  return 'FULL_WORKDAY';
 }
 
 function getDayOfWeek(dateKey: string): number {
@@ -1032,8 +1055,8 @@ function getOfficeIntervalsForDay(
   dayOfWeek: number,
   cfg: OfficeHoursConfig
 ): Array<[number, number]> {
-  const workDays = getEffectiveWorkDays(cfg);
-  if (!workDays.has(dayOfWeek)) {
+  const dayMode = getEffectiveDayShiftMode(dayOfWeek, cfg);
+  if (dayMode === 'OFF_DAY') {
     return [];
   }
 
@@ -1041,14 +1064,21 @@ function getOfficeIntervalsForDay(
   const mEnd = parseHHMMToMinutes(cfg.morningEnd, 690);
   const aStart = parseHHMMToMinutes(cfg.afternoonStart, 810);
   const aEnd = parseHHMMToMinutes(cfg.afternoonEnd, 1020);
-  const fullDayIntervals: Array<[number, number]> = cfg.lunchIsOvertime
-    ? [[mStart, mEnd], [aStart, aEnd]]
-    : [[mStart, aEnd]];
 
-  if (dayOfWeek === 6 && cfg.saturdayMode === 'MORNING_ONLY') {
-    return [[mStart, mEnd]];
+  if (dayMode === 'MORNING_ONLY') {
+    return mEnd > mStart ? [[mStart, mEnd]] : [];
   }
-  return fullDayIntervals;
+  if (dayMode === 'AFTERNOON_ONLY') {
+    return aEnd > aStart ? [[aStart, aEnd]] : [];
+  }
+
+  if (cfg.lunchIsOvertime) {
+    const out: Array<[number, number]> = [];
+    if (mEnd > mStart) out.push([mStart, mEnd]);
+    if (aEnd > aStart) out.push([aStart, aEnd]);
+    return out;
+  }
+  return aEnd > mStart ? [[mStart, aEnd]] : [];
 }
 
 function overlapMinutes(aStart: number, aEnd: number, bStart: number, bEnd: number): number {
@@ -1236,14 +1266,23 @@ export function computeAttendanceReport(
     const overtimeRanges: string[] = [];
     const overtimeNotes: string[] = [];
 
+    const dayMode = getEffectiveDayShiftMode(dow, officeCfg);
+
     const classifyOvertimeReason = (ovS: number, ovE: number): string => {
-      if (officeIntervals.length === 0) {
+      if (dayMode === 'OFF_DAY' || officeIntervals.length === 0) {
         return DOW_FULL_LABELS[dow] || 'Ngày nghỉ';
       }
-      if (ovE <= mStart) return `Sớm trước ${officeCfg.morningStart}`;
-      if (isSaturday && officeCfg.saturdayMode === 'MORNING_ONLY' && ovS >= mEnd) {
-        return `Chiều T7 sau ${officeCfg.morningEnd}`;
+      if (dayMode === 'MORNING_ONLY') {
+        if (ovE <= mStart) return `Sớm trước ${officeCfg.morningStart}`;
+        if (ovS >= mEnd) return `Chiều ${DOW_LABELS[dow]} sau ${officeCfg.morningEnd}`;
+        return 'Ngoài giờ HC';
       }
+      if (dayMode === 'AFTERNOON_ONLY') {
+        if (ovE <= aStart) return `Sáng ${DOW_LABELS[dow]} trước ${officeCfg.afternoonStart}`;
+        if (ovS >= aEnd) return `Sau ${officeCfg.afternoonEnd}`;
+        return 'Ngoài giờ HC';
+      }
+      if (ovE <= mStart) return `Sớm trước ${officeCfg.morningStart}`;
       if (ovS >= mEnd && ovE <= aStart) return 'Nghỉ trưa';
       if (ovS >= aEnd) return `Sau ${officeCfg.afternoonEnd}`;
       return 'Ngoài giờ HC';
@@ -2588,14 +2627,21 @@ export function buildChamCongWorkbook(params: {
   const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
   const mmPad = String(monthNum).padStart(2, '0');
 
-  const effectiveWorkDays = getEffectiveWorkDays(officeCfg);
   const weekOrder = [1, 2, 3, 4, 5, 6, 0];
-  const hcDaysList = weekOrder
-    .filter(d => effectiveWorkDays.has(d))
-    .map(d => (d === 6 && officeCfg.saturdayMode === 'MORNING_ONLY' ? 'T7 (Sáng)' : DOW_LABELS[d]));
-  const offDaysList = weekOrder
-    .filter(d => !effectiveWorkDays.has(d))
-    .map(d => DOW_LABELS[d]);
+  const hcDaysList: string[] = [];
+  const offDaysList: string[] = [];
+  for (const d of weekOrder) {
+    const dm = getEffectiveDayShiftMode(d, officeCfg);
+    if (dm === 'OFF_DAY') {
+      offDaysList.push(DOW_LABELS[d]);
+    } else if (dm === 'MORNING_ONLY') {
+      hcDaysList.push(`${DOW_LABELS[d]} (Sáng ${officeCfg.morningStart}–${officeCfg.morningEnd})`);
+    } else if (dm === 'AFTERNOON_ONLY') {
+      hcDaysList.push(`${DOW_LABELS[d]} (Chiều ${officeCfg.afternoonStart}–${officeCfg.afternoonEnd})`);
+    } else {
+      hcDaysList.push(DOW_LABELS[d]);
+    }
+  }
 
   const setupSummaryText = `Giờ hành chính (Setup 24h): Sáng ${officeCfg.morningStart}–${officeCfg.morningEnd} | Chiều ${officeCfg.afternoonStart}–${officeCfg.afternoonEnd} | Ngày HC: ${hcDaysList.length > 0 ? hcDaysList.join(', ') : 'Không'} | Ngày nghỉ (NG): ${offDaysList.length > 0 ? offDaysList.join(', ') : 'Không'} | Trưa: ${officeCfg.lunchIsOvertime ? 'Ngoài giờ' : 'Trong HC'}  •  Thời gian xuất: ${realTime.fullDateTime}`;
 

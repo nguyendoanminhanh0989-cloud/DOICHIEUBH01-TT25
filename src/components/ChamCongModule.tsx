@@ -34,6 +34,7 @@ import {
   StaffDirectoryItem,
   ChamCongRole,
   ChamCongRoleFilter,
+  DayShiftMode,
   SaturdayMode,
   StaffRevenueSection,
   PRIMARY_DVKT_GROUPS,
@@ -41,6 +42,7 @@ import {
   getDvktGroupName,
   normalizeCchnKey,
   getEffectiveWorkDays,
+  getEffectiveDayShiftMode,
   parseAttendanceFile,
   parseStaffDirectoryExcel,
   computeAttendanceReport,
@@ -418,21 +420,60 @@ export default function ChamCongModule() {
 
   const effectiveWorkDays = useMemo(() => getEffectiveWorkDays(officeCfg), [officeCfg]);
 
+  const officeTimeError = useMemo(() => {
+    const toMins = (hhmm: string) => {
+      const [h, m] = hhmm.split(':').map(Number);
+      return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+    };
+    const mS = toMins(officeCfg.morningStart);
+    const mE = toMins(officeCfg.morningEnd);
+    const aS = toMins(officeCfg.afternoonStart);
+    const aE = toMins(officeCfg.afternoonEnd);
+    if (mE <= mS) return 'Giờ kết thúc Ca Sáng phải lớn hơn giờ bắt đầu Ca Sáng.';
+    if (aS < mE) return 'Giờ bắt đầu Ca Chiều không được nhỏ hơn giờ kết thúc Ca Sáng.';
+    if (aE <= aS) return 'Giờ kết thúc Ca Chiều phải lớn hơn giờ bắt đầu Ca Chiều.';
+    return '';
+  }, [officeCfg.morningStart, officeCfg.morningEnd, officeCfg.afternoonStart, officeCfg.afternoonEnd]);
+
   const toggleWorkDay = (dow: number) => {
     const nextSet = new Set(effectiveWorkDays);
     if (nextSet.has(dow)) nextSet.delete(dow);
     else nextSet.add(dow);
     const nextWorkDays = [1, 2, 3, 4, 5, 6, 0].filter(d => nextSet.has(d));
-    const nextSaturdayMode: SaturdayMode = !nextSet.has(6)
+    const curSatMode = getEffectiveDayShiftMode(6, officeCfg);
+    const curSunMode = getEffectiveDayShiftMode(0, officeCfg);
+    const nextSaturdayMode: DayShiftMode = !nextSet.has(6)
       ? 'OFF_DAY'
-      : officeCfg.saturdayMode === 'OFF_DAY'
+      : curSatMode === 'OFF_DAY'
         ? 'FULL_WORKDAY'
-        : officeCfg.saturdayMode;
+        : curSatMode;
+    const nextSundayMode: DayShiftMode = !nextSet.has(0)
+      ? 'OFF_DAY'
+      : curSunMode === 'OFF_DAY'
+        ? 'FULL_WORKDAY'
+        : curSunMode;
     updateOfficeCfg({
       workDays: nextWorkDays,
-      sundayIsOvertime: !nextSet.has(0),
       saturdayMode: nextSaturdayMode,
+      sundayMode: nextSundayMode,
+      sundayIsOvertime: !nextSet.has(0),
     });
+  };
+
+  const setWeekendShiftMode = (dow: 6 | 0, mode: DayShiftMode) => {
+    const nextSet = new Set(effectiveWorkDays);
+    if (mode === 'OFF_DAY') nextSet.delete(dow);
+    else nextSet.add(dow);
+    const nextWorkDays = [1, 2, 3, 4, 5, 6, 0].filter(d => nextSet.has(d));
+    if (dow === 6) {
+      updateOfficeCfg({ workDays: nextWorkDays, saturdayMode: mode });
+    } else {
+      updateOfficeCfg({
+        workDays: nextWorkDays,
+        sundayMode: mode,
+        sundayIsOvertime: mode === 'OFF_DAY',
+      });
+    }
   };
 
   const monthDaysInfo = useMemo(() => {
@@ -1092,6 +1133,12 @@ export default function ChamCongModule() {
                   />
                 </div>
               </div>
+              {officeTimeError && (
+                <div className="p-2 rounded-lg bg-rose-50 border border-rose-300 text-[11px] font-bold text-rose-700 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{officeTimeError}</span>
+                </div>
+              )}
             </div>
 
             {/* Quy định 7 ngày làm việc hành chính & Ngoài giờ */}
@@ -1109,7 +1156,16 @@ export default function ChamCongModule() {
                 <div>
                   <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
                     {WEEKDAY_CHECKBOXES.map(day => {
-                      const isChecked = effectiveWorkDays.has(day.dow);
+                      const dayMode = getEffectiveDayShiftMode(day.dow, officeCfg);
+                      const isChecked = dayMode !== 'OFF_DAY';
+                      const shortModeLabel =
+                        dayMode === 'OFF_DAY'
+                          ? 'Ngoài giờ'
+                          : dayMode === 'MORNING_ONLY'
+                            ? 'HC Sáng'
+                            : dayMode === 'AFTERNOON_ONLY'
+                              ? 'HC Chiều'
+                              : 'Sáng+Chiều';
                       return (
                         <label
                           key={day.dow}
@@ -1121,7 +1177,7 @@ export default function ChamCongModule() {
                           )}
                           title={
                             isChecked
-                              ? `${day.label}: Tính Giờ hành chính (bấm để đổi thành Ngày nghỉ)`
+                              ? `${day.label}: ${shortModeLabel} theo giờ Setup ở trên (bấm để đổi thành Ngày nghỉ)`
                               : `${day.label}: Ngày nghỉ — tính Ngoài giờ cả ngày (bấm để tích Giờ hành chính)`
                           }
                         >
@@ -1138,11 +1194,7 @@ export default function ChamCongModule() {
                               isChecked ? 'text-emerald-700' : 'text-rose-600'
                             )}
                           >
-                            {isChecked
-                              ? day.dow === 6 && officeCfg.saturdayMode === 'MORNING_ONLY'
-                                ? 'Sáng HC'
-                                : 'Giờ HC'
-                              : 'Ngoài giờ'}
+                            {shortModeLabel}
                           </span>
                         </label>
                       );
@@ -1151,18 +1203,42 @@ export default function ChamCongModule() {
                 </div>
 
                 {effectiveWorkDays.has(6) && (
-                  <div className="bg-white/80 border border-amber-200 rounded-lg px-2.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="bg-white/85 border border-amber-200 rounded-lg px-2.5 py-2 flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-slate-700">Chế độ ngày Thứ 7 (đang tích HC):</span>
                     <select
-                      value={officeCfg.saturdayMode === 'OFF_DAY' ? 'FULL_WORKDAY' : officeCfg.saturdayMode}
-                      onChange={e => updateOfficeCfg({ saturdayMode: e.target.value as SaturdayMode })}
+                      value={getEffectiveDayShiftMode(6, officeCfg)}
+                      onChange={e => setWeekendShiftMode(6, e.target.value as DayShiftMode)}
                       className="px-2.5 py-1 bg-white border border-amber-300 rounded-lg font-bold text-slate-800 text-xs outline-none cursor-pointer"
                     >
                       <option value="MORNING_ONLY">
-                        Làm hành chính Ca Sáng ({officeCfg.morningStart}–{officeCfg.morningEnd}), Chiều Ngoài giờ
+                        Hành chính Sáng ({officeCfg.morningStart}–{officeCfg.morningEnd}), Chiều Ngoài giờ
+                      </option>
+                      <option value="AFTERNOON_ONLY">
+                        Hành chính Chiều ({officeCfg.afternoonStart}–{officeCfg.afternoonEnd}), Sáng Ngoài giờ
                       </option>
                       <option value="FULL_WORKDAY">
-                        Làm Giờ hành chính cả ngày (Sáng + Chiều)
+                        Hành chính Sáng + Chiều ({officeCfg.morningStart}–{officeCfg.morningEnd} &amp; {officeCfg.afternoonStart}–{officeCfg.afternoonEnd})
+                      </option>
+                    </select>
+                  </div>
+                )}
+
+                {effectiveWorkDays.has(0) && (
+                  <div className="bg-white/85 border border-amber-200 rounded-lg px-2.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-slate-700">Chế độ ngày Chủ Nhật (đang tích HC):</span>
+                    <select
+                      value={getEffectiveDayShiftMode(0, officeCfg)}
+                      onChange={e => setWeekendShiftMode(0, e.target.value as DayShiftMode)}
+                      className="px-2.5 py-1 bg-white border border-amber-300 rounded-lg font-bold text-slate-800 text-xs outline-none cursor-pointer"
+                    >
+                      <option value="MORNING_ONLY">
+                        Hành chính Sáng ({officeCfg.morningStart}–{officeCfg.morningEnd}), Chiều Ngoài giờ
+                      </option>
+                      <option value="AFTERNOON_ONLY">
+                        Hành chính Chiều ({officeCfg.afternoonStart}–{officeCfg.afternoonEnd}), Sáng Ngoài giờ
+                      </option>
+                      <option value="FULL_WORKDAY">
+                        Hành chính Sáng + Chiều ({officeCfg.morningStart}–{officeCfg.morningEnd} &amp; {officeCfg.afternoonStart}–{officeCfg.afternoonEnd})
                       </option>
                     </select>
                   </div>
@@ -1199,11 +1275,31 @@ export default function ChamCongModule() {
                   <span className="px-2 py-0.5 rounded bg-white border border-amber-300 font-mono font-bold">
                     Tối: sau {officeCfg.afternoonEnd}
                   </span>
-                  {effectiveWorkDays.has(6) && officeCfg.saturdayMode === 'MORNING_ONLY' && (
-                    <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-300 text-rose-800 font-bold">
-                      Chiều T7
-                    </span>
-                  )}
+                  {([6, 0] as const).map(dowKey => {
+                    const dm = getEffectiveDayShiftMode(dowKey, officeCfg);
+                    const lbl = dowKey === 6 ? 'T7' : 'CN';
+                    if (dm === 'MORNING_ONLY') {
+                      return (
+                        <span
+                          key={`half_${dowKey}`}
+                          className="px-2 py-0.5 rounded bg-rose-50 border border-rose-300 text-rose-800 font-bold"
+                        >
+                          Chiều {lbl} (sau {officeCfg.morningEnd})
+                        </span>
+                      );
+                    }
+                    if (dm === 'AFTERNOON_ONLY') {
+                      return (
+                        <span
+                          key={`half_${dowKey}`}
+                          className="px-2 py-0.5 rounded bg-rose-50 border border-rose-300 text-rose-800 font-bold"
+                        >
+                          Sáng {lbl} (trước {officeCfg.afternoonStart})
+                        </span>
+                      );
+                    }
+                    return null;
+                  })}
                   {WEEKDAY_CHECKBOXES.filter(d => !effectiveWorkDays.has(d.dow)).map(d => (
                     <span
                       key={d.dow}
