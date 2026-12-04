@@ -22,11 +22,13 @@ import {
   Filter,
   X,
   TrendingUp,
+  Pill,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import {
   RawAttendanceEvent,
   RawDvktRecord,
+  RawDrugRecord,
   OfficeHoursConfig,
   DEFAULT_OFFICE_HOURS,
   StaffDirectoryItem,
@@ -43,9 +45,11 @@ import {
   computeAttendanceReport,
   computeDvktReport,
   computeStaffRevenueReport,
+  computeDrugReport,
   exportChamCongWorkbook,
   exportDvktReportWorkbook,
   exportStaffRevenueWorkbook,
+  exportDrugReportWorkbook,
   formatMinutesAsHours,
   roundHours,
   formatRealDateTime,
@@ -64,7 +68,7 @@ const getDvktGroupBadgeClass = (code: string): string =>
   DVKT_GROUP_BADGE_CLASSES[normalizeDvktGroupCode(code)] ||
   'bg-slate-100 text-slate-700 border-slate-200';
 
-type ViewTab = 'setup' | 'matrix' | 'daily' | 'summary' | 'dvkt' | 'revenue';
+type ViewTab = 'setup' | 'matrix' | 'daily' | 'summary' | 'dvkt' | 'revenue' | 'drug';
 
 const formatMoneyVn = (val: number): string => {
   if (!Number.isFinite(val)) return '0';
@@ -123,12 +127,14 @@ export default function ChamCongModule() {
   // Toàn bộ dữ liệu chỉ giữ trong phiên (KHÔNG lưu localStorage theo yêu cầu)
   const [events, setEvents] = useState<RawAttendanceEvent[]>([]);
   const [dvktRecords, setDvktRecords] = useState<RawDvktRecord[]>([]);
-  const [loadedFiles, setLoadedFiles] = useState<Array<{ name: string; rows: number; events: number }>>([]);
+  const [drugRecords, setDrugRecords] = useState<RawDrugRecord[]>([]);
+  const [loadedFiles, setLoadedFiles] = useState<Array<{ name: string; rows: number; events: number; kind?: 'XML3' | 'THUOC' }>>([]);
   const [appendMode, setAppendMode] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [exportingKind, setExportingKind] = useState<'all' | 'attendance' | 'kpi' | null>(null);
+  const [exportingKind, setExportingKind] = useState<'all' | 'attendance' | 'kpi' | 'drug' | null>(null);
   const [isExportingDvkt, setIsExportingDvkt] = useState<boolean>(false);
   const [isExportingRevenue, setIsExportingRevenue] = useState<boolean>(false);
+  const [isExportingDrug, setIsExportingDrug] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
 
   // Setup thời gian làm việc trong/ngoài giờ hành chính (phiên hiện tại)
@@ -147,51 +153,97 @@ export default function ChamCongModule() {
   const [dvktSelectedStaff, setDvktSelectedStaff] = useState<string>('');
   const [revenueScope, setRevenueScope] = useState<'ALL' | ChamCongRole>('ALL');
   const [revenueSearch, setRevenueSearch] = useState<string>('');
+  const [drugMonthFilter, setDrugMonthFilter] = useState<string>('ALL');
+  const [drugSelectedStaff, setDrugSelectedStaff] = useState<string>('');
+  const [drugSelectedGroups, setDrugSelectedGroups] = useState<string[]>([]);
+  const [drugSearch, setDrugSearch] = useState<string>('');
   const [selectedMonth, setSelectedMonth] = useState<string>('');
   const [onlyOvertime, setOnlyOvertime] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewTab, setViewTab] = useState<ViewTab>('setup');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const drugFileInputRef = useRef<HTMLInputElement>(null);
   const staffFileInputRef = useRef<HTMLInputElement>(null);
 
   const updateOfficeCfg = (patch: Partial<OfficeHoursConfig>) => {
     setOfficeCfg(prev => ({ ...prev, ...patch }));
   };
 
-  const handleFilesSelected = async (fileList: FileList | null) => {
+  const handleFilesSelected = async (
+    fileList: FileList | null,
+    sourceKind: 'xml3' | 'drug' = 'xml3'
+  ) => {
     if (!fileList || fileList.length === 0) return;
     setIsLoading(true);
     setErrorMsg('');
     try {
       const incomingEvents: RawAttendanceEvent[] = [];
       const incomingDvkt: RawDvktRecord[] = [];
-      const incomingMeta: Array<{ name: string; rows: number; events: number }> = [];
+      const incomingDrugs: RawDrugRecord[] = [];
+      const incomingMeta: Array<{ name: string; rows: number; events: number; kind?: 'XML3' | 'THUOC' }> = [];
 
       for (let i = 0; i < fileList.length; i++) {
         const f = fileList[i];
         const parsed = await parseAttendanceFile(f);
         incomingEvents.push(...parsed.events);
         incomingDvkt.push(...parsed.dvktRecords);
+        incomingDrugs.push(...parsed.drugRecords);
         incomingMeta.push({
           name: f.name,
           rows: parsed.totalRows,
           events: parsed.events.length,
+          kind: parsed.drugRecords.length > 0 && parsed.dvktRecords.length === 0 ? 'THUOC' : 'XML3',
         });
       }
 
-      if (incomingEvents.length === 0) {
+      if (incomingEvents.length === 0 && incomingDvkt.length === 0 && incomingDrugs.length === 0) {
         setErrorMsg(
-          'Không tìm thấy dữ liệu thời gian hợp lệ (NGAY_YL / NGAY_TH_YL / NGAY_KQ và MA_BAC_SI / NGUOI_THUC_HIEN) trong file đã chọn.'
+          'Không tìm thấy dữ liệu hợp lệ (NGAY_YL / NGAY_TH_YL / NGAY_KQ và MA_BAC_SI / NGUOI_THUC_HIEN / MA_THUOC) trong file đã chọn.'
         );
         return;
       }
 
-      const nextEvents = appendMode ? [...events, ...incomingEvents] : incomingEvents;
-      const nextDvkt = appendMode ? [...dvktRecords, ...incomingDvkt] : incomingDvkt;
-      const nextFiles = appendMode ? [...loadedFiles, ...incomingMeta] : incomingMeta;
+      const hasIncomingXml3 =
+        incomingDvkt.length > 0 || incomingMeta.some(m => m.kind === 'XML3');
+      const hasIncomingThuoc =
+        incomingDrugs.length > 0 || incomingMeta.some(m => m.kind === 'THUOC');
+
+      const nextEvents = appendMode
+        ? [...events, ...incomingEvents]
+        : [
+            ...events.filter(e => {
+              const evKind = e.sourceKind === 'XML2' ? 'THUOC' : 'XML3';
+              if (evKind === 'XML3' && hasIncomingXml3) return false;
+              if (evKind === 'THUOC' && hasIncomingThuoc) return false;
+              return true;
+            }),
+            ...incomingEvents,
+          ];
+      const nextDvkt = appendMode
+        ? [...dvktRecords, ...incomingDvkt]
+        : hasIncomingXml3
+          ? incomingDvkt
+          : dvktRecords;
+      const nextDrugs = appendMode
+        ? [...drugRecords, ...incomingDrugs]
+        : hasIncomingThuoc
+          ? incomingDrugs
+          : drugRecords;
+      const nextFiles = appendMode
+        ? [...loadedFiles, ...incomingMeta]
+        : [
+            ...loadedFiles.filter(f => {
+              const fKind = f.kind || 'XML3';
+              if (fKind === 'XML3' && hasIncomingXml3) return false;
+              if (fKind === 'THUOC' && hasIncomingThuoc) return false;
+              return true;
+            }),
+            ...incomingMeta,
+          ];
       setEvents(nextEvents);
       setDvktRecords(nextDvkt);
+      setDrugRecords(nextDrugs);
       setLoadedFiles(nextFiles);
 
       const months = Array.from(new Set(nextEvents.map(e => e.monthKey))).sort();
@@ -199,15 +251,17 @@ export default function ChamCongModule() {
         setSelectedMonth(months[months.length - 1]);
       }
 
-      // Chuyển sang bảng chấm công tháng ngay sau khi nạp XML3
-      if (viewTab === 'setup') {
+      if (sourceKind === 'drug' || (incomingDrugs.length > 0 && incomingDvkt.length === 0)) {
+        setViewTab('drug');
+      } else if (viewTab === 'setup') {
         setViewTab('matrix');
       }
     } catch (err: any) {
-      setErrorMsg(`Lỗi đọc file XML3: ${err?.message || String(err)}`);
+      setErrorMsg(`Lỗi đọc file: ${err?.message || String(err)}`);
     } finally {
       setIsLoading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+      if (drugFileInputRef.current) drugFileInputRef.current.value = '';
     }
   };
 
@@ -232,9 +286,10 @@ export default function ChamCongModule() {
   };
 
   const handleClearXml3 = () => {
-    if (events.length > 0 && !confirm('Xóa toàn bộ dữ liệu XML3 đang nạp?')) return;
+    if ((events.length > 0 || drugRecords.length > 0) && !confirm('Xóa toàn bộ dữ liệu XML3 / Thuốc đang nạp?')) return;
     setEvents([]);
     setDvktRecords([]);
+    setDrugRecords([]);
     setLoadedFiles([]);
     setSelectedMonth('');
     setErrorMsg('');
@@ -434,6 +489,7 @@ export default function ChamCongModule() {
       await exportChamCongWorkbook({
         events,
         dvktRecords,
+        drugRecords,
         staffDirectory,
         monthKey: activeMonth,
         officeCfg,
@@ -468,11 +524,12 @@ export default function ChamCongModule() {
   };
 
   const handleExportKpiDvktRevenue = async () => {
-    if (dvktRecords.length === 0) return;
+    if (dvktRecords.length === 0 && drugRecords.length === 0) return;
     setExportingKind('kpi');
     try {
       await exportDvktReportWorkbook({
         dvktRecords,
+        drugRecords,
         staffDirectory,
         monthKey: activeMonth,
         roleFilter: 'ALL',
@@ -523,8 +580,10 @@ export default function ChamCongModule() {
   };
 
   const staffRevenueReport = useMemo(() => {
-    return computeStaffRevenueReport(dvktRecords, staffDirectory, activeMonth || undefined);
-  }, [dvktRecords, staffDirectory, activeMonth]);
+    return computeStaffRevenueReport(dvktRecords, staffDirectory, activeMonth || undefined, {
+      drugRecords,
+    });
+  }, [dvktRecords, drugRecords, staffDirectory, activeMonth]);
 
   const filterRevenueSection = (sec: StaffRevenueSection): StaffRevenueSection => {
     const q = revenueSearch.trim().toLowerCase();
@@ -543,10 +602,11 @@ export default function ChamCongModule() {
         cdha: round2(acc.cdha + r.cdha),
         congKham: round2(acc.congKham + r.congKham),
         dvkt: round2(acc.dvkt + r.dvkt),
+        tienThuoc: round2(acc.tienThuoc + r.tienThuoc),
         tongTien: round2(acc.tongTien + r.tongTien),
         tienBhThanhToan: round2(acc.tienBhThanhToan + r.tienBhThanhToan),
       }),
-      { xetNghiem: 0, cdha: 0, congKham: 0, dvkt: 0, tongTien: 0, tienBhThanhToan: 0 }
+      { xetNghiem: 0, cdha: 0, congKham: 0, dvkt: 0, tienThuoc: 0, tongTien: 0, tienBhThanhToan: 0 }
     );
     return { rows, totals };
   };
@@ -562,11 +622,12 @@ export default function ChamCongModule() {
   );
 
   const handleExportRevenueSheet = async () => {
-    if (dvktRecords.length === 0) return;
+    if (dvktRecords.length === 0 && drugRecords.length === 0) return;
     setIsExportingRevenue(true);
     try {
       await exportStaffRevenueWorkbook({
         dvktRecords,
+        drugRecords,
         staffDirectory,
         monthKey: activeMonth,
         roleFilter: revenueScope,
@@ -575,6 +636,77 @@ export default function ChamCongModule() {
       alert(`Lỗi xuất Excel Doanh thu: ${err?.message || String(err)}`);
     } finally {
       setIsExportingRevenue(false);
+    }
+  };
+
+  const drugBaseReport = useMemo(() => {
+    return computeDrugReport(drugRecords, staffDirectory, drugMonthFilter);
+  }, [drugRecords, staffDirectory, drugMonthFilter]);
+
+  const effectiveDrugSelectedStaff = useMemo(() => {
+    if (!drugSelectedStaff) return '';
+    const normSel = normalizeCchnKey(drugSelectedStaff);
+    return drugBaseReport.doctorReports.some(d => normalizeCchnKey(d.staffCode) === normSel)
+      ? normSel
+      : '';
+  }, [drugSelectedStaff, drugBaseReport.doctorReports]);
+
+  const drugFilteredReport = useMemo(() => {
+    return computeDrugReport(drugRecords, staffDirectory, drugMonthFilter, {
+      groupCodes: drugSelectedGroups.length > 0 ? drugSelectedGroups : undefined,
+      staffCode: effectiveDrugSelectedStaff || undefined,
+      searchQuery: drugSearch || undefined,
+    });
+  }, [
+    drugRecords,
+    staffDirectory,
+    drugMonthFilter,
+    drugSelectedGroups,
+    effectiveDrugSelectedStaff,
+    drugSearch,
+  ]);
+
+  const hasActiveDrugFilter =
+    (drugMonthFilter && drugMonthFilter !== 'ALL') ||
+    drugSelectedGroups.length > 0 ||
+    Boolean(effectiveDrugSelectedStaff) ||
+    drugSearch.trim().length > 0;
+
+  const toggleDrugGroup = (code: string) => {
+    const norm = normalizeDvktGroupCode(code);
+    setDrugSelectedGroups(prev =>
+      prev.includes(norm) ? prev.filter(c => c !== norm) : [...prev, norm]
+    );
+  };
+
+  const resetDrugFilters = () => {
+    setDrugMonthFilter('ALL');
+    setDrugSelectedGroups([]);
+    setDrugSelectedStaff('');
+    setDrugSearch('');
+  };
+
+  const handleExportDrugReport = async (overrideStaffCode?: string, useFilters = false) => {
+    if (drugRecords.length === 0) return;
+    setIsExportingDrug(true);
+    setExportingKind('drug');
+    try {
+      await exportDrugReportWorkbook({
+        drugRecords,
+        staffDirectory,
+        monthKey: useFilters || overrideStaffCode ? drugMonthFilter : 'ALL',
+        groupCodes:
+          (useFilters || overrideStaffCode) && drugSelectedGroups.length > 0
+            ? drugSelectedGroups
+            : undefined,
+        staffCode: overrideStaffCode || (useFilters ? effectiveDrugSelectedStaff || undefined : undefined),
+        searchQuery: !overrideStaffCode && useFilters && drugSearch.trim() ? drugSearch.trim() : undefined,
+      });
+    } catch (err: any) {
+      alert(`Lỗi xuất Excel Thuốc: ${err?.message || String(err)}`);
+    } finally {
+      setIsExportingDrug(false);
+      setExportingKind(null);
     }
   };
 
@@ -591,7 +723,7 @@ export default function ChamCongModule() {
             </div>
             <div>
               <h2 className="text-base font-black text-slate-900 tracking-tight">
-                CHECK CHẤM CÔNG TỪ XML3 (BÁC SĨ CHỈ ĐỊNH & NHÂN VIÊN THỰC HIỆN)
+                CHECK CHẤM CÔNG & DOANH THU TỪ XML3 + THUỐC (XML2)
               </h2>
               <p className="text-xs text-slate-500">
                 100% tính theo giờ Setup (Sáng <b>{officeCfg.morningStart}–{officeCfg.morningEnd}</b> • Chiều{' '}
@@ -609,7 +741,7 @@ export default function ChamCongModule() {
                 onChange={e => setAppendMode(e.target.checked)}
                 className="rounded text-teal-600 focus:ring-teal-500"
               />
-              Gộp nhiều file XML3
+              Gộp nhiều file XML3 / Thuốc
             </label>
 
             <input
@@ -618,7 +750,15 @@ export default function ChamCongModule() {
               accept=".xlsx,.xls,.xml"
               multiple
               className="hidden"
-              onChange={e => handleFilesSelected(e.target.files)}
+              onChange={e => handleFilesSelected(e.target.files, 'xml3')}
+            />
+            <input
+              ref={drugFileInputRef}
+              type="file"
+              accept=".xlsx,.xls,.xml"
+              multiple
+              className="hidden"
+              onChange={e => handleFilesSelected(e.target.files, 'drug')}
             />
             <button
               type="button"
@@ -632,9 +772,20 @@ export default function ChamCongModule() {
 
             <button
               type="button"
+              onClick={() => drugFileInputRef.current?.click()}
+              disabled={isLoading}
+              title="Nhập file Excel MẪU THUỐC hoặc XML2 (tự động đọc giờ YL, loại thuốc, số lượng, tổng tiền, BHTT)"
+              className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-50"
+            >
+              <Pill className="w-4 h-4" />
+              {isLoading ? 'Đang đọc...' : 'Nhập file Thuốc (.xlsx / .xml)'}
+            </button>
+
+            <button
+              type="button"
               onClick={handleExportAll}
               disabled={events.length === 0 || exportingKind !== null}
-              title="1. Tải file Excel toàn bộ (gồm cả Chấm công nhân viên + KPI DVKT + Tổng hợp Doanh thu NV)"
+              title="1. Tải file Excel toàn bộ (gồm Chấm công nhân viên + KPI DVKT + Doanh thu NV + Thuốc nếu có)"
               className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
               <Download className="w-3.5 h-3.5" />
@@ -655,23 +806,36 @@ export default function ChamCongModule() {
             <button
               type="button"
               onClick={handleExportKpiDvktRevenue}
-              disabled={dvktRecords.length === 0 || exportingKind !== null}
-              title="3. Tải file Excel Báo cáo KPI DVKT & Doanh thu (Chi tiết DVKT NV/BS có AutoFilter, Tổng hợp theo nhóm DVKT, Tổng hợp Doanh thu 1 hàng/NV)"
+              disabled={(dvktRecords.length === 0 && drugRecords.length === 0) || exportingKind !== null}
+              title="3. Tải file Excel Báo cáo KPI DVKT, Thuốc (nếu có) & Doanh thu (Chi tiết DVKT NV/BS có AutoFilter, Tổng hợp theo nhóm DVKT, Tổng hợp Doanh thu 1 hàng/NV)"
               className="px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
               <TrendingUp className="w-3.5 h-3.5" />
               {exportingKind === 'kpi' ? 'Đang xuất...' : '3. Tải KPI DVKT & Doanh thu'}
             </button>
 
-            {events.length > 0 && (
+            {drugRecords.length > 0 && (
+              <button
+                type="button"
+                onClick={() => handleExportDrugReport(undefined, false)}
+                disabled={exportingKind !== null}
+                title="4. Tải file Excel Báo cáo Thuốc theo Bác sĩ (Chi tiết BS cho thuốc nào + Tổng hợp tiền thuốc 1 hàng/BS + Nhật ký giờ YL)"
+                className="px-3 py-2 bg-amber-700 hover:bg-amber-800 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+              >
+                <Pill className="w-3.5 h-3.5" />
+                {exportingKind === 'drug' ? 'Đang xuất...' : '4. Tải Báo cáo Thuốc'}
+              </button>
+            )}
+
+            {(events.length > 0 || drugRecords.length > 0) && (
               <button
                 type="button"
                 onClick={handleClearXml3}
                 className="px-2.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-xl flex items-center gap-1 cursor-pointer transition"
-                title="Xóa dữ liệu XML3 đang nạp"
+                title="Xóa dữ liệu XML3 / Thuốc đang nạp"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                Xóa XML3
+                Xóa dữ liệu
               </button>
             )}
           </div>
@@ -768,17 +932,45 @@ export default function ChamCongModule() {
               <TrendingUp className="w-3.5 h-3.5" />
               6. Tổng Hợp Doanh Thu NV
             </button>
+            <button
+              type="button"
+              onClick={() => setViewTab('drug')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer',
+                viewTab === 'drug'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white'
+              )}
+            >
+              <Pill className="w-3.5 h-3.5" />
+              7. Báo Cáo Thuốc (XML2)
+              {drugRecords.length > 0 && (
+                <span
+                  className={cn(
+                    'text-[10px] px-1.5 py-px rounded-full font-black',
+                    viewTab === 'drug' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
+                  )}
+                >
+                  {drugRecords.length}
+                </span>
+              )}
+            </button>
           </div>
 
           {loadedFiles.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="font-bold text-slate-500">XML3 ({loadedFiles.length}):</span>
+              <span className="font-bold text-slate-500">Đã nạp ({loadedFiles.length}):</span>
               {loadedFiles.map((f, idx) => (
                 <span
                   key={idx}
-                  className="px-2 py-0.5 rounded-lg bg-teal-50 text-teal-800 border border-teal-200 font-semibold"
+                  className={cn(
+                    'px-2 py-0.5 rounded-lg border font-semibold',
+                    f.kind === 'THUOC'
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-teal-50 text-teal-800 border-teal-200'
+                  )}
                 >
-                  {f.name} ({f.rows} dòng)
+                  [{f.kind === 'THUOC' ? 'THUỐC' : 'XML3'}] {f.name} ({f.rows} dòng)
                 </span>
               ))}
             </div>
@@ -1561,7 +1753,7 @@ export default function ChamCongModule() {
       {/* ===================================================================== */}
       {viewTab === 'revenue' && (
         <>
-          {dvktRecords.length === 0 ? (
+          {dvktRecords.length === 0 && drugRecords.length === 0 ? (
             <div
               onClick={() => fileInputRef.current?.click()}
               className="bg-white rounded-2xl border-2 border-dashed border-emerald-300 hover:border-emerald-500 p-12 text-center cursor-pointer transition group"
@@ -1570,10 +1762,10 @@ export default function ChamCongModule() {
                 <TrendingUp className="w-8 h-8" />
               </div>
               <h3 className="text-lg font-black text-slate-800">
-                Nhập file XML3 để xem Báo cáo Tổng hợp Doanh thu từng Nhân viên
+                Nhập file XML3 hoặc MẪU THUỐC (XML2) để xem Báo cáo Tổng hợp Doanh thu
               </h3>
               <p className="text-sm text-slate-500 mt-1.5 max-w-2xl mx-auto">
-                Mỗi bác sĩ / nhân viên chỉ 1 hàng, tách riêng 2 nhóm <b>Thực hiện</b> và <b>Chỉ định</b>, tổng hợp tiền theo <b>Xét nghiệm • CĐHA (Nhóm 2, 3) • Công khám • DVKT • Tổng tiền • Tiền BH thanh toán</b>.
+                Mỗi bác sĩ / nhân viên chỉ 1 hàng, tách riêng 2 nhóm <b>Thực hiện</b> và <b>Chỉ định</b>, tổng hợp tiền theo <b>Xét nghiệm • CĐHA (Nhóm 2, 3) • Công khám • DVKT • Tiền thuốc (XML2) • Tổng tiền • Tiền BH thanh toán</b>.
               </p>
             </div>
           ) : (
@@ -1664,10 +1856,13 @@ export default function ChamCongModule() {
 
               {/* Thẻ KPI & Thanh tỷ trọng cơ cấu doanh thu trực quan */}
               {(() => {
-                const refTotals =
-                  revenueScope === 'BS_CHI_DINH'
-                    ? filteredRevenueChiDinh.totals
-                    : filteredRevenueThucHien.totals;
+                const useChiDinhTotals =
+                  revenueScope === 'BS_CHI_DINH' ||
+                  filteredRevenueThucHien.rows.length === 0 ||
+                  (revenueScope === 'ALL' && staffRevenueReport.hasDrugRevenue);
+                const refTotals = useChiDinhTotals
+                  ? filteredRevenueChiDinh.totals
+                  : filteredRevenueThucHien.totals;
                 const total = refTotals.tongTien || 1;
                 const pct = (v: number) => Math.round((v / total) * 1000) / 10;
                 const cards = [
@@ -1703,13 +1898,37 @@ export default function ChamCongModule() {
                     textCls: 'text-amber-700',
                     bgCls: 'border-amber-200 bg-amber-50/40',
                   },
+                  ...(staffRevenueReport.hasDrugRevenue
+                    ? [
+                        {
+                          label: 'Tiền thuốc (XML2)',
+                          val: refTotals.tienThuoc,
+                          pctVal: pct(refTotals.tienThuoc),
+                          barCls: 'bg-orange-500',
+                          textCls: 'text-orange-700',
+                          bgCls: 'border-orange-200 bg-orange-50/40',
+                        },
+                      ]
+                    : []),
                 ];
 
                 return (
                   <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3.5 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-extrabold text-slate-700 uppercase">
-                        Cơ cấu Doanh thu XML3 ({revenueScope === 'BS_CHI_DINH' ? 'Theo Bác sĩ chỉ định' : 'Theo NV thực hiện'})
+                        Cơ cấu Doanh thu{' '}
+                        {dvktRecords.length > 0 && staffRevenueReport.hasDrugRevenue
+                          ? 'XML3 + Thuốc (XML2)'
+                          : staffRevenueReport.hasDrugRevenue
+                            ? 'Thuốc (XML2)'
+                            : 'XML3'}{' '}
+                        (
+                        {useChiDinhTotals
+                          ? staffRevenueReport.hasDrugRevenue
+                            ? 'Theo Bác sĩ chỉ định — DVKT & Thuốc'
+                            : 'Theo Bác sĩ chỉ định'
+                          : 'Theo NV thực hiện'}
+                        )
                       </span>
                       <div className="flex flex-wrap items-center gap-3 font-extrabold">
                         <span className="text-blue-700">
@@ -1721,7 +1940,12 @@ export default function ChamCongModule() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div
+                      className={cn(
+                        'grid grid-cols-2 gap-2.5',
+                        staffRevenueReport.hasDrugRevenue ? 'lg:grid-cols-5' : 'lg:grid-cols-4'
+                      )}
+                    >
                       {cards.map(c => (
                         <div key={c.label} className={cn('p-2.5 rounded-xl border', c.bgCls)}>
                           <div className="text-[11px] font-bold text-slate-600">{c.label}</div>
@@ -1754,7 +1978,9 @@ export default function ChamCongModule() {
               })()}
 
               {/* Bảng I: Nhóm Nhân viên thực hiện */}
-              {(revenueScope === 'ALL' || revenueScope === 'NV_THUC_HIEN') && (
+              {(revenueScope === 'NV_THUC_HIEN' ||
+                (revenueScope === 'ALL' &&
+                  (filteredRevenueThucHien.rows.length > 0 || filteredRevenueChiDinh.rows.length === 0))) && (
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
                   <div className="px-4 py-2.5 bg-gradient-to-r from-purple-50 to-indigo-50 border-b border-purple-200 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-black text-purple-900 uppercase">
@@ -1777,6 +2003,9 @@ export default function ChamCongModule() {
                           <th className="px-2.5 py-2.5 text-right">Chẩn đoán hình ảnh (Nhóm 2, 3)</th>
                           <th className="px-2.5 py-2.5 text-right">Công khám</th>
                           <th className="px-2.5 py-2.5 text-right">Dịch vụ kỹ thuật</th>
+                          {staffRevenueReport.hasDrugRevenue && (
+                            <th className="px-2.5 py-2.5 text-right">Tiền thuốc (XML2)</th>
+                          )}
                           <th className="px-2.5 py-2.5 text-right">Tổng tiền</th>
                           <th className="px-3 py-2.5 text-right">Tiền BH thanh toán</th>
                         </tr>
@@ -1800,6 +2029,11 @@ export default function ChamCongModule() {
                             <td className="px-2.5 py-2 text-right font-mono tabular-nums text-amber-800 whitespace-nowrap">
                               {r.dvkt > 0 ? formatMoneyVn(r.dvkt) : <span className="text-slate-300">—</span>}
                             </td>
+                            {staffRevenueReport.hasDrugRevenue && (
+                              <td className="px-2.5 py-2 text-right font-mono tabular-nums text-orange-700 whitespace-nowrap">
+                                {r.tienThuoc > 0 ? formatMoneyVn(r.tienThuoc) : <span className="text-slate-300">—</span>}
+                              </td>
+                            )}
                             <td className="px-2.5 py-2 text-right font-mono tabular-nums font-black text-blue-700 whitespace-nowrap">
                               {formatMoneyVn(r.tongTien)}
                             </td>
@@ -1826,6 +2060,11 @@ export default function ChamCongModule() {
                           <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-amber-800 whitespace-nowrap">
                             {formatMoneyVn(filteredRevenueThucHien.totals.dvkt)}
                           </td>
+                          {staffRevenueReport.hasDrugRevenue && (
+                            <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-orange-700 whitespace-nowrap">
+                              {formatMoneyVn(filteredRevenueThucHien.totals.tienThuoc)}
+                            </td>
+                          )}
                           <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-blue-800 whitespace-nowrap">
                             {formatMoneyVn(filteredRevenueThucHien.totals.tongTien)}
                           </td>
@@ -1845,7 +2084,8 @@ export default function ChamCongModule() {
                   <div className="px-4 py-2.5 bg-gradient-to-r from-blue-50 to-sky-50 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-black text-blue-900 uppercase">
                       <Stethoscope className="w-4 h-4 text-blue-600" />
-                      II. Nhóm Bác Sĩ Chỉ Định (MA_BAC_SI) — {filteredRevenueChiDinh.rows.length} bác sĩ (Mỗi BS 1 hàng)
+                      {filteredRevenueThucHien.rows.length > 0 ? 'II. ' : ''}
+                      Nhóm Bác Sĩ Chỉ Định (MA_BAC_SI) — {filteredRevenueChiDinh.rows.length} bác sĩ (Mỗi BS 1 hàng)
                     </div>
                     <div className="text-xs font-extrabold text-emerald-700">
                       Tổng tiền: {formatMoneyVn(filteredRevenueChiDinh.totals.tongTien)} đ • BHTT: {formatMoneyVn(filteredRevenueChiDinh.totals.tienBhThanhToan)} đ
@@ -1863,6 +2103,9 @@ export default function ChamCongModule() {
                           <th className="px-2.5 py-2.5 text-right">Chẩn đoán hình ảnh (Nhóm 2, 3)</th>
                           <th className="px-2.5 py-2.5 text-right">Công khám</th>
                           <th className="px-2.5 py-2.5 text-right">Dịch vụ kỹ thuật</th>
+                          {staffRevenueReport.hasDrugRevenue && (
+                            <th className="px-2.5 py-2.5 text-right">Tiền thuốc (XML2)</th>
+                          )}
                           <th className="px-2.5 py-2.5 text-right">Tổng tiền</th>
                           <th className="px-3 py-2.5 text-right">Tiền BH thanh toán</th>
                         </tr>
@@ -1886,6 +2129,11 @@ export default function ChamCongModule() {
                             <td className="px-2.5 py-2 text-right font-mono tabular-nums text-amber-800 whitespace-nowrap">
                               {r.dvkt > 0 ? formatMoneyVn(r.dvkt) : <span className="text-slate-300">—</span>}
                             </td>
+                            {staffRevenueReport.hasDrugRevenue && (
+                              <td className="px-2.5 py-2 text-right font-mono tabular-nums font-semibold text-orange-700 whitespace-nowrap">
+                                {r.tienThuoc > 0 ? formatMoneyVn(r.tienThuoc) : <span className="text-slate-300">—</span>}
+                              </td>
+                            )}
                             <td className="px-2.5 py-2 text-right font-mono tabular-nums font-black text-blue-700 whitespace-nowrap">
                               {formatMoneyVn(r.tongTien)}
                             </td>
@@ -1912,6 +2160,11 @@ export default function ChamCongModule() {
                           <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-amber-800 whitespace-nowrap">
                             {formatMoneyVn(filteredRevenueChiDinh.totals.dvkt)}
                           </td>
+                          {staffRevenueReport.hasDrugRevenue && (
+                            <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-orange-700 whitespace-nowrap">
+                              {formatMoneyVn(filteredRevenueChiDinh.totals.tienThuoc)}
+                            </td>
+                          )}
                           <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-blue-800 whitespace-nowrap">
                             {formatMoneyVn(filteredRevenueChiDinh.totals.tongTien)}
                           </td>
@@ -1930,9 +2183,385 @@ export default function ChamCongModule() {
       )}
 
       {/* ===================================================================== */}
+      {/* TAB 7: BÁO CÁO THUỐC THEO BÁC SĨ (XML2 / MẪU THUỐC)                   */}
+      {/* ===================================================================== */}
+      {viewTab === 'drug' && (
+        <>
+          {drugRecords.length === 0 ? (
+            <div
+              onClick={() => drugFileInputRef.current?.click()}
+              className="bg-white rounded-2xl border-2 border-dashed border-amber-300 hover:border-amber-500 p-12 text-center cursor-pointer transition group"
+            >
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4 group-hover:scale-105 transition">
+                <Pill className="w-8 h-8" />
+              </div>
+              <h3 className="text-lg font-black text-slate-800">
+                Nhập file Excel MẪU THUỐC (hoặc XML2) để xem Báo cáo Kê đơn Thuốc theo Bác sĩ
+              </h3>
+              <p className="text-sm text-slate-500 mt-1.5 max-w-2xl mx-auto">
+                Tự động đọc <b>Giờ Y lệnh (`NGAY_YL`), loại thuốc, số lượng, tổng tiền (`THANH_TIEN_BH`), tiền BH thanh toán (`T_BHTT`)</b> — tổng hợp bác sĩ nào kê thuốc nào và xuất 3 sheet Excel chuẩn mẫu.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {/* 4 Thẻ KPI Thuốc */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Bác sĩ kê thuốc</div>
+                  <div className="text-2xl font-black text-amber-700 mt-1">
+                    {drugFilteredReport.grandTotals.totalDoctors} BS
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Số hồ sơ: <b>{drugFilteredReport.grandTotals.totalCases}</b> • <b>{drugFilteredReport.grandTotals.totalDrugTypes}</b> loại thuốc
+                  </div>
+                </div>
+                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Lượt kê & Tổng số lượng</div>
+                  <div className="text-2xl font-black text-slate-900 mt-1">
+                    {drugFilteredReport.grandTotals.totalPrescriptions.toLocaleString('vi-VN')} lượt
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Tổng SL thuốc: <b>{formatMoneyVn(drugFilteredReport.grandTotals.totalQuantity)}</b>
+                  </div>
+                </div>
+                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng tiền thuốc</div>
+                  <div className="text-2xl font-black text-blue-700 mt-1">
+                    {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBh)} đ
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Tiền BV: <b>{formatMoneyVn(drugFilteredReport.grandTotals.totalTienBv)} đ</b>
+                  </div>
+                </div>
+                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng BHXH thanh toán (T_BHTT)</div>
+                  <div className="text-2xl font-black text-emerald-700 mt-1">
+                    {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBhtt)} đ
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Khớp 100% file Thuốc XML2
+                  </div>
+                </div>
+              </div>
+
+              {/* Thanh lọc & Xuất Excel Báo cáo Thuốc */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={drugMonthFilter}
+                      onChange={e => setDrugMonthFilter(e.target.value)}
+                      className="px-3 py-1.5 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl text-xs font-extrabold outline-none cursor-pointer"
+                    >
+                      <option value="ALL">
+                        Tất cả tháng ({drugBaseReport.availableMonths.length})
+                      </option>
+                      {drugBaseReport.availableMonths.map(m => {
+                        const [yy, mm] = m.split('-');
+                        return (
+                          <option key={m} value={m}>
+                            Tháng {mm}/{yy}
+                          </option>
+                        );
+                      })}
+                    </select>
+
+                    <select
+                      value={effectiveDrugSelectedStaff}
+                      onChange={e => setDrugSelectedStaff(e.target.value)}
+                      className={cn(
+                        'px-3 py-1.5 rounded-xl text-xs font-bold border outline-none cursor-pointer max-w-[260px]',
+                        effectiveDrugSelectedStaff
+                          ? 'bg-indigo-50 border-indigo-400 text-indigo-900'
+                          : 'bg-white border-slate-300 text-slate-700'
+                      )}
+                    >
+                      <option value="">
+                        Tất cả Bác sĩ ({drugBaseReport.doctorReports.length})
+                      </option>
+                      {drugBaseReport.doctorReports.map(d => {
+                        const norm = normalizeCchnKey(d.staffCode);
+                        const label = d.staffName
+                          ? `${d.staffName} (${d.staffCode}) — ${d.tongSoLanKe} lượt`
+                          : `${d.staffCode} — ${d.tongSoLanKe} lượt`;
+                        return (
+                          <option key={norm} value={norm}>
+                            {label}
+                          </option>
+                        );
+                      })}
+                    </select>
+
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={drugSearch}
+                        onChange={e => setDrugSearch(e.target.value)}
+                        placeholder="Tìm bác sĩ, CCHN, mã/tên thuốc, hàm lượng..."
+                        className="pl-8 pr-3 py-1.5 border border-slate-300 rounded-xl text-xs w-64 focus:ring-2 focus:ring-amber-500 outline-none"
+                      />
+                    </div>
+
+                    {hasActiveDrugFilter && (
+                      <button
+                        type="button"
+                        onClick={resetDrugFilters}
+                        className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        Xóa lọc
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {hasActiveDrugFilter && (
+                      <button
+                        type="button"
+                        onClick={() => handleExportDrugReport(undefined, true)}
+                        disabled={isExportingDrug || drugFilteredReport.doctorReports.length === 0}
+                        className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {isExportingDrug ? 'Đang xuất...' : 'Xuất Excel theo bộ lọc'}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleExportDrugReport(undefined, false)}
+                      disabled={isExportingDrug}
+                      className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+                      title="Xuất 3 sheet: Chi tiết BS kê thuốc, Tổng hợp tiền thuốc 1 hàng/BS, Nhật ký giờ YL"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {isExportingDrug ? 'Đang xuất...' : 'Xuất Excel Báo cáo Thuốc (3 sheets)'}
+                    </button>
+                  </div>
+                </div>
+
+                {drugBaseReport.availableGroups.length > 0 && (
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-extrabold text-slate-600 flex items-center gap-1 mr-1">
+                      <Filter className="w-3.5 h-3.5 text-amber-600" />
+                      Nhóm thuốc:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDrugSelectedGroups([])}
+                      className={cn(
+                        'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer',
+                        drugSelectedGroups.length === 0
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      )}
+                    >
+                      Tất cả nhóm ({drugBaseReport.grandTotals.totalPrescriptions})
+                    </button>
+                    {drugBaseReport.availableGroups.map(g => {
+                      const active = drugSelectedGroups.includes(g.code);
+                      return (
+                        <button
+                          key={g.code || 'empty'}
+                          type="button"
+                          onClick={() => toggleDrugGroup(g.code)}
+                          className={cn(
+                            'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer flex items-center gap-1.5',
+                            active
+                              ? 'bg-amber-600 text-white border-amber-700'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-amber-50'
+                          )}
+                        >
+                          <span className="font-mono">{g.code || '?'}</span>
+                          <span>= {g.name}</span>
+                          <span className={cn('px-1.5 rounded-full text-[10px] font-extrabold', active ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-700')}>
+                            {g.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Bảng 1: Tổng hợp tiền thuốc theo từng Bác sĩ (Mỗi BS 1 hàng) */}
+              {drugFilteredReport.doctorReports.length > 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="px-4 py-2.5 bg-gradient-to-r from-amber-50 to-orange-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-black text-amber-900 uppercase">
+                      <Stethoscope className="w-4 h-4 text-amber-700" />
+                      Bảng 1. Tổng Hợp Tiền Thuốc Theo Bác Sĩ (Mỗi Bác Sĩ 1 Hàng)
+                    </div>
+                    <div className="text-xs font-extrabold text-emerald-700">
+                      Tổng tiền thuốc: {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBh)} đ • BH thanh toán: {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBhtt)} đ
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-amber-700 text-white">
+                          <th className="px-2.5 py-2 text-center w-10">STT</th>
+                          <th className="px-2.5 py-2 text-left">Chứng chỉ hành nghề</th>
+                          <th className="px-3 py-2 text-left">Tên bác sĩ</th>
+                          <th className="px-2.5 py-2 text-left">Chức danh</th>
+                          <th className="px-2.5 py-2 text-center">Số hồ sơ (Đơn)</th>
+                          <th className="px-2.5 py-2 text-center">Số loại thuốc</th>
+                          <th className="px-2.5 py-2 text-right">Tổng tiền thuốc</th>
+                          <th className="px-3 py-2 text-right">Tiền BH thanh toán</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {drugFilteredReport.doctorReports.map((docRep, idx) => (
+                          <tr
+                            key={`sum_drug_${docRep.staffCode}_${idx}`}
+                            onClick={() => setDrugSelectedStaff(normalizeCchnKey(docRep.staffCode))}
+                            className="hover:bg-amber-50/50 cursor-pointer"
+                            title="Bấm để lọc xem riêng bác sĩ này"
+                          >
+                            <td className="px-2.5 py-2 text-center text-slate-400 font-bold">{idx + 1}</td>
+                            <td className="px-2.5 py-2 font-mono font-bold text-slate-700 whitespace-nowrap">{docRep.staffCode}</td>
+                            <td className="px-3 py-2 font-extrabold text-slate-900">{docRep.staffName || docRep.staffCode}</td>
+                            <td className="px-2.5 py-2 text-slate-600">{docRep.chucDanh || '—'}</td>
+                            <td className="px-2.5 py-2 text-center font-bold text-slate-700">{docRep.soHoSo}</td>
+                            <td className="px-2.5 py-2 text-center font-bold text-amber-800">{docRep.tongSoLoaiThuoc}</td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums font-black text-blue-700 whitespace-nowrap">
+                              {formatMoneyVn(docRep.tongTienBh)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums font-black text-emerald-700 whitespace-nowrap">
+                              {formatMoneyVn(docRep.tongTienBhtt)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-amber-50 border-t-2 border-amber-300 font-black text-slate-900">
+                          <td colSpan={4} className="px-3 py-2 text-center uppercase text-[11px] text-amber-900">
+                            TỔNG CỘNG ({drugFilteredReport.grandTotals.totalDoctors} BÁC SĨ)
+                          </td>
+                          <td className="px-2.5 py-2 text-center">{drugFilteredReport.grandTotals.totalCases}</td>
+                          <td className="px-2.5 py-2 text-center">{drugFilteredReport.grandTotals.totalDrugTypes}</td>
+                          <td className="px-2.5 py-2 text-right font-mono tabular-nums text-blue-800">
+                            {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBh)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums text-emerald-800">
+                            {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBhtt)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Bảng 2: Chi tiết Bác sĩ cho từng loại thuốc */}
+              {drugFilteredReport.doctorReports.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+                  <div className="text-sm font-bold text-slate-700">
+                    Không có dữ liệu thuốc phù hợp với bộ lọc hiện tại.
+                  </div>
+                  <button
+                    type="button"
+                    onClick={resetDrugFilters}
+                    className="px-3.5 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Hiển thị lại tất cả
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {drugFilteredReport.doctorReports.map((docRep, dIdx) => (
+                    <div
+                      key={`doc_drug_${docRep.staffCode}_${dIdx}`}
+                      className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
+                    >
+                      <div className="px-4 py-2.5 bg-gradient-to-r from-amber-50 to-yellow-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="w-6 h-6 rounded-lg bg-amber-600 text-white font-black flex items-center justify-center text-[11px]">
+                            {dIdx + 1}
+                          </span>
+                          <span className="font-mono font-black text-slate-900">{docRep.staffCode}</span>
+                          {docRep.staffName && (
+                            <span className="font-extrabold text-amber-900 text-sm">{docRep.staffName}</span>
+                          )}
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-amber-200 text-amber-800 font-bold text-[10.5px]">
+                            {docRep.chucDanh}
+                          </span>
+                          <span className="text-[11px] text-slate-500 font-semibold">
+                            {docRep.soHoSo} hồ sơ
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2.5 font-bold">
+                          <span className="text-slate-700">
+                            <b>{docRep.tongSoLoaiThuoc}</b> loại thuốc • <b>{docRep.tongSoLanKe}</b> lượt (SL: {formatMoneyVn(docRep.tongSoLuong)})
+                          </span>
+                          <span className="text-blue-700">
+                            Tổng tiền: <b>{formatMoneyVn(docRep.tongTienBh)} đ</b>
+                          </span>
+                          <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
+                            BH thanh toán: <b>{formatMoneyVn(docRep.tongTienBhtt)} đ</b>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleExportDrugReport(docRep.staffCode, true)}
+                            disabled={isExportingDrug}
+                            className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-600 text-amber-800 hover:text-white border border-amber-300 text-[11px] font-extrabold flex items-center gap-1 transition cursor-pointer"
+                          >
+                            <Download className="w-3 h-3" />
+                            Xuất Excel riêng
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                              <th className="px-2.5 py-2 text-center w-10">STT</th>
+                              <th className="px-2.5 py-2 text-left">Mã thuốc</th>
+                              <th className="px-3 py-2 text-left">Tên thuốc</th>
+                              <th className="px-2 py-2 text-center">ĐVT</th>
+                              <th className="px-2.5 py-2 text-left">Hàm lượng</th>
+                              <th className="px-2 py-2 text-center">Nhóm</th>
+                              <th className="px-2.5 py-2 text-center">Số lượt kê</th>
+                              <th className="px-2.5 py-2 text-center">Tổng SL</th>
+                              <th className="px-2.5 py-2 text-right">Đơn giá</th>
+                              <th className="px-2.5 py-2 text-right">Tổng tiền</th>
+                              <th className="px-3 py-2 text-right text-emerald-800">BH thanh toán</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {docRep.drugs.map((dr, idx) => (
+                              <tr key={`${dr.maThuoc}_${dr.donGia}_${idx}`} className="hover:bg-amber-50/30">
+                                <td className="px-2.5 py-1.5 text-center text-slate-400 font-bold">{idx + 1}</td>
+                                <td className="px-2.5 py-1.5 font-mono font-bold text-slate-800 whitespace-nowrap">{dr.maThuoc}</td>
+                                <td className="px-3 py-1.5 text-slate-900 font-semibold">{dr.tenThuoc}</td>
+                                <td className="px-2 py-1.5 text-center text-slate-600">{dr.donViTinh || '—'}</td>
+                                <td className="px-2.5 py-1.5 text-slate-500 max-w-[200px] truncate" title={dr.hamLuong}>{dr.hamLuong || '—'}</td>
+                                <td className="px-2 py-1.5 text-center font-mono text-slate-600">{dr.maNhom || '—'}</td>
+                                <td className="px-2.5 py-1.5 text-center font-black text-amber-700">{dr.soLanKe}</td>
+                                <td className="px-2.5 py-1.5 text-center font-bold text-slate-800">{formatMoneyVn(dr.tongSoLuong)}</td>
+                                <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">{formatMoneyVn(dr.donGia)}</td>
+                                <td className="px-2.5 py-1.5 text-right font-mono tabular-nums font-bold text-blue-700 whitespace-nowrap">{formatMoneyVn(dr.tongTienBh)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono tabular-nums font-black text-emerald-700 whitespace-nowrap">{formatMoneyVn(dr.tongTienBhtt)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ===================================================================== */}
       {/* CÁC TAB BÁO CÁO CHẤM CÔNG (MATRIX / DAILY / SUMMARY)                  */}
       {/* ===================================================================== */}
-      {viewTab !== 'setup' && viewTab !== 'dvkt' && viewTab !== 'revenue' && (
+      {viewTab !== 'setup' && viewTab !== 'dvkt' && viewTab !== 'revenue' && viewTab !== 'drug' && (
         <>
           {events.length === 0 ? (
             <div
