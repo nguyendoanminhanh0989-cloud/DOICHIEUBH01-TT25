@@ -3275,6 +3275,26 @@ export function buildChamCongWorkbook(params: {
       realTime,
       thinBorder
     );
+    addDrugTypeSummarySheet(
+      wb,
+      dvktRecords.length > 0 ? '15_TongHop_TheoLoaiThuoc' : '11_TongHop_TheoLoaiThuoc',
+      `TỔNG DOANH THU & SỐ LƯỢNG TỪNG LOẠI THUỐC — ${drugPeriodNote.toUpperCase()}`,
+      `Gộp toàn bộ theo từng loại thuốc • Số lượt kê • Tổng số lượng • Tổng tiền • Tiền BH thanh toán • Xuất: ${realTime.fullDateTime}`,
+      drugRep.filteredRecords,
+      '0F766E',
+      realTime,
+      thinBorder
+    );
+    addDrugDailyTypeSummarySheet(
+      wb,
+      dvktRecords.length > 0 ? '16_Thuoc_TheoNgay' : '12_Thuoc_TheoNgay',
+      `DOANH THU & SỐ LƯỢNG TỪNG LOẠI THUỐC THEO NGÀY — ${drugPeriodNote.toUpperCase()}`,
+      `Chi tiết từng ngày & từng loại thuốc • Số lượt kê • Tổng số lượng • Tổng tiền • Tiền BH thanh toán • Xuất: ${realTime.fullDateTime}`,
+      drugRep.filteredRecords,
+      '0369A1',
+      realTime,
+      thinBorder
+    );
   }
 
   const fileName =
@@ -3481,6 +3501,26 @@ export function buildDvktReportWorkbook(params: {
       `Mỗi bác sĩ 1 hàng • Chỉ báo cáo tổng tiền thuốc & BHTT • Thời gian xuất: ${realTime.fullDateTime}`,
       drugRep,
       '92400E',
+      realTime,
+      thinBorder
+    );
+    addDrugTypeSummarySheet(
+      wb,
+      `${nextIdx++}_TongHop_TheoLoaiThuoc`,
+      `TỔNG DOANH THU & SỐ LƯỢNG TỪNG LOẠI THUỐC — ${drugPeriodLabel}`,
+      `Gộp toàn bộ theo từng loại thuốc • Số lượt kê • Tổng số lượng • Tổng tiền • Tiền BH thanh toán • Thời gian xuất: ${realTime.fullDateTime}`,
+      drugRep.filteredRecords,
+      '0F766E',
+      realTime,
+      thinBorder
+    );
+    addDrugDailyTypeSummarySheet(
+      wb,
+      `${nextIdx++}_Thuoc_TheoNgay`,
+      `DOANH THU & SỐ LƯỢNG TỪNG LOẠI THUỐC THEO NGÀY — ${drugPeriodLabel}`,
+      `${filterDesc} • Gộp theo từng ngày & từng loại thuốc • Thời gian xuất: ${realTime.fullDateTime}`,
+      drugRep.filteredRecords,
+      '0369A1',
       realTime,
       thinBorder
     );
@@ -4284,6 +4324,419 @@ function addDrugOrderLogSheet(
   [6, 12, 8, 20, 24, 24, 8, 14, 34, 9, 10, 13, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
 }
 
+function addDrugTypeSummarySheet(
+  wb: ExcelJS.Workbook,
+  sheetName: string,
+  title: string,
+  subtitle: string,
+  records: RawDrugRecord[],
+  headerColorHex: string,
+  realTime: ReturnType<typeof formatRealDateTime>,
+  thinBorder: Partial<ExcelJS.Borders>
+): void {
+  const ws = wb.addWorksheet(sheetName, {
+    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    views: [{ state: 'frozen', ySplit: 4 }],
+  });
+
+  const headers = [
+    'STT',
+    'Mã nhóm',
+    'Tên nhóm',
+    'Mã thuốc',
+    'Tên thuốc / Chế phẩm',
+    'Đơn vị tính',
+    'Hàm lượng',
+    'Số lượt kê',
+    'Tổng số lượng',
+    'Đơn giá',
+    'Tổng tiền (Thành tiền BH)',
+    'Tiền BH thanh toán (T_BHTT)',
+  ];
+
+  ws.mergeCells(1, 1, 1, headers.length);
+  ws.getCell(1, 1).value = title;
+  ws.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: headerColorHex } };
+  ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 24;
+
+  ws.mergeCells(2, 1, 2, headers.length);
+  ws.getCell(2, 1).value = subtitle;
+  ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
+  ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(2).height = 18;
+
+  const hRow = ws.getRow(4);
+  hRow.height = 26;
+  headers.forEach((h, i) => {
+    const c = hRow.getCell(i + 1);
+    c.value = h;
+    c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = thinBorder;
+  });
+
+  interface DrugTypeAgg {
+    maNhom: string;
+    tenNhom: string;
+    maThuoc: string;
+    tenThuoc: string;
+    donViTinh: string;
+    hamLuong: string;
+    soLuotKe: number;
+    tongSoLuong: number;
+    donGia: number;
+    tongTien: number;
+    tienBhtt: number;
+  }
+
+  const aggMap = new Map<string, DrugTypeAgg>();
+  for (const rec of records) {
+    const key = `${rec.maThuoc.toUpperCase()}|${rec.tenThuoc.toLowerCase()}`;
+    const existing = aggMap.get(key);
+    if (existing) {
+      existing.soLuotKe += 1;
+      existing.tongSoLuong = roundMoney2(existing.tongSoLuong + rec.soLuong);
+      existing.tongTien = roundMoney2(existing.tongTien + rec.thanhTienBh);
+      existing.tienBhtt = roundMoney2(existing.tienBhtt + rec.tienBhtt);
+      if (!existing.donViTinh && rec.donViTinh) existing.donViTinh = rec.donViTinh;
+      if (!existing.hamLuong && rec.hamLuong) existing.hamLuong = rec.hamLuong;
+      if (existing.donGia === 0 && rec.donGia > 0) existing.donGia = rec.donGia;
+    } else {
+      aggMap.set(key, {
+        maNhom: rec.maNhom,
+        tenNhom: rec.tenNhom,
+        maThuoc: rec.maThuoc,
+        tenThuoc: rec.tenThuoc,
+        donViTinh: rec.donViTinh,
+        hamLuong: rec.hamLuong,
+        soLuotKe: 1,
+        tongSoLuong: roundMoney2(rec.soLuong),
+        donGia: rec.donGia,
+        tongTien: roundMoney2(rec.thanhTienBh),
+        tienBhtt: roundMoney2(rec.tienBhtt),
+      });
+    }
+  }
+
+  const items = Array.from(aggMap.values()).sort((a, b) => {
+    if (b.tongTien !== a.tongTien) return b.tongTien - a.tongTien;
+    return a.tenThuoc.localeCompare(b.tenThuoc, 'vi');
+  });
+
+  let rowIdx = 5;
+  let totalCount = 0;
+  let totalSl = 0;
+  let totalTien = 0;
+  let totalBhtt = 0;
+  const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
+
+  items.forEach((it, idx) => {
+    const row = ws.getRow(rowIdx++);
+    row.height = 20;
+    const bgHex = idx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
+    const vals: Array<ExcelJS.CellValue> = [
+      idx + 1,
+      it.maNhom,
+      it.tenNhom,
+      it.maThuoc,
+      it.tenThuoc,
+      it.donViTinh,
+      it.hamLuong,
+      it.soLuotKe,
+      it.tongSoLuong,
+      it.donGia,
+      it.tongTien,
+      it.tienBhtt,
+    ];
+    vals.forEach((v, i) => {
+      const c = row.getCell(i + 1);
+      c.value = v;
+      c.font = {
+        name: 'Times New Roman',
+        size: 10,
+        bold: i === 4 || i === 10 || i === 11,
+        color: i === 11 ? { argb: '065F46' } : i === 10 ? { argb: '1D4ED8' } : undefined,
+      };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
+      c.border = thinBorder;
+      if (i === 0 || i === 1 || i === 5) {
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+      } else if (i >= 7) {
+        c.alignment = { horizontal: 'right', vertical: 'middle' };
+        c.numFmt = moneyFmt(Number(v));
+      } else {
+        c.alignment = { horizontal: 'left', vertical: 'middle' };
+      }
+    });
+    totalCount += it.soLuotKe;
+    totalSl = roundMoney2(totalSl + it.tongSoLuong);
+    totalTien = roundMoney2(totalTien + it.tongTien);
+    totalBhtt = roundMoney2(totalBhtt + it.tienBhtt);
+  });
+
+  const lastDataRow = rowIdx - 1;
+  if (lastDataRow >= 5) {
+    ws.autoFilter = {
+      from: { row: 4, column: 1 },
+      to: { row: lastDataRow, column: headers.length },
+    };
+  }
+
+  const grandRow = ws.getRow(rowIdx++);
+  grandRow.height = 25;
+  ws.mergeCells(grandRow.number, 1, grandRow.number, 7);
+
+  const hasData = lastDataRow >= 5;
+  const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
+    hasData ? { formula: `SUBTOTAL(9,${colLetter}5:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
+
+  const gVals: Array<ExcelJS.CellValue> = [
+    `TỔNG CỘNG (${items.length} loại thuốc)`,
+    '', '', '', '', '', '',
+    subCell('H', totalCount),
+    subCell('I', totalSl),
+    '',
+    subCell('K', totalTien),
+    subCell('L', totalBhtt),
+  ];
+
+  gVals.forEach((v, i) => {
+    const c = grandRow.getCell(i + 1);
+    if (i === 0 || i >= 7) c.value = v;
+    c.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+    c.border = thinBorder;
+    if (i === 0) {
+      c.alignment = { horizontal: 'center', vertical: 'middle' };
+    } else if (i >= 7) {
+      c.alignment = { horizontal: 'right', vertical: 'middle' };
+      const previewMap: Record<number, number> = { 7: totalCount, 8: totalSl, 10: totalTien, 11: totalBhtt };
+      if (i in previewMap) c.numFmt = moneyFmt(previewMap[i]);
+    }
+  });
+
+  const fRow = rowIdx + 1;
+  ws.mergeCells(fRow, headers.length - 3, fRow, headers.length);
+  ws.getCell(fRow, headers.length - 3).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
+  ws.getCell(fRow, headers.length - 3).font = { name: 'Times New Roman', size: 10, italic: true };
+  ws.getCell(fRow, headers.length - 3).alignment = { horizontal: 'center' };
+
+  [6, 10, 14, 16, 36, 12, 16, 12, 14, 14, 18, 20].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+}
+
+function addDrugDailyTypeSummarySheet(
+  wb: ExcelJS.Workbook,
+  sheetName: string,
+  title: string,
+  subtitle: string,
+  records: RawDrugRecord[],
+  headerColorHex: string,
+  realTime: ReturnType<typeof formatRealDateTime>,
+  thinBorder: Partial<ExcelJS.Borders>
+): void {
+  const ws = wb.addWorksheet(sheetName, {
+    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    views: [{ state: 'frozen', ySplit: 4 }],
+  });
+
+  const headers = [
+    'STT',
+    'Ngày y lệnh',
+    'Thứ',
+    'Mã nhóm',
+    'Tên nhóm',
+    'Mã thuốc',
+    'Tên thuốc / Chế phẩm',
+    'Đơn vị tính',
+    'Số lượt kê',
+    'Tổng số lượng',
+    'Đơn giá',
+    'Tổng tiền (Thành tiền BH)',
+    'Tiền BH thanh toán (T_BHTT)',
+  ];
+
+  ws.mergeCells(1, 1, 1, headers.length);
+  ws.getCell(1, 1).value = title;
+  ws.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: headerColorHex } };
+  ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 24;
+
+  ws.mergeCells(2, 1, 2, headers.length);
+  ws.getCell(2, 1).value = subtitle;
+  ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
+  ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(2).height = 18;
+
+  const hRow = ws.getRow(4);
+  hRow.height = 26;
+  headers.forEach((h, i) => {
+    const c = hRow.getCell(i + 1);
+    c.value = h;
+    c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = thinBorder;
+  });
+
+  interface DailyDrugAgg {
+    dateKey: string;
+    dateVn: string;
+    dowLabel: string;
+    maNhom: string;
+    tenNhom: string;
+    maThuoc: string;
+    tenThuoc: string;
+    donViTinh: string;
+    soLuotKe: number;
+    tongSoLuong: number;
+    donGia: number;
+    tongTien: number;
+    tienBhtt: number;
+  }
+
+  const aggMap = new Map<string, DailyDrugAgg>();
+  for (const rec of records) {
+    const key = `${rec.dateKey}|${rec.maThuoc.toUpperCase()}|${rec.tenThuoc.toLowerCase()}`;
+    const existing = aggMap.get(key);
+    if (existing) {
+      existing.soLuotKe += 1;
+      existing.tongSoLuong = roundMoney2(existing.tongSoLuong + rec.soLuong);
+      existing.tongTien = roundMoney2(existing.tongTien + rec.thanhTienBh);
+      existing.tienBhtt = roundMoney2(existing.tienBhtt + rec.tienBhtt);
+      if (!existing.donViTinh && rec.donViTinh) existing.donViTinh = rec.donViTinh;
+      if (existing.donGia === 0 && rec.donGia > 0) existing.donGia = rec.donGia;
+    } else {
+      const [y, m, d] = rec.dateKey.split('-');
+      const dateVn = y && m && d ? `${d}/${m}/${y}` : rec.dateKey;
+      const dowLabel = y && m && d ? DOW_LABELS[getDayOfWeek(rec.dateKey)] || '' : '';
+      aggMap.set(key, {
+        dateKey: rec.dateKey,
+        dateVn,
+        dowLabel,
+        maNhom: rec.maNhom,
+        tenNhom: rec.tenNhom,
+        maThuoc: rec.maThuoc,
+        tenThuoc: rec.tenThuoc,
+        donViTinh: rec.donViTinh,
+        soLuotKe: 1,
+        tongSoLuong: roundMoney2(rec.soLuong),
+        donGia: rec.donGia,
+        tongTien: roundMoney2(rec.thanhTienBh),
+        tienBhtt: roundMoney2(rec.tienBhtt),
+      });
+    }
+  }
+
+  const items = Array.from(aggMap.values()).sort((a, b) => {
+    if (a.dateKey !== b.dateKey) return a.dateKey.localeCompare(b.dateKey);
+    if (b.tongTien !== a.tongTien) return b.tongTien - a.tongTien;
+    return a.tenThuoc.localeCompare(b.tenThuoc, 'vi');
+  });
+
+  let rowIdx = 5;
+  let totalCount = 0;
+  let totalSl = 0;
+  let totalTien = 0;
+  let totalBhtt = 0;
+  const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
+
+  items.forEach((it, idx) => {
+    const row = ws.getRow(rowIdx++);
+    row.height = 20;
+    const bgHex = idx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
+    const vals: Array<ExcelJS.CellValue> = [
+      idx + 1,
+      it.dateVn,
+      it.dowLabel,
+      it.maNhom,
+      it.tenNhom,
+      it.maThuoc,
+      it.tenThuoc,
+      it.donViTinh,
+      it.soLuotKe,
+      it.tongSoLuong,
+      it.donGia,
+      it.tongTien,
+      it.tienBhtt,
+    ];
+    vals.forEach((v, i) => {
+      const c = row.getCell(i + 1);
+      c.value = v;
+      c.font = {
+        name: 'Times New Roman',
+        size: 10,
+        bold: i === 1 || i === 6 || i === 11 || i === 12,
+        color: i === 12 ? { argb: '065F46' } : i === 11 ? { argb: '1D4ED8' } : undefined,
+      };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
+      c.border = thinBorder;
+      if (i === 0 || i === 1 || i === 2 || i === 3 || i === 7) {
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+      } else if (i >= 8) {
+        c.alignment = { horizontal: 'right', vertical: 'middle' };
+        c.numFmt = moneyFmt(Number(v));
+      } else {
+        c.alignment = { horizontal: 'left', vertical: 'middle' };
+      }
+    });
+    totalCount += it.soLuotKe;
+    totalSl = roundMoney2(totalSl + it.tongSoLuong);
+    totalTien = roundMoney2(totalTien + it.tongTien);
+    totalBhtt = roundMoney2(totalBhtt + it.tienBhtt);
+  });
+
+  const lastDataRow = rowIdx - 1;
+  if (lastDataRow >= 5) {
+    ws.autoFilter = {
+      from: { row: 4, column: 1 },
+      to: { row: lastDataRow, column: headers.length },
+    };
+  }
+
+  const grandRow = ws.getRow(rowIdx++);
+  grandRow.height = 25;
+  ws.mergeCells(grandRow.number, 1, grandRow.number, 8);
+
+  const hasData = lastDataRow >= 5;
+  const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
+    hasData ? { formula: `SUBTOTAL(9,${colLetter}5:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
+
+  const gVals: Array<ExcelJS.CellValue> = [
+    `TỔNG CỘNG (${items.length} dòng thuốc theo ngày)`,
+    '', '', '', '', '', '', '',
+    subCell('I', totalCount),
+    subCell('J', totalSl),
+    '',
+    subCell('L', totalTien),
+    subCell('M', totalBhtt),
+  ];
+
+  gVals.forEach((v, i) => {
+    const c = grandRow.getCell(i + 1);
+    if (i === 0 || i >= 8) c.value = v;
+    c.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+    c.border = thinBorder;
+    if (i === 0) {
+      c.alignment = { horizontal: 'center', vertical: 'middle' };
+    } else if (i >= 8) {
+      c.alignment = { horizontal: 'right', vertical: 'middle' };
+      const previewMap: Record<number, number> = { 8: totalCount, 9: totalSl, 11: totalTien, 12: totalBhtt };
+      if (i in previewMap) c.numFmt = moneyFmt(previewMap[i]);
+    }
+  });
+
+  const fRow = rowIdx + 1;
+  ws.mergeCells(fRow, headers.length - 3, fRow, headers.length);
+  ws.getCell(fRow, headers.length - 3).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
+  ws.getCell(fRow, headers.length - 3).font = { name: 'Times New Roman', size: 10, italic: true };
+  ws.getCell(fRow, headers.length - 3).alignment = { horizontal: 'center' };
+
+  [6, 13, 7, 10, 14, 16, 36, 12, 12, 14, 14, 18, 20].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+}
+
 export function buildDrugReportWorkbook(params: {
   drugRecords: RawDrugRecord[];
   staffDirectory: StaffDirectoryItem[];
@@ -4368,9 +4821,31 @@ export function buildDrugReportWorkbook(params: {
     thinBorder
   );
 
+  addDrugTypeSummarySheet(
+    wb,
+    '3_TongHop_TheoLoaiThuoc',
+    `TỔNG DOANH THU & SỐ LƯỢNG TỪNG LOẠI THUỐC — ${periodLabel}`,
+    `Gộp theo từng loại thuốc • Số lượt kê • Tổng số lượng • Tổng tiền • BHTT  •  ${filterDesc}  •  Xuất: ${realTime.fullDateTime}`,
+    report.filteredRecords,
+    '0F766E',
+    realTime,
+    thinBorder
+  );
+
+  addDrugDailyTypeSummarySheet(
+    wb,
+    '4_Thuoc_TheoNgay',
+    `DOANH THU & SỐ LƯỢNG TỪNG LOẠI THUỐC THEO NGÀY — ${periodLabel}`,
+    `Thống kê theo từng ngày & từng loại thuốc  •  ${filterDesc}  •  Xuất: ${realTime.fullDateTime}`,
+    report.filteredRecords,
+    '0369A1',
+    realTime,
+    thinBorder
+  );
+
   addDrugOrderLogSheet(
     wb,
-    '3_NhatKy_GioYL_Thuoc',
+    '5_NhatKy_GioYL_Thuoc',
     `NHẬT KÝ CHI TIẾT GIỜ Y LỆNH KÊ THUỐC (XML2) — ${periodLabel}`,
     `${filterDesc}  •  Xuất: ${realTime.fullDateTime}`,
     report.filteredRecords,

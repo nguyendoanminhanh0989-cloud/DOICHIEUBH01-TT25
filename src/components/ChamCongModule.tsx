@@ -897,7 +897,7 @@ export default function ChamCongModule() {
                 type="button"
                 onClick={() => handleExportDrugReport(undefined, false)}
                 disabled={exportingKind !== null}
-                title="4. Tải file Excel Báo cáo Thuốc theo Bác sĩ (Chi tiết BS cho thuốc nào + Tổng hợp tiền thuốc 1 hàng/BS + Nhật ký giờ YL)"
+                title="4. Tải file Excel Báo cáo Thuốc (5 sheet: Chi tiết theo BS, Tổng hợp tiền theo BS, Tổng hợp từng loại thuốc, Doanh thu & SL thuốc theo ngày, Nhật ký giờ YL)"
                 className="px-3 py-2 bg-amber-700 hover:bg-amber-800 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
               >
                 <Pill className="w-3.5 h-3.5" />
