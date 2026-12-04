@@ -76,11 +76,14 @@ import QuickLinksSidebar from './components/QuickLinksSidebar';
 import AuthScreen from './components/AuthScreen';
 import UserManagementModal from './components/UserManagementModal';
 import {
+  ALL_MODULES,
   AppUser,
   AppModuleId,
+  canUserAccessModule,
   getCurrentSession,
   verifyActiveSession,
   logoutUser,
+  subscribeAuthStateChanges,
 } from './lib/authService';
 
 // Default mappings
@@ -742,6 +745,7 @@ export default function App() {
   });
   const [showUserManagementModal, setShowUserManagementModal] = useState(false);
   const [forcedLogoutMessage, setForcedLogoutMessage] = useState<string | null>(null);
+  const [permissionAlert, setPermissionAlert] = useState<string | null>(null);
 
   const [mainTab, setMainTab] = useState<'HOME' | 'DOI_SOAT' | 'CHUNG_TU' | 'KHAM_SUC_KHOE' | 'XML_3176' | 'TT12_BH01_BH02' | 'CHAM_CONG'>(() =>
     getSessionSync('app_main_tab', 'HOME')
@@ -755,7 +759,20 @@ export default function App() {
     setSessionSync('app_main_tab', mainTab);
   }, [mainTab]);
 
-  // Kiểm tra định kỳ trạng thái tài khoản từ Cloud (nếu bị Admin tạm ngưng hoặc xóa thì tự động văng ra màn hình đăng nhập)
+  const applyForcedLogout = (reason?: string) => {
+    logoutUser();
+    resetDoiSoatData();
+    clearAllSessionCache().catch(() => {});
+    setShowUserManagementModal(false);
+    setMainTab('HOME');
+    setPermissionAlert(null);
+    setCurrentUser(null);
+    setForcedLogoutMessage(
+      reason || '⛔ Phiên làm việc của bạn đã kết thúc. Vui lòng đăng nhập lại!'
+    );
+  };
+
+  // Kiểm tra trạng thái & quyền hạn tài khoản theo thời gian thực từ Cloud (tức thì qua Realtime/BroadcastChannel/focus và định kỳ mỗi 4 giây)
   useEffect(() => {
     if (!currentUser) return;
     let mounted = true;
@@ -764,22 +781,53 @@ export default function App() {
         const res = await verifyActiveSession();
         if (!mounted) return;
         if (!res.valid) {
-          setCurrentUser(null);
-          if (res.reason) {
-            setForcedLogoutMessage(res.reason);
-          }
+          applyForcedLogout(res.reason);
         } else if (res.user) {
           setCurrentUser(res.user);
         }
       } catch {}
     };
+
     checkSessionStatus();
-    const timer = setInterval(checkSessionStatus, 20000);
+    const timer = setInterval(checkSessionStatus, 4000);
+    const unsubRealtime = subscribeAuthStateChanges(currentUser.username, () => {
+      checkSessionStatus();
+    });
+    const onFocus = () => checkSessionStatus();
+    const onVisibility = () => {
+      if (!document.hidden) checkSessionStatus();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+
     return () => {
       mounted = false;
       clearInterval(timer);
+      unsubRealtime();
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [currentUser?.id, mainTab]);
+  }, [currentUser?.id, currentUser?.username]);
+
+  // Cưỡng chế ngay lập tức khi tài khoản bị Tạm ngưng hoặc bị tắt quyền phân hệ đang mở
+  useEffect(() => {
+    if (!currentUser) return;
+    if (currentUser.status !== 'ACTIVE') {
+      applyForcedLogout(
+        currentUser.status === 'PENDING'
+          ? '⏳ Tài khoản của bạn đang ở trạng thái CHỜ QUẢN TRỊ VIÊN PHÊ DUYỆT!'
+          : '⛔ Tài khoản của bạn đã bị Quản trị viên TẠM NGƯNG HOẠT ĐỘNG!'
+      );
+      return;
+    }
+    if (mainTab !== 'HOME' && !canUserAccessModule(currentUser, mainTab)) {
+      const label = ALL_MODULES.find(m => m.id === mainTab)?.label || mainTab;
+      setMainTab('HOME');
+      setPermissionAlert(
+        `⛔ Quản trị viên vừa tắt quyền truy cập phân hệ "${label}" đối với tài khoản của bạn!`
+      );
+    }
+  }, [currentUser, mainTab]);
 
   const resetDoiSoatData = () => {
     setBhxhData([]);
@@ -810,18 +858,26 @@ export default function App() {
       setMainTab('HOME');
       return;
     }
-    if (
-      tab !== 'TT12_BH01_BH02' &&
-      tab !== 'CHAM_CONG' &&
-      currentUser &&
-      currentUser.role !== 'ADMIN' &&
-      Array.isArray(currentUser.allowedModules) &&
-      !currentUser.allowedModules.includes(tab)
-    ) {
-      alert('⛔ Tài khoản của bạn chưa được Quản trị viên cấp quyền sử dụng phân hệ này!');
+    if (!canUserAccessModule(currentUser, tab)) {
+      const label = ALL_MODULES.find(m => m.id === tab)?.label || tab;
+      const msg = `⛔ Tài khoản của bạn đã bị tắt quyền sử dụng phân hệ "${label}". Vui lòng liên hệ Quản trị viên để được cấp lại!`;
+      setPermissionAlert(msg);
+      alert(msg);
       return;
     }
+    setPermissionAlert(null);
     setMainTab(tab);
+
+    // Xác thực lại ngầm ngay lập tức với Cloud khi người dùng mở module
+    verifyActiveSession()
+      .then(res => {
+        if (!res.valid) {
+          applyForcedLogout(res.reason);
+        } else if (res.user) {
+          setCurrentUser(res.user);
+        }
+      })
+      .catch(() => {});
   };
 
   const handleLogout = () => {
@@ -830,6 +886,7 @@ export default function App() {
     clearAllSessionCache().catch(() => {});
     setCurrentUser(null);
     setForcedLogoutMessage(null);
+    setPermissionAlert(null);
     setMainTab('HOME');
   };
   
@@ -1848,7 +1905,7 @@ export default function App() {
       setSessionSync('tt12_sub_tab', 'XML_TT12_01BH');
       setSessionSync('tt12_selected_table_code', 'MAU_01BH');
       setShowBh01StandardModal(false);
-      setMainTab('TT12_BH01_BH02');
+      handleSelectModuleTab('TT12_BH01_BH02');
     } catch (err: any) {
       alert('Không thể chuyển dữ liệu sang Chứng từ TT12: ' + (err?.message || err));
     }
@@ -1914,83 +1971,97 @@ export default function App() {
 
           {mainTab !== 'HOME' && (
           <nav className="flex items-center justify-center gap-1.5 flex-nowrap shrink-0">
-            <button
-              onClick={() => handleSelectModuleTab('DOI_SOAT')}
-              className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
-                mainTab === 'DOI_SOAT'
-                  ? "bg-slate-800 text-white border-slate-800 shadow-xs"
-                  : "bg-white text-slate-600 border-slate-300 hover:bg-slate-50 hover:border-slate-400"
-              )}
-            >
-              <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-              <span>ĐỐI CHIẾU BH01</span>
-            </button>
-            <button
-              onClick={() => handleSelectModuleTab('TT12_BH01_BH02')}
-              className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
-                mainTab === 'TT12_BH01_BH02'
-                  ? "bg-purple-600 text-white border-purple-600 shadow-xs"
-                  : "bg-white text-slate-600 border-slate-300 hover:bg-purple-50 hover:border-purple-300"
-              )}
-            >
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-              <span>CHỨNG TỪ TT12</span>
-              <span className={cn("text-[9px] px-1 py-px rounded border", mainTab === 'TT12_BH01_BH02' ? "bg-white/20 text-white border-white/30" : "bg-purple-50 text-purple-800 border-purple-200")}>BH01 • BH02</span>
-            </button>
-            <button
-              onClick={() => handleSelectModuleTab('CHUNG_TU')}
-              className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
-                mainTab === 'CHUNG_TU'
-                  ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                  : "bg-white text-slate-600 border-slate-300 hover:bg-blue-50 hover:border-blue-300"
-              )}
-            >
-              <FileCode2 className="w-3.5 h-3.5 shrink-0" />
-              <span>HỒ SƠ CHỨNG TỪ</span>
-              <span className={cn("text-[9px] px-1 py-px rounded border", mainTab === 'CHUNG_TU' ? "bg-white/20 text-white border-white/30" : "bg-blue-50 text-blue-700 border-blue-200")}>TT25</span>
-            </button>
-            <button
-              onClick={() => handleSelectModuleTab('XML_3176')}
-              className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
-                mainTab === 'XML_3176'
-                  ? "bg-amber-500 text-white border-amber-500 shadow-xs"
-                  : "bg-white text-slate-600 border-slate-300 hover:bg-amber-50 hover:border-amber-300"
-              )}
-            >
-              <FileCode2 className="w-3.5 h-3.5 shrink-0" />
-              <span>ĐỌC VÀ KÝ XML 3176 - 3556</span>
-              <span className={cn("text-[9px] px-1 py-px rounded border", mainTab === 'XML_3176' ? "bg-white/20 text-white border-white/30" : "bg-amber-50 text-amber-800 border-amber-200")}>15 BẢNG</span>
-            </button>
-            <button
-              onClick={() => handleSelectModuleTab('KHAM_SUC_KHOE')}
-              className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
-                mainTab === 'KHAM_SUC_KHOE'
-                  ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
-                  : "bg-white text-slate-600 border-slate-300 hover:bg-emerald-50 hover:border-emerald-300"
-              )}
-            >
-              <FileCode2 className="w-3.5 h-3.5 shrink-0" />
-              <span>KHÁM SỨC KHỎE</span>
-              <span className={cn("text-[9px] px-1 py-px rounded border", mainTab === 'KHAM_SUC_KHOE' ? "bg-white/20 text-white border-white/30" : "bg-emerald-50 text-emerald-700 border-emerald-200")}>EMRHUB</span>
-            </button>
-            <button
-              onClick={() => handleSelectModuleTab('CHAM_CONG')}
-              className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
-                mainTab === 'CHAM_CONG'
-                  ? "bg-teal-600 text-white border-teal-600 shadow-xs"
-                  : "bg-white text-slate-600 border-slate-300 hover:bg-teal-50 hover:border-teal-300"
-              )}
-            >
-              <Clock className="w-3.5 h-3.5 shrink-0" />
-              <span>CHẤM CÔNG</span>
-              <span className={cn("text-[9px] px-1 py-px rounded border", mainTab === 'CHAM_CONG' ? "bg-white/20 text-white border-white/30" : "bg-teal-50 text-teal-700 border-teal-200")}>XML3</span>
-            </button>
+            {(
+              [
+                {
+                  id: 'DOI_SOAT' as AppModuleId,
+                  label: 'ĐỐI CHIẾU BH01',
+                  activeCls: 'bg-slate-800 text-white border-slate-800 shadow-xs',
+                  idleCls: 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50 hover:border-slate-400',
+                  icon: <BarChart3 className="w-3.5 h-3.5 shrink-0" />,
+                },
+                {
+                  id: 'TT12_BH01_BH02' as AppModuleId,
+                  label: 'CHỨNG TỪ TT12',
+                  badge: 'BH01 • BH02',
+                  activeCls: 'bg-purple-600 text-white border-purple-600 shadow-xs',
+                  idleCls: 'bg-white text-slate-600 border-slate-300 hover:bg-purple-50 hover:border-purple-300',
+                  badgeIdleCls: 'bg-purple-50 text-purple-800 border-purple-200',
+                  icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0" />,
+                },
+                {
+                  id: 'CHUNG_TU' as AppModuleId,
+                  label: 'HỒ SƠ CHỨNG TỪ',
+                  badge: 'TT25',
+                  activeCls: 'bg-blue-600 text-white border-blue-600 shadow-xs',
+                  idleCls: 'bg-white text-slate-600 border-slate-300 hover:bg-blue-50 hover:border-blue-300',
+                  badgeIdleCls: 'bg-blue-50 text-blue-700 border-blue-200',
+                  icon: <FileCode2 className="w-3.5 h-3.5 shrink-0" />,
+                },
+                {
+                  id: 'XML_3176' as AppModuleId,
+                  label: 'ĐỌC VÀ KÝ XML 3176 - 3556',
+                  badge: '15 BẢNG',
+                  activeCls: 'bg-amber-500 text-white border-amber-500 shadow-xs',
+                  idleCls: 'bg-white text-slate-600 border-slate-300 hover:bg-amber-50 hover:border-amber-300',
+                  badgeIdleCls: 'bg-amber-50 text-amber-800 border-amber-200',
+                  icon: <FileCode2 className="w-3.5 h-3.5 shrink-0" />,
+                },
+                {
+                  id: 'KHAM_SUC_KHOE' as AppModuleId,
+                  label: 'KHÁM SỨC KHỎE',
+                  badge: 'EMRHUB',
+                  activeCls: 'bg-emerald-600 text-white border-emerald-600 shadow-xs',
+                  idleCls: 'bg-white text-slate-600 border-slate-300 hover:bg-emerald-50 hover:border-emerald-300',
+                  badgeIdleCls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                  icon: <FileCode2 className="w-3.5 h-3.5 shrink-0" />,
+                },
+                {
+                  id: 'CHAM_CONG' as AppModuleId,
+                  label: 'CHẤM CÔNG',
+                  badge: 'XML3',
+                  activeCls: 'bg-teal-600 text-white border-teal-600 shadow-xs',
+                  idleCls: 'bg-white text-slate-600 border-slate-300 hover:bg-teal-50 hover:border-teal-300',
+                  badgeIdleCls: 'bg-teal-50 text-teal-700 border-teal-200',
+                  icon: <Clock className="w-3.5 h-3.5 shrink-0" />,
+                },
+              ]
+            ).map(item => {
+              const allowed = canUserAccessModule(currentUser, item.id);
+              const isActive = mainTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => handleSelectModuleTab(item.id)}
+                  title={allowed ? item.label : `Đã tắt quyền truy cập phân hệ ${item.label}`}
+                  className={cn(
+                    "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
+                    !allowed
+                      ? "bg-slate-100 text-slate-400 border-slate-200 opacity-55"
+                      : isActive
+                        ? item.activeCls
+                        : item.idleCls
+                  )}
+                >
+                  {allowed ? item.icon : <Lock className="w-3.5 h-3.5 shrink-0 text-rose-500" />}
+                  <span className={!allowed ? "line-through" : undefined}>{item.label}</span>
+                  {item.badge && (
+                    <span
+                      className={cn(
+                        "text-[9px] px-1 py-px rounded border",
+                        !allowed
+                          ? "bg-rose-50 text-rose-600 border-rose-200"
+                          : isActive
+                            ? "bg-white/20 text-white border-white/30"
+                            : item.badgeIdleCls
+                      )}
+                    >
+                      {allowed ? item.badge : 'KHÓA'}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </nav>
           )}
 
@@ -2063,7 +2134,7 @@ export default function App() {
         </div>
       </header>
 
-      {mainTab === 'HOME' ? (
+      {mainTab === 'HOME' || !canUserAccessModule(currentUser, mainTab) ? (
         <motion.div
           key="home"
           initial={{ opacity: 0 }}
@@ -2090,55 +2161,146 @@ export default function App() {
                 <p className="text-white/70 text-sm font-semibold tracking-widest">BHYT · TT25 · ENTERPRISE</p>
               </div>
             </div>
-            <div className="flex flex-wrap items-stretch justify-center gap-3.5 mt-4">
+
+            {permissionAlert && (
+              <div className="max-w-2xl w-full bg-rose-950/90 border border-rose-400/60 text-rose-100 px-4 py-2.5 rounded-xl shadow-xl flex items-center justify-between gap-3 text-xs font-bold backdrop-blur-md">
+                <div className="flex items-center gap-2 text-left">
+                  <AlertCircle className="w-4 h-4 text-rose-300 shrink-0" />
+                  <span>{permissionAlert}</span>
+                </div>
+                <button
+                  onClick={() => setPermissionAlert(null)}
+                  className="text-rose-200 hover:text-white cursor-pointer shrink-0"
+                  title="Đóng thông báo"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {currentUser.role !== 'ADMIN' && (!currentUser.allowedModules || currentUser.allowedModules.length === 0) && (
+              <div className="max-w-2xl w-full bg-amber-950/90 border border-amber-400/60 text-amber-100 px-4 py-2.5 rounded-xl shadow-xl flex items-center justify-center gap-2 text-xs font-bold backdrop-blur-md">
+                <Lock className="w-4 h-4 text-amber-300 shrink-0" />
+                <span>Tài khoản của bạn hiện đang bị tắt tất cả phân hệ sử dụng. Vui lòng liên hệ Admin để được cấp quyền!</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-stretch justify-center gap-3.5 mt-2">
               <button
                 onClick={() => handleSelectModuleTab('DOI_SOAT')}
-                className="flex items-center gap-2.5 bg-white/95 hover:bg-white text-slate-800 font-extrabold px-5 py-3 rounded-xl shadow-lg hover:shadow-xl transition-all hover:scale-105 backdrop-blur-sm cursor-pointer text-sm"
+                className={cn(
+                  "flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm",
+                  canUserAccessModule(currentUser, 'DOI_SOAT')
+                    ? "bg-white/95 hover:bg-white text-slate-800 hover:shadow-xl hover:scale-105"
+                    : "bg-slate-800/70 text-slate-300 border border-white/15 opacity-60 grayscale"
+                )}
               >
-                <BarChart3 className="w-5 h-5 text-indigo-600 shrink-0" />
-                <span>ĐỐI CHIẾU BH01</span>
+                {canUserAccessModule(currentUser, 'DOI_SOAT') ? (
+                  <BarChart3 className="w-5 h-5 text-indigo-600 shrink-0" />
+                ) : (
+                  <Lock className="w-5 h-5 text-rose-400 shrink-0" />
+                )}
+                <span className={!canUserAccessModule(currentUser, 'DOI_SOAT') ? 'line-through' : undefined}>ĐỐI CHIẾU BH01</span>
+                {!canUserAccessModule(currentUser, 'DOI_SOAT') && (
+                  <span className="bg-rose-500/80 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">Khóa quyền</span>
+                )}
               </button>
               <button
                 onClick={() => handleSelectModuleTab('TT12_BH01_BH02')}
-                className="flex items-center gap-2.5 bg-purple-600/95 hover:bg-purple-600 text-white font-extrabold px-5 py-2 rounded-xl shadow-lg hover:shadow-xl transition-all hover:scale-105 backdrop-blur-sm cursor-pointer text-left"
+                className={cn(
+                  "flex items-center gap-2.5 font-extrabold px-5 py-2 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-left",
+                  canUserAccessModule(currentUser, 'TT12_BH01_BH02')
+                    ? "bg-purple-600/95 hover:bg-purple-600 text-white hover:shadow-xl hover:scale-105"
+                    : "bg-slate-800/70 text-slate-300 border border-white/15 opacity-60 grayscale"
+                )}
               >
-                <ShieldCheck className="w-5 h-5 shrink-0 text-purple-100" />
+                {canUserAccessModule(currentUser, 'TT12_BH01_BH02') ? (
+                  <ShieldCheck className="w-5 h-5 shrink-0 text-purple-100" />
+                ) : (
+                  <Lock className="w-5 h-5 shrink-0 text-rose-400" />
+                )}
                 <div className="flex flex-col leading-tight">
-                  <span className="text-[13px] font-black tracking-tight">CHỨNG TỪ TT12 - BH01 - BH02</span>
-                  <span className="text-[10px] font-bold text-purple-100/90 mt-0.5">Bảng 1–6 • Mẫu 01/BH • Ký PDF 02/BH</span>
+                  <span className={cn("text-[13px] font-black tracking-tight", !canUserAccessModule(currentUser, 'TT12_BH01_BH02') && "line-through")}>CHỨNG TỪ TT12 - BH01 - BH02</span>
+                  <span className="text-[10px] font-bold text-purple-100/90 mt-0.5">
+                    {canUserAccessModule(currentUser, 'TT12_BH01_BH02') ? 'Bảng 1–6 • Mẫu 01/BH • Ký PDF 02/BH' : 'Đã tắt quyền sử dụng'}
+                  </span>
                 </div>
               </button>
               <button
                 onClick={() => handleSelectModuleTab('CHUNG_TU')}
-                className="flex items-center gap-2.5 bg-blue-600/95 hover:bg-blue-600 text-white font-extrabold px-5 py-3 rounded-xl shadow-lg hover:shadow-xl transition-all hover:scale-105 backdrop-blur-sm cursor-pointer text-sm"
+                className={cn(
+                  "flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm",
+                  canUserAccessModule(currentUser, 'CHUNG_TU')
+                    ? "bg-blue-600/95 hover:bg-blue-600 text-white hover:shadow-xl hover:scale-105"
+                    : "bg-slate-800/70 text-slate-300 border border-white/15 opacity-60 grayscale"
+                )}
               >
-                <FileCode2 className="w-5 h-5 shrink-0" />
-                <span>HỒ SƠ CHỨNG TỪ</span>
-                <span className="bg-white/20 text-[10px] px-2 py-0.5 rounded font-bold">TT25</span>
+                {canUserAccessModule(currentUser, 'CHUNG_TU') ? (
+                  <FileCode2 className="w-5 h-5 shrink-0" />
+                ) : (
+                  <Lock className="w-5 h-5 text-rose-400 shrink-0" />
+                )}
+                <span className={!canUserAccessModule(currentUser, 'CHUNG_TU') ? 'line-through' : undefined}>HỒ SƠ CHỨNG TỪ</span>
+                <span className={cn("text-[10px] px-2 py-0.5 rounded font-bold", canUserAccessModule(currentUser, 'CHUNG_TU') ? "bg-white/20" : "bg-rose-500/80 text-white")}>
+                  {canUserAccessModule(currentUser, 'CHUNG_TU') ? 'TT25' : 'Khóa quyền'}
+                </span>
               </button>
               <button
                 onClick={() => handleSelectModuleTab('XML_3176')}
-                className="flex items-center gap-2.5 bg-amber-600/95 hover:bg-amber-600 text-white font-extrabold px-5 py-3 rounded-xl shadow-lg hover:shadow-xl transition-all hover:scale-105 backdrop-blur-sm cursor-pointer text-sm"
+                className={cn(
+                  "flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm",
+                  canUserAccessModule(currentUser, 'XML_3176')
+                    ? "bg-amber-600/95 hover:bg-amber-600 text-white hover:shadow-xl hover:scale-105"
+                    : "bg-slate-800/70 text-slate-300 border border-white/15 opacity-60 grayscale"
+                )}
               >
-                <FileCode2 className="w-5 h-5 shrink-0" />
-                <span>ĐỌC VÀ KÝ XML 3176 - 3556</span>
-                <span className="bg-white/20 text-[10px] px-2 py-0.5 rounded font-bold">15 BẢNG</span>
+                {canUserAccessModule(currentUser, 'XML_3176') ? (
+                  <FileCode2 className="w-5 h-5 shrink-0" />
+                ) : (
+                  <Lock className="w-5 h-5 text-rose-400 shrink-0" />
+                )}
+                <span className={!canUserAccessModule(currentUser, 'XML_3176') ? 'line-through' : undefined}>ĐỌC VÀ KÝ XML 3176 - 3556</span>
+                <span className={cn("text-[10px] px-2 py-0.5 rounded font-bold", canUserAccessModule(currentUser, 'XML_3176') ? "bg-white/20" : "bg-rose-500/80 text-white")}>
+                  {canUserAccessModule(currentUser, 'XML_3176') ? '15 BẢNG' : 'Khóa quyền'}
+                </span>
               </button>
               <button
                 onClick={() => handleSelectModuleTab('KHAM_SUC_KHOE')}
-                className="flex items-center gap-2.5 bg-emerald-600/95 hover:bg-emerald-600 text-white font-extrabold px-5 py-3 rounded-xl shadow-lg hover:shadow-xl transition-all hover:scale-105 backdrop-blur-sm cursor-pointer text-sm"
+                className={cn(
+                  "flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm",
+                  canUserAccessModule(currentUser, 'KHAM_SUC_KHOE')
+                    ? "bg-emerald-600/95 hover:bg-emerald-600 text-white hover:shadow-xl hover:scale-105"
+                    : "bg-slate-800/70 text-slate-300 border border-white/15 opacity-60 grayscale"
+                )}
               >
-                <FileCode2 className="w-5 h-5 shrink-0" />
-                <span>KHÁM SỨC KHỎE</span>
-                <span className="bg-white/20 text-[10px] px-2 py-0.5 rounded font-bold">API</span>
+                {canUserAccessModule(currentUser, 'KHAM_SUC_KHOE') ? (
+                  <FileCode2 className="w-5 h-5 shrink-0" />
+                ) : (
+                  <Lock className="w-5 h-5 text-rose-400 shrink-0" />
+                )}
+                <span className={!canUserAccessModule(currentUser, 'KHAM_SUC_KHOE') ? 'line-through' : undefined}>KHÁM SỨC KHỎE</span>
+                <span className={cn("text-[10px] px-2 py-0.5 rounded font-bold", canUserAccessModule(currentUser, 'KHAM_SUC_KHOE') ? "bg-white/20" : "bg-rose-500/80 text-white")}>
+                  {canUserAccessModule(currentUser, 'KHAM_SUC_KHOE') ? 'API' : 'Khóa quyền'}
+                </span>
               </button>
               <button
                 onClick={() => handleSelectModuleTab('CHAM_CONG')}
-                className="flex items-center gap-2.5 bg-teal-600/95 hover:bg-teal-600 text-white font-extrabold px-5 py-3 rounded-xl shadow-lg hover:shadow-xl transition-all hover:scale-105 backdrop-blur-sm cursor-pointer text-sm"
+                className={cn(
+                  "flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm",
+                  canUserAccessModule(currentUser, 'CHAM_CONG')
+                    ? "bg-teal-600/95 hover:bg-teal-600 text-white hover:shadow-xl hover:scale-105"
+                    : "bg-slate-800/70 text-slate-300 border border-white/15 opacity-60 grayscale"
+                )}
               >
-                <Clock className="w-5 h-5 shrink-0" />
-                <span>CHECK CHẤM CÔNG</span>
-                <span className="bg-white/20 text-[10px] px-2 py-0.5 rounded font-bold">XML3</span>
+                {canUserAccessModule(currentUser, 'CHAM_CONG') ? (
+                  <Clock className="w-5 h-5 shrink-0" />
+                ) : (
+                  <Lock className="w-5 h-5 text-rose-400 shrink-0" />
+                )}
+                <span className={!canUserAccessModule(currentUser, 'CHAM_CONG') ? 'line-through' : undefined}>CHECK CHẤM CÔNG</span>
+                <span className={cn("text-[10px] px-2 py-0.5 rounded font-bold", canUserAccessModule(currentUser, 'CHAM_CONG') ? "bg-white/20" : "bg-rose-500/80 text-white")}>
+                  {canUserAccessModule(currentUser, 'CHAM_CONG') ? 'XML3' : 'Khóa quyền'}
+                </span>
               </button>
             </div>
             <div className="flex items-center gap-2 mt-1 bg-slate-900/60 backdrop-blur-md px-4 py-2 rounded-xl border border-white/15 text-xs text-white/90">

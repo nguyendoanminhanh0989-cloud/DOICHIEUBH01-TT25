@@ -5,7 +5,6 @@ import {
 } from 'lucide-react';
 import {
   AppUser,
-  fetchAllUsers,
   getSavedLoginCredentials,
   loginWithCredentials,
   registerUserAccount,
@@ -23,10 +22,6 @@ export default function AuthScreen({
 }: AuthScreenProps) {
   const [tab, setTab] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
 
-  useEffect(() => {
-    fetchAllUsers().catch(() => {});
-  }, []);
-
   // Login form state (Tự động điền tài khoản đã lưu vết trên trình duyệt)
   const savedCreds = getSavedLoginCredentials();
   const [username, setUsername] = useState(savedCreds.username);
@@ -36,6 +31,13 @@ export default function AuthScreen({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(forcedLogoutMessage || null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (forcedLogoutMessage) {
+      setErrorMsg(forcedLogoutMessage);
+      setSuccessMsg(null);
+    }
+  }, [forcedLogoutMessage]);
 
   // Register form state
   const [regFullName, setRegFullName] = useState('');

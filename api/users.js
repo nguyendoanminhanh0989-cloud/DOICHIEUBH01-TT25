@@ -25,7 +25,20 @@ const SHARD_IDS = [
 
 const USER_SHARD_IDS = SHARD_IDS.slice(0, 14);
 const META_SHARD_ID = SHARD_IDS[14];
-const ALL_MODS = ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176'];
+const ALL_MODS = ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176', 'TT12_BH01_BH02', 'CHAM_CONG'];
+
+function normalizeAllowedModules(raw, defaultAll = false) {
+  if (Array.isArray(raw)) {
+    const valid = [];
+    for (const item of raw) {
+      if (ALL_MODS.includes(item) && !valid.includes(item)) {
+        valid.push(item);
+      }
+    }
+    return valid;
+  }
+  return defaultAll ? [...ALL_MODS] : [];
+}
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || 'https://lfklyofxesbhmladfcbq.supabase.co';
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imxma2x5b2Z4ZXNiaG1sYWRmY2JxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY0OTg5MjgsImV4cCI6MjA5MjA3NDkyOH0.cJVlZIqF-30qcqP_BNkT3S7BpoXOGjQ2ZTK1Qj4bGUA';
@@ -44,11 +57,11 @@ async function syncToSupabaseRest(action, user, userId, username) {
         department: user.department || '',
         role: user.role === 'ADMIN' ? 'ADMIN' : 'USER',
         status: user.status || 'ACTIVE',
-        allowed_modules: user.allowedModules || ALL_MODS,
+        allowed_modules: normalizeAllowedModules(user.allowedModules, false),
         note: user.note || '',
-        updated_at: new Date().toISOString()
+        updated_at: user.updatedAt || new Date().toISOString()
       };
-      await fetch(`${SUPABASE_URL}/rest/v1/app_users`, {
+      await fetch(`${SUPABASE_URL}/rest/v1/app_users?on_conflict=username`, {
         method: 'POST',
         headers: {
           'apikey': SUPABASE_ANON_KEY,
@@ -85,7 +98,7 @@ const DEFAULT_ADMIN = {
   department: 'Giám Đốc',
   role: 'ADMIN',
   status: 'ACTIVE',
-  allowedModules: ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176'],
+  allowedModules: [...ALL_MODS],
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-11-09T03:47:44.264Z',
   note: 'Tài khoản Quản trị viên tối cao (Super Admin)',
@@ -103,7 +116,7 @@ const SEEDED_INITIAL_USERS = [
     department: '49917',
     role: 'USER',
     status: 'ACTIVE',
-    allowedModules: ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176'],
+    allowedModules: [...ALL_MODS],
     createdAt: '2026-11-08T15:58:00.000Z',
     updatedAt: '2026-11-08T16:35:37.921Z',
     lastLogin: '2026-11-08T16:35:58.075Z',
@@ -119,7 +132,7 @@ const SEEDED_INITIAL_USERS = [
     department: 'IT',
     role: 'USER',
     status: 'ACTIVE',
-    allowedModules: ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176'],
+    allowedModules: [...ALL_MODS],
     createdAt: '2026-11-09T03:20:00.000Z',
     updatedAt: '2026-11-09T03:22:19.000Z',
     lastLogin: '2026-11-09T03:22:19.000Z',
@@ -135,7 +148,7 @@ const SEEDED_INITIAL_USERS = [
     department: '49018',
     role: 'USER',
     status: 'ACTIVE',
-    allowedModules: ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176'],
+    allowedModules: [...ALL_MODS],
     createdAt: '2026-11-09T03:24:00.000Z',
     updatedAt: '2026-11-09T03:25:28.000Z',
     lastLogin: '2026-11-09T03:25:28.000Z',
@@ -152,7 +165,7 @@ let memoryCache = {
 
 function toCompactUser(u) {
   let mask = 0;
-  const mods = Array.isArray(u.allowedModules) ? u.allowedModules : ALL_MODS;
+  const mods = Array.isArray(u.allowedModules) ? normalizeAllowedModules(u.allowedModules, false) : ALL_MODS;
   ALL_MODS.forEach((m, i) => {
     if (mods.includes(m)) mask |= 1 << i;
   });
@@ -166,7 +179,7 @@ function toCompactUser(u) {
     d: String(u.department || '').slice(0, 50),
     r: u.role === 'ADMIN' ? 'A' : 'U',
     s: u.status === 'SUSPENDED' ? 'S' : u.status === 'PENDING' ? 'P' : 'A',
-    m: mask || 15,
+    m: mask,
     c: u.createdAt || '2026-11-08T00:00:00.000Z',
     t: u.updatedAt || '2026-11-08T00:00:00.000Z',
     l: u.lastLogin || '',
@@ -176,10 +189,17 @@ function toCompactUser(u) {
 
 function fromCompactUser(c) {
   if (!c || typeof c !== 'object') return null;
-  if (c.username) return c;
+  if (c.username) {
+    return {
+      ...c,
+      allowedModules: normalizeAllowedModules(c.allowedModules, true),
+    };
+  }
   if (!c.u) return null;
-  const mask = typeof c.m === 'number' && c.m > 0 ? c.m : 15;
-  const allowedModules = ALL_MODS.filter((_, i) => (mask & (1 << i)) !== 0);
+  const hasMask = typeof c.m === 'number' && Number.isFinite(c.m) && c.m >= 0;
+  const allowedModules = hasMask
+    ? ALL_MODS.filter((_, i) => (c.m & (1 << i)) !== 0)
+    : [...ALL_MODS];
   return {
     id: c.i || `u-${c.u}`,
     username: String(c.u).trim().toLowerCase(),
@@ -190,7 +210,7 @@ function fromCompactUser(c) {
     department: c.d || '',
     role: c.r === 'A' ? 'ADMIN' : 'USER',
     status: c.s === 'S' ? 'SUSPENDED' : c.s === 'P' ? 'PENDING' : 'ACTIVE',
-    allowedModules: allowedModules.length > 0 ? allowedModules : [...ALL_MODS],
+    allowedModules,
     createdAt: c.c || '2026-11-08T00:00:00.000Z',
     updatedAt: c.t || '2026-11-08T00:00:00.000Z',
     lastLogin: c.l || undefined,
@@ -497,7 +517,12 @@ export default async function handler(req, res) {
     }
 
     const body = await readBody(req);
-    const action = String(body.action || 'SYNC').toUpperCase();
+    const action = String(body.action || 'READ').toUpperCase();
+    const skipSupabaseMirror = body.skipSupabaseMirror === true;
+
+    if (action === 'READ') {
+      return res.status(200).json({ ok: true, users, deletedIds });
+    }
 
     // Nếu client gửi kèm danh sách users hiện có ở trình duyệt, gộp trước để không bao giờ rơi rớt tài khoản
     if (Array.isArray(body.users)) {
@@ -514,9 +539,16 @@ export default async function handler(req, res) {
           u => u.id === localU.id || String(u.username || '').toLowerCase() === cleanU
         );
         if (idx === -1) {
-          users.push({ ...localU, username: cleanU });
+          users.push({
+            ...localU,
+            username: cleanU,
+            allowedModules: normalizeAllowedModules(localU.allowedModules, true),
+          });
         } else {
-          users[idx] = mergeTwoUserRecords(users[idx], localU);
+          users[idx] = mergeTwoUserRecords(users[idx], {
+            ...localU,
+            allowedModules: normalizeAllowedModules(localU.allowedModules, false),
+          });
         }
       }
     }
@@ -546,6 +578,9 @@ export default async function handler(req, res) {
             incoming.plainPasswordHint !== undefined && incoming.plainPasswordHint !== ''
               ? incoming.plainPasswordHint
               : users[idx].plainPasswordHint,
+          allowedModules: Array.isArray(incoming.allowedModules)
+            ? normalizeAllowedModules(incoming.allowedModules, false)
+            : normalizeAllowedModules(users[idx].allowedModules, true),
           username: cleanUsername,
           updatedAt: incoming.updatedAt || new Date().toISOString(),
         };
@@ -553,6 +588,9 @@ export default async function handler(req, res) {
       } else {
         savedUser = {
           ...incoming,
+          allowedModules: Array.isArray(incoming.allowedModules)
+            ? normalizeAllowedModules(incoming.allowedModules, false)
+            : [...ALL_MODS],
           username: cleanUsername,
           updatedAt: incoming.updatedAt || new Date().toISOString(),
         };
@@ -560,7 +598,9 @@ export default async function handler(req, res) {
       }
 
       await saveCloudStore(users, deletedIds);
-      syncToSupabaseRest('UPSERT', savedUser).catch(() => null);
+      if (!skipSupabaseMirror) {
+        syncToSupabaseRest('UPSERT', savedUser).catch(() => null);
+      }
       return res.status(200).json({ ok: true, user: savedUser, users, deletedIds });
     }
 
@@ -594,16 +634,14 @@ export default async function handler(req, res) {
       );
 
       await saveCloudStore(users, deletedIds);
-      syncToSupabaseRest('DELETE', null, targetId, targetUsername).catch(() => null);
+      if (!skipSupabaseMirror) {
+        syncToSupabaseRest('DELETE', null, targetId, targetUsername).catch(() => null);
+      }
       return res.status(200).json({ ok: true, users, deletedIds });
     }
 
-    // Mặc định (SYNC): lưu đồng bộ toàn bộ sang các phân vùng Cloud
+    // Mặc định (SYNC): chỉ lưu đồng bộ sang phân vùng Cloud Shard, không ghi ngược dữ liệu cũ vào Supabase
     await saveCloudStore(users, deletedIds);
-    // Đồng bộ lên Supabase nếu có
-    for (const u of users) {
-      syncToSupabaseRest('UPSERT', u).catch(() => null);
-    }
     return res.status(200).json({ ok: true, users, deletedIds });
   } catch (err) {
     return res.status(500).json({

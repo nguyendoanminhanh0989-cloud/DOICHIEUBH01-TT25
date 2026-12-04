@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   X, Users, UserPlus, KeyRound, Trash2, ShieldCheck, ShieldAlert,
   CheckCircle2, PauseCircle, PlayCircle, Search, RefreshCw, Copy,
@@ -45,6 +45,8 @@ export default function UserManagementModal({
 
   const [users, setUsers] = useState<AppUser[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const isMutatingRef = useRef(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | UserStatus>('ALL');
   const [notice, setNotice] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -57,12 +59,7 @@ export default function UserManagementModal({
   const [newPhone, setNewPhone] = useState('');
   const [newDepartment, setNewDepartment] = useState('');
   const [newRole, setNewRole] = useState<UserRole>('USER');
-  const [newModules, setNewModules] = useState<AppModuleId[]>([
-    'DOI_SOAT',
-    'CHUNG_TU',
-    'KHAM_SUC_KHOE',
-    'XML_3176',
-  ]);
+  const [newModules, setNewModules] = useState<AppModuleId[]>(() => ALL_MODULES.map(m => m.id));
   const [newNote, setNewNote] = useState('');
 
   // State Modal Reset mật khẩu cho 1 user
@@ -75,6 +72,7 @@ export default function UserManagementModal({
   const [editPhone, setEditPhone] = useState('');
   const [editDepartment, setEditDepartment] = useState('');
   const [editRole, setEditRole] = useState<UserRole>('USER');
+  const [editStatus, setEditStatus] = useState<UserStatus>('ACTIVE');
   const [editModules, setEditModules] = useState<AppModuleId[]>([]);
   const [editNote, setEditNote] = useState('');
 
@@ -117,7 +115,9 @@ export default function UserManagementModal({
     setIsLoading(true);
     try {
       const list = await fetchAllUsers();
-      setUsers(list);
+      if (!isMutatingRef.current) {
+        setUsers(list);
+      }
     } catch (e: any) {
       setNotice({ ok: false, msg: e?.message || 'Lỗi tải danh sách người dùng' });
     } finally {
@@ -131,8 +131,13 @@ export default function UserManagementModal({
       if (isAdmin) {
         loadUsers();
         const timer = setInterval(() => {
+          if (isMutatingRef.current || editTargetUser || resetTargetUser) return;
           fetchAllUsers()
-            .then(list => setUsers(list))
+            .then(list => {
+              if (!isMutatingRef.current) {
+                setUsers(list);
+              }
+            })
             .catch(() => {});
         }, 8000);
         return () => clearInterval(timer);
@@ -140,7 +145,7 @@ export default function UserManagementModal({
         setActiveView('MY_PROFILE');
       }
     }
-  }, [isOpen, isAdmin]);
+  }, [isOpen, isAdmin, editTargetUser, resetTargetUser]);
 
   const stats = useMemo(() => {
     return {
@@ -221,15 +226,28 @@ export default function UserManagementModal({
 
   const handleToggleStatus = async (u: AppUser, targetStatus: UserStatus) => {
     setNotice(null);
+    isMutatingRef.current = true;
+    setBusyUserId(u.id);
     setIsLoading(true);
     try {
-      const updated = await adminUpdateUserStatus(u.id, targetStatus);
+      const updated = await adminUpdateUserStatus(u.id, targetStatus, u.username);
+      setUsers(prev =>
+        prev.map(item =>
+          item.id === updated.id || item.username.toLowerCase() === updated.username.toLowerCase()
+            ? updated
+            : item
+        )
+      );
+      if (updated.id === currentUser.id || updated.username.toLowerCase() === currentUser.username.toLowerCase()) {
+        onCurrentUserUpdated(updated);
+      }
+      isMutatingRef.current = false;
       await loadUsers();
       const statusLabel =
         targetStatus === 'ACTIVE'
           ? 'KÍCH HOẠT HOẠT ĐỘNG'
           : targetStatus === 'SUSPENDED'
-          ? 'TẠM NGƯNG HOẠT ĐỘNG'
+          ? 'TẠM NGƯNG HOẠT ĐỘNG (đăng xuất ngay nếu đang online)'
           : 'CHỜ DUYỆT';
       setNotice({
         ok: true,
@@ -238,7 +256,51 @@ export default function UserManagementModal({
     } catch (err: any) {
       setNotice({ ok: false, msg: err?.message || 'Không thể cập nhật trạng thái' });
     } finally {
+      isMutatingRef.current = false;
+      setBusyUserId(null);
       setIsLoading(false);
+    }
+  };
+
+  const handleQuickToggleModule = async (u: AppUser, moduleId: AppModuleId) => {
+    if (u.role === 'ADMIN') return;
+    const currentMods = Array.isArray(u.allowedModules) ? u.allowedModules : [];
+    const willEnable = !currentMods.includes(moduleId);
+    const nextMods = willEnable
+      ? [...currentMods, moduleId]
+      : currentMods.filter(m => m !== moduleId);
+    const meta = ALL_MODULES.find(m => m.id === moduleId);
+
+    setNotice(null);
+    isMutatingRef.current = true;
+    setBusyUserId(u.id);
+    try {
+      const updated = await adminUpdateUserInfo(
+        u.id,
+        { allowedModules: nextMods },
+        u.username
+      );
+      setUsers(prev =>
+        prev.map(item =>
+          item.id === updated.id || item.username.toLowerCase() === updated.username.toLowerCase()
+            ? updated
+            : item
+        )
+      );
+      if (updated.id === currentUser.id || updated.username.toLowerCase() === currentUser.username.toLowerCase()) {
+        onCurrentUserUpdated(updated);
+      }
+      isMutatingRef.current = false;
+      await loadUsers();
+      setNotice({
+        ok: true,
+        msg: `${willEnable ? '✅ Đã BẬT' : '🔒 Đã TẮT'} quyền phân hệ "${meta?.label || moduleId}" cho tài khoản "${updated.username}" — áp dụng ngay lập tức!`,
+      });
+    } catch (err: any) {
+      setNotice({ ok: false, msg: err?.message || 'Không thể cập nhật phân quyền' });
+    } finally {
+      isMutatingRef.current = false;
+      setBusyUserId(null);
     }
   };
 
@@ -246,9 +308,11 @@ export default function UserManagementModal({
     e.preventDefault();
     if (!resetTargetUser) return;
     setNotice(null);
+    isMutatingRef.current = true;
     setIsLoading(true);
     try {
       const updated = await adminResetUserPassword(resetTargetUser.id, resetPasswordValue);
+      isMutatingRef.current = false;
       await loadUsers();
       if (updated.id === currentUser.id) {
         onCurrentUserUpdated(updated);
@@ -262,6 +326,7 @@ export default function UserManagementModal({
     } catch (err: any) {
       setNotice({ ok: false, msg: err?.message || 'Lỗi reset mật khẩu' });
     } finally {
+      isMutatingRef.current = false;
       setIsLoading(false);
     }
   };
@@ -272,11 +337,8 @@ export default function UserManagementModal({
     setEditPhone(u.phone || '');
     setEditDepartment(u.department || '');
     setEditRole(u.role);
-    setEditModules(
-      u.allowedModules && u.allowedModules.length > 0
-        ? u.allowedModules
-        : ['DOI_SOAT', 'CHUNG_TU', 'KHAM_SUC_KHOE', 'XML_3176']
-    );
+    setEditStatus(u.status);
+    setEditModules(Array.isArray(u.allowedModules) ? [...u.allowedModules] : []);
     setEditNote(u.note || '');
   };
 
@@ -284,28 +346,45 @@ export default function UserManagementModal({
     e.preventDefault();
     if (!editTargetUser) return;
     setNotice(null);
+    isMutatingRef.current = true;
+    setBusyUserId(editTargetUser.id);
     setIsLoading(true);
     try {
-      const updated = await adminUpdateUserInfo(editTargetUser.id, {
-        fullName: editFullName,
-        phone: editPhone,
-        department: editDepartment,
-        role: editRole,
-        allowedModules: editModules,
-        note: editNote,
-      });
-      await loadUsers();
-      if (updated.id === currentUser.id) {
+      const updated = await adminUpdateUserInfo(
+        editTargetUser.id,
+        {
+          fullName: editFullName,
+          phone: editPhone,
+          department: editDepartment,
+          role: editRole,
+          status: editStatus,
+          allowedModules: editModules,
+          note: editNote,
+        },
+        editTargetUser.username
+      );
+      setUsers(prev =>
+        prev.map(item =>
+          item.id === updated.id || item.username.toLowerCase() === updated.username.toLowerCase()
+            ? updated
+            : item
+        )
+      );
+      if (updated.id === currentUser.id || updated.username.toLowerCase() === currentUser.username.toLowerCase()) {
         onCurrentUserUpdated(updated);
       }
+      isMutatingRef.current = false;
+      await loadUsers();
       setNotice({
         ok: true,
-        msg: `✅ Đã cập nhật thông tin & quyền hạn cho tài khoản "${updated.username}"!`,
+        msg: `✅ Đã cập nhật thông tin, trạng thái & phân quyền (${updated.allowedModules.length}/${ALL_MODULES.length} phân hệ) cho tài khoản "${updated.username}"!`,
       });
       setEditTargetUser(null);
     } catch (err: any) {
       setNotice({ ok: false, msg: err?.message || 'Lỗi cập nhật thông tin' });
     } finally {
+      isMutatingRef.current = false;
+      setBusyUserId(null);
       setIsLoading(false);
     }
   };
@@ -323,9 +402,12 @@ export default function UserManagementModal({
       return;
     }
     setNotice(null);
+    isMutatingRef.current = true;
+    setBusyUserId(u.id);
     setIsLoading(true);
     try {
-      await adminDeleteUser(u.id);
+      await adminDeleteUser(u.id, u.username);
+      isMutatingRef.current = false;
       await loadUsers();
       setNotice({
         ok: true,
@@ -334,6 +416,8 @@ export default function UserManagementModal({
     } catch (err: any) {
       setNotice({ ok: false, msg: err?.message || 'Lỗi xóa tài khoản' });
     } finally {
+      isMutatingRef.current = false;
+      setBusyUserId(null);
       setIsLoading(false);
     }
   };
@@ -436,7 +520,7 @@ CREATE TABLE IF NOT EXISTS public.app_users (
     department TEXT,
     role TEXT DEFAULT 'USER',
     status TEXT DEFAULT 'ACTIVE',
-    allowed_modules JSONB DEFAULT '["DOI_SOAT","CHUNG_TU","KHAM_SUC_KHOE","XML_3176"]'::jsonb,
+    allowed_modules JSONB DEFAULT '["DOI_SOAT","TT12_BH01_BH02","CHUNG_TU","XML_3176","KHAM_SUC_KHOE","CHAM_CONG"]'::jsonb,
     note TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
@@ -453,7 +537,10 @@ ON public.app_users
 FOR ALL
 TO anon, authenticated
 USING (true)
-WITH CHECK (true);`;
+WITH CHECK (true);
+
+-- Bật đồng bộ tức thì (Realtime) khi Admin Tạm ngưng hoặc Tắt quyền người dùng:
+-- ALTER PUBLICATION supabase_realtime ADD TABLE public.app_users;`;
 
   const handleCopySql = () => {
     navigator.clipboard.writeText(sqlSchemaCode);
@@ -769,19 +856,48 @@ WITH CHECK (true);`;
                                 <ShieldCheck className="w-3 h-3" />
                                 {u.role === 'ADMIN' ? 'ADMIN QUẢN TRỊ' : 'USER NHÂN VIÊN'}
                               </span>
-                              <div className="flex flex-wrap gap-1 mt-1.5">
-                                {(u.allowedModules || []).map(mId => {
-                                  const meta = ALL_MODULES.find(m => m.id === mId);
-                                  return (
-                                    <span
-                                      key={mId}
-                                      className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold"
-                                    >
-                                      {meta?.label || mId}
-                                    </span>
-                                  );
-                                })}
-                              </div>
+                              {u.role === 'ADMIN' ? (
+                                <div className="mt-1.5 px-2 py-1 rounded-lg bg-purple-50 border border-purple-200 text-purple-800 text-[10px] font-bold">
+                                  Toàn quyền {ALL_MODULES.length}/{ALL_MODULES.length} phân hệ (ADMIN)
+                                </div>
+                              ) : (
+                                <div className="mt-1.5 space-y-1">
+                                  <div className="flex flex-wrap gap-1">
+                                    {ALL_MODULES.map(m => {
+                                      const enabled = (u.allowedModules || []).includes(m.id);
+                                      const isBusy = busyUserId === u.id;
+                                      return (
+                                        <button
+                                          key={m.id}
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => handleQuickToggleModule(u, m.id)}
+                                          title={
+                                            enabled
+                                              ? `Bấm để TẮT quyền "${m.label}" ngay lập tức`
+                                              : `Bấm để BẬT quyền "${m.label}" ngay lập tức`
+                                          }
+                                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold transition-all cursor-pointer disabled:opacity-50 ${
+                                            enabled
+                                              ? 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-300'
+                                              : 'bg-slate-100 hover:bg-rose-50 text-slate-400 hover:text-rose-700 border-slate-200 line-through'
+                                          }`}
+                                        >
+                                          {enabled ? (
+                                            <Check className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
+                                          ) : (
+                                            <Lock className="w-2.5 h-2.5 text-rose-500 shrink-0" />
+                                          )}
+                                          {m.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                  <div className="text-[9.5px] text-slate-400">
+                                    Bấm trực tiếp từng phân hệ để Bật/Tắt quyền ngay ({(u.allowedModules || []).length}/{ALL_MODULES.length})
+                                  </div>
+                                </div>
+                              )}
                             </td>
 
                             <td className="py-3 px-3 align-top">
@@ -1049,10 +1165,29 @@ WITH CHECK (true);`;
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Phân quyền các Module được phép truy cập:
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Phân quyền các Module được phép truy cập ({newModules.length}/{ALL_MODULES.length}):
+                  </label>
+                  <div className="flex items-center gap-2 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setNewModules(ALL_MODULES.map(m => m.id))}
+                      className="text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      Bật tất cả ({ALL_MODULES.length}/{ALL_MODULES.length})
+                    </button>
+                    <span className="text-slate-300">|</span>
+                    <button
+                      type="button"
+                      onClick={() => setNewModules([])}
+                      className="text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Tắt tất cả (0/{ALL_MODULES.length})
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {ALL_MODULES.map(m => {
                     const checked = newModules.includes(m.id);
                     return (
@@ -1069,8 +1204,8 @@ WITH CHECK (true);`;
                           checked={checked}
                           onChange={e => {
                             if (e.target.checked) {
-                              setNewModules(prev => [...prev, m.id]);
-                            } else if (newModules.length > 1) {
+                              setNewModules(prev => (prev.includes(m.id) ? prev : [...prev, m.id]));
+                            } else {
                               setNewModules(prev => prev.filter(x => x !== m.id));
                             }
                           }}
@@ -1525,41 +1660,79 @@ WITH CHECK (true);`;
                     <option value="ADMIN">ADMIN (Quản trị viên)</option>
                   </select>
                 </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Trạng thái tài khoản</label>
+                  <select
+                    value={editStatus}
+                    disabled={editTargetUser.username.toLowerCase() === 'admin'}
+                    onChange={e => setEditStatus(e.target.value as UserStatus)}
+                    className="w-full px-3 py-1.5 text-xs font-bold border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="ACTIVE">Đang hoạt động (ACTIVE)</option>
+                    <option value="SUSPENDED">Tạm ngưng hoạt động (SUSPENDED — Khóa đăng nhập ngay)</option>
+                    <option value="PENDING">Chờ Admin duyệt (PENDING)</option>
+                  </select>
+                </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Phân quyền sử dụng các Module:
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {ALL_MODULES.map(m => {
-                    const checked = editModules.includes(m.id);
-                    return (
-                      <label
-                        key={m.id}
-                        className={`flex items-center gap-2 p-2 rounded-lg border text-xs font-bold cursor-pointer ${
-                          checked
-                            ? 'bg-blue-50 border-blue-400 text-blue-900'
-                            : 'bg-white border-slate-200 text-slate-500'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={e => {
-                            if (e.target.checked) {
-                              setEditModules(prev => [...prev, m.id]);
-                            } else if (editModules.length > 1) {
-                              setEditModules(prev => prev.filter(x => x !== m.id));
-                            }
-                          }}
-                          className="accent-blue-600"
-                        />
-                        {m.label}
-                      </label>
-                    );
-                  })}
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Phân quyền sử dụng các Module ({editModules.length}/{ALL_MODULES.length}):
+                  </label>
+                  <div className="flex items-center gap-2 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setEditModules(ALL_MODULES.map(m => m.id))}
+                      className="text-blue-700 hover:underline cursor-pointer"
+                    >
+                      Bật tất cả ({ALL_MODULES.length}/{ALL_MODULES.length})
+                    </button>
+                    <span className="text-slate-300">|</span>
+                    <button
+                      type="button"
+                      onClick={() => setEditModules([])}
+                      className="text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Tắt tất cả (0/{ALL_MODULES.length})
+                    </button>
+                  </div>
                 </div>
+                {editRole === 'ADMIN' ? (
+                  <div className="p-2.5 rounded-lg bg-purple-50 border border-purple-200 text-purple-800 text-xs font-bold">
+                    Tài khoản có vai trò ADMIN luôn được phép sử dụng toàn bộ {ALL_MODULES.length}/{ALL_MODULES.length} phân hệ. Hãy chuyển vai trò sang USER nếu muốn giới hạn phân hệ.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    {ALL_MODULES.map(m => {
+                      const checked = editModules.includes(m.id);
+                      return (
+                        <label
+                          key={m.id}
+                          className={`flex items-center gap-2 p-2 rounded-lg border text-xs font-bold cursor-pointer ${
+                            checked
+                              ? 'bg-blue-50 border-blue-400 text-blue-900'
+                              : 'bg-white border-slate-200 text-slate-500'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={e => {
+                              if (e.target.checked) {
+                                setEditModules(prev => (prev.includes(m.id) ? prev : [...prev, m.id]));
+                              } else {
+                                setEditModules(prev => prev.filter(x => x !== m.id));
+                              }
+                            }}
+                            className="accent-blue-600"
+                          />
+                          {m.label}
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div>
