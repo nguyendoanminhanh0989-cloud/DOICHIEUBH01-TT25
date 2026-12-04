@@ -68,6 +68,13 @@ import {
   setSessionCache,
   setSessionSync,
 } from '../lib/sessionCache';
+import { parseLocaleNumber, normalizeBh01RawMoney } from '../lib/data-utils';
+
+const format01BhSummaryNumber = (val: number): string =>
+  new Intl.NumberFormat('vi-VN', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(val);
 
 const TT12_COLUMN_LABELS: Record<string, string> = {
   STT: 'Số thứ tự',
@@ -1073,6 +1080,39 @@ export default function ChungTuTt12Module() {
       });
   }, [rows, searchQuery, activeColFilterEntries]);
 
+  const mau01BhSummary = useMemo(() => {
+    if (!selectedTableCode.includes('01BH') || rows.length === 0) return null;
+
+    let tongChi = 0;
+    let tongBhtt = 0;
+    let tongBncct = 0;
+    let tongBnttRieng = 0;
+
+    for (let i = 0; i < filteredRowsWithIndex.length; i++) {
+      const r = filteredRowsWithIndex[i].row;
+      const chiBv = parseLocaleNumber(r.T_TONGCHI_BV) ?? 0;
+      const chiBh = parseLocaleNumber(r.T_TONGCHI_BH) ?? 0;
+      const bhtt = parseLocaleNumber(r.T_BHTT) ?? 0;
+      const bncct = parseLocaleNumber(r.T_BNCCT) ?? 0;
+      const bntt = parseLocaleNumber(r.T_BNTT) ?? 0;
+
+      tongChi += chiBv === 0 && chiBh > 0 ? chiBh : chiBv;
+      tongBhtt += bhtt;
+      tongBncct += bncct;
+      tongBnttRieng += bntt;
+    }
+
+    return {
+      totalRecords: filteredRowsWithIndex.length,
+      totalAllRecords: rows.length,
+      tongChi: normalizeBh01RawMoney(tongChi),
+      tongBhtt: normalizeBh01RawMoney(tongBhtt),
+      tongBncct: normalizeBh01RawMoney(tongBncct),
+      tongBnttRieng: normalizeBh01RawMoney(tongBnttRieng),
+      tongBntt: normalizeBh01RawMoney(tongBncct + tongBnttRieng),
+    };
+  }, [selectedTableCode, rows.length, filteredRowsWithIndex]);
+
   const totalPages = Math.max(1, Math.ceil(filteredRowsWithIndex.length / pageSize));
   const paginatedRows = useMemo(() => {
     const safePage = Math.min(currentPage, totalPages);
@@ -1635,6 +1675,50 @@ export default function ChungTuTt12Module() {
               </div>
             </div>
           </div>
+
+          {mau01BhSummary && (
+            <div className="shrink-0 bg-white rounded-xl border border-indigo-200/80 shadow-2xs px-3.5 py-2">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-bold text-slate-600">
+                    Tổng HS chọn:
+                    {mau01BhSummary.totalRecords !== mau01BhSummary.totalAllRecords && (
+                      <span className="ml-1 text-[10.5px] font-semibold text-indigo-600">
+                        (trên tổng {format01BhSummaryNumber(mau01BhSummary.totalAllRecords)})
+                      </span>
+                    )}
+                  </span>
+                  <div className="min-w-[150px] sm:min-w-[170px] px-3 py-0.5 rounded-lg border border-slate-200 bg-slate-50/60 text-right font-mono text-sm font-black text-purple-700 tabular-nums">
+                    {format01BhSummaryNumber(mau01BhSummary.totalRecords)}
+                  </div>
+                </div>
+
+                <div
+                  className="flex items-center justify-between gap-3"
+                  title={`BNCCT: ${format01BhSummaryNumber(mau01BhSummary.tongBncct)} + BNTT: ${format01BhSummaryNumber(mau01BhSummary.tongBnttRieng)}`}
+                >
+                  <span className="text-xs font-bold text-slate-600">Tổng BNTT:</span>
+                  <div className="min-w-[150px] sm:min-w-[170px] px-3 py-0.5 rounded-lg border border-slate-200 bg-slate-50/60 text-right font-mono text-sm font-black text-amber-700 tabular-nums">
+                    {format01BhSummaryNumber(mau01BhSummary.tongBntt)}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-bold text-slate-600">Tổng chi:</span>
+                  <div className="min-w-[150px] sm:min-w-[170px] px-3 py-0.5 rounded-lg border border-slate-200 bg-slate-50/60 text-right font-mono text-sm font-black text-slate-900 tabular-nums">
+                    {format01BhSummaryNumber(mau01BhSummary.tongChi)}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-bold text-slate-600">Tổng BHTT:</span>
+                  <div className="min-w-[150px] sm:min-w-[170px] px-3 py-0.5 rounded-lg border border-slate-200 bg-slate-50/60 text-right font-mono text-sm font-black text-emerald-700 tabular-nums">
+                    {format01BhSummaryNumber(mau01BhSummary.tongBhtt)}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* BẢNG DỮ LIỆU XEM TRƯỚC & CHỈNH SỬA TRỰC TIẾP (MỞ RỘNG TỐI ĐA CHIỀU CAO) */}
           <div className="flex-1 min-h-0 bg-white rounded-xl border border-slate-200 shadow-xs flex flex-col overflow-hidden">
