@@ -680,10 +680,12 @@ export default function ChamCongModule() {
         congKham: round2(acc.congKham + r.congKham),
         dvkt: round2(acc.dvkt + r.dvkt),
         tienThuoc: round2(acc.tienThuoc + r.tienThuoc),
+        tongTienBv: round2(acc.tongTienBv + r.tongTienBv),
         tongTien: round2(acc.tongTien + r.tongTien),
+        tienBncct: round2(acc.tienBncct + r.tienBncct),
         tienBhThanhToan: round2(acc.tienBhThanhToan + r.tienBhThanhToan),
       }),
-      { xetNghiem: 0, cdha: 0, congKham: 0, dvkt: 0, tienThuoc: 0, tongTien: 0, tienBhThanhToan: 0 }
+      { xetNghiem: 0, cdha: 0, congKham: 0, dvkt: 0, tienThuoc: 0, tongTienBv: 0, tongTien: 0, tienBncct: 0, tienBhThanhToan: 0 }
     );
     return { rows, totals };
   };
