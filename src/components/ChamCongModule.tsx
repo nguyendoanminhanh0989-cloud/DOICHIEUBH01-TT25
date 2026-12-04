@@ -881,29 +881,29 @@ export default function ChamCongModule() {
               {exportingKind === 'attendance' ? 'Đang xuất...' : '2. Tải chấm công NV'}
             </button>
 
-            <button
-              type="button"
-              onClick={handleExportKpiDvktRevenue}
-              disabled={(dvktRecords.length === 0 && drugRecords.length === 0) || exportingKind !== null}
-              title="3. Tải file Excel Báo cáo KPI DVKT, Thuốc (nếu có) & Doanh thu (Chi tiết DVKT NV/BS có AutoFilter, Tổng hợp theo nhóm DVKT, Tổng hợp Doanh thu 1 hàng/NV)"
-              className="px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
-            >
-              <TrendingUp className="w-3.5 h-3.5" />
-              {exportingKind === 'kpi' ? 'Đang xuất...' : '3. Tải KPI DVKT & Doanh thu'}
-            </button>
-
             {drugRecords.length > 0 && (
               <button
                 type="button"
                 onClick={() => handleExportDrugReport(undefined, false)}
                 disabled={exportingKind !== null}
-                title="4. Tải file Excel Báo cáo Thuốc (5 sheet: Chi tiết theo BS, Tổng hợp tiền theo BS, Tổng hợp từng loại thuốc, Thuốc theo ngày, BS kê thuốc theo ngày)"
+                title="3. Tải file Excel Báo cáo Thuốc (5 sheet: Chi tiết theo BS, Tổng hợp tiền theo BS, Tổng hợp từng loại thuốc, Thuốc theo ngày, BS kê thuốc theo ngày)"
                 className="px-3 py-2 bg-amber-700 hover:bg-amber-800 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
               >
                 <Pill className="w-3.5 h-3.5" />
-                {exportingKind === 'drug' ? 'Đang xuất...' : '4. Tải Báo cáo Thuốc'}
+                {exportingKind === 'drug' ? 'Đang xuất...' : '3. Tải Báo cáo Thuốc'}
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={handleExportKpiDvktRevenue}
+              disabled={(dvktRecords.length === 0 && drugRecords.length === 0) || exportingKind !== null}
+              title="4. Tải file Excel Báo cáo KPI DVKT, Thuốc (nếu có) & Doanh thu (Chi tiết DVKT NV/BS, Tổng hợp theo nhóm DVKT, Thuốc, Tổng hợp Doanh thu 1 hàng/NV ở sheet cuối)"
+              className="px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+            >
+              <TrendingUp className="w-3.5 h-3.5" />
+              {exportingKind === 'kpi' ? 'Đang xuất...' : '4. Tải KPI DVKT & Doanh thu'}
+            </button>
 
             {(events.length > 0 || drugRecords.length > 0) && (
               <button

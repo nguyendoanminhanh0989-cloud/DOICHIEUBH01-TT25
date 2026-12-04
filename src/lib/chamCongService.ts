@@ -1806,7 +1806,7 @@ function addDvktReportSheet(
   thinBorder: Partial<ExcelJS.Borders>
 ): void {
   const ws = wb.addWorksheet(sheetName, {
-    views: [{ state: 'frozen', ySplit: 4 }],
+    views: [{ state: 'frozen', ySplit: 3 }],
   });
 
   const headers = [
@@ -1834,13 +1834,9 @@ function addDvktReportSheet(
   ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
   ws.getRow(1).height = 24;
 
-  ws.mergeCells(2, 1, 2, headers.length);
-  ws.getCell(2, 1).value = subtitle;
-  ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-  ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(2).height = 18;
+  ws.getRow(2).height = 8;
 
-  const hRow = ws.getRow(4);
+  const hRow = ws.getRow(3);
   hRow.height = 24;
   headers.forEach((h, i) => {
     const c = hRow.getCell(i + 1);
@@ -1851,7 +1847,7 @@ function addDvktReportSheet(
     c.border = thinBorder;
   });
 
-  let rowIdx = 5;
+  let rowIdx = 4;
   let stt = 0;
   const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
 
@@ -1898,9 +1894,9 @@ function addDvktReportSheet(
   });
 
   const lastDataRow = rowIdx - 1;
-  if (lastDataRow >= 5) {
+  if (lastDataRow >= 4) {
     ws.autoFilter = {
-      from: { row: 4, column: 1 },
+      from: { row: 3, column: 1 },
       to: { row: lastDataRow, column: headers.length },
     };
   }
@@ -1910,9 +1906,9 @@ function addDvktReportSheet(
   grandRow.height = 25;
   ws.mergeCells(grandRow.number, 1, grandRow.number, 9);
 
-  const hasData = lastDataRow >= 5;
+  const hasData = lastDataRow >= 4;
   const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
-    hasData ? { formula: `SUBTOTAL(9,${colLetter}5:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
+    hasData ? { formula: `SUBTOTAL(9,${colLetter}4:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
 
   const gVals: Array<ExcelJS.CellValue> = [
     `TỔNG CỘNG (tự động tính lại khi Filter • ${report.grandTotals.totalStaff} nhân sự • ${report.grandTotals.totalServiceTypes} loại DVKT)`,
@@ -1974,7 +1970,7 @@ function addDvktGroupSummarySheet(
   thinBorder: Partial<ExcelJS.Borders>
 ): void {
   const ws = wb.addWorksheet(sheetName, {
-    views: [{ state: 'frozen', ySplit: 4 }],
+    views: [{ state: 'frozen', ySplit: 3 }],
   });
 
   const headers = [
@@ -2000,13 +1996,9 @@ function addDvktGroupSummarySheet(
   ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
   ws.getRow(1).height = 24;
 
-  ws.mergeCells(2, 1, 2, headers.length);
-  ws.getCell(2, 1).value = subtitle;
-  ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-  ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(2).height = 18;
+  ws.getRow(2).height = 8;
 
-  const hRow = ws.getRow(4);
+  const hRow = ws.getRow(3);
   hRow.height = 24;
   headers.forEach((h, i) => {
     const c = hRow.getCell(i + 1);
@@ -2017,7 +2009,7 @@ function addDvktGroupSummarySheet(
     c.border = thinBorder;
   });
 
-  let rowIdx = 5;
+  let rowIdx = 4;
   let stt = 0;
   const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
 
@@ -2062,9 +2054,9 @@ function addDvktGroupSummarySheet(
   });
 
   const lastDataRow = rowIdx - 1;
-  if (lastDataRow >= 5) {
+  if (lastDataRow >= 4) {
     ws.autoFilter = {
-      from: { row: 4, column: 1 },
+      from: { row: 3, column: 1 },
       to: { row: lastDataRow, column: headers.length },
     };
   }
@@ -2073,9 +2065,9 @@ function addDvktGroupSummarySheet(
   grandRow.height = 25;
   ws.mergeCells(grandRow.number, 1, grandRow.number, 8);
 
-  const hasData = lastDataRow >= 5;
+  const hasData = lastDataRow >= 4;
   const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
-    hasData ? { formula: `SUBTOTAL(9,${colLetter}5:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
+    hasData ? { formula: `SUBTOTAL(9,${colLetter}4:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
 
   const gVals: Array<ExcelJS.CellValue> = [
     `TỔNG CỘNG THEO NHÓM (tự động tính lại khi Filter • ${report.grandTotals.totalStaff} nhân sự)`,
@@ -2329,7 +2321,7 @@ function addStaffRevenueSummarySheet(
 ): void {
   const ws = wb.addWorksheet(sheetName, {
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
-    views: [{ state: 'frozen', ySplit: 3 }],
+    views: [{ state: 'frozen', ySplit: 2 }],
   });
 
   const showDrugCol = revenueReport.hasDrugRevenue;
@@ -2344,14 +2336,9 @@ function addStaffRevenueSummarySheet(
   ws.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: '0F766E' } };
   ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
   ws.getRow(1).height = 24;
+  ws.getRow(2).height = 8;
 
-  ws.mergeCells(2, 1, 2, colCount);
-  ws.getCell(2, 1).value = subtitle;
-  ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-  ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(2).height = 18;
-
-  let rowIdx = 4;
+  let rowIdx = 3;
 
   const renderSection = (
     sectionBanner: string,
@@ -2661,7 +2648,7 @@ export function buildChamCongWorkbook(params: {
     headerColorHex: string
   ) => {
     const ws = wb.addWorksheet(sheetName, {
-      views: [{ state: 'frozen', xSplit: 6, ySplit: 5 }],
+      views: [{ state: 'frozen', xSplit: 6, ySplit: 4 }],
     });
 
     const fixedHeaders = [
@@ -2687,23 +2674,18 @@ export function buildChamCongWorkbook(params: {
     ws.getCell(1, 1).font = { name: 'Times New Roman', size: 14, bold: true, color: { argb: headerColorHex } };
     ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(1).height = 26;
-
-    ws.mergeCells(2, 1, 2, totalCols);
-    ws.getCell(2, 1).value = `${scopeText}  •  ${setupSummaryText}`;
-    ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-    ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-    ws.getRow(2).height = 18;
+    ws.getRow(2).height = 8;
 
     fixedHeaders.forEach((h, idx) => {
       const col = idx + 1;
-      ws.mergeCells(4, col, 5, col);
-      const cell = ws.getCell(4, col);
+      ws.mergeCells(3, col, 4, col);
+      const cell = ws.getCell(3, col);
       cell.value = h;
       cell.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
       cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
       cell.border = thinBorder;
-      ws.getCell(5, col).border = thinBorder;
+      ws.getCell(4, col).border = thinBorder;
     });
 
     for (let d = 1; d <= daysInMonth; d++) {
@@ -2711,14 +2693,14 @@ export function buildChamCongWorkbook(params: {
       const dow = new Date(yearNum, monthNum - 1, d).getDay();
       const isWknd = dow === 0 || dow === 6;
 
-      const cTop = ws.getCell(4, col);
+      const cTop = ws.getCell(3, col);
       cTop.value = String(d).padStart(2, '0');
       cTop.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: isWknd ? 'B91C1C' : 'FFFFFF' } };
       cTop.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isWknd ? 'FEE2E2' : headerColorHex } };
       cTop.alignment = { horizontal: 'center', vertical: 'middle' };
       cTop.border = thinBorder;
 
-      const cBot = ws.getCell(5, col);
+      const cBot = ws.getCell(4, col);
       cBot.value = DOW_LABELS[dow];
       cBot.font = { name: 'Times New Roman', size: 9, bold: true, color: { argb: isWknd ? 'B91C1C' : '1E3A8A' } };
       cBot.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isWknd ? 'FEF2F2' : 'DBEAFE' } };
@@ -2728,21 +2710,21 @@ export function buildChamCongWorkbook(params: {
 
     tailHeaders.forEach((h, idx) => {
       const col = fixedHeaders.length + daysInMonth + 1 + idx;
-      ws.mergeCells(4, col, 5, col);
-      const cell = ws.getCell(4, col);
+      ws.mergeCells(3, col, 4, col);
+      const cell = ws.getCell(3, col);
       cell.value = h;
       cell.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx === 5 ? 'B45309' : '0F766E' } };
       cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
       cell.border = thinBorder;
-      ws.getCell(5, col).border = thinBorder;
+      ws.getCell(4, col).border = thinBorder;
     });
 
-    ws.getRow(4).height = 20;
-    ws.getRow(5).height = 18;
+    ws.getRow(3).height = 20;
+    ws.getRow(4).height = 18;
 
     summaries.forEach((st, idx) => {
-      const rIdx = 6 + idx;
+      const rIdx = 5 + idx;
       const row = ws.getRow(rIdx);
       const ovDetailsText = st.overtimeDetailsList.join('; ');
       row.height = Math.max(38, 14 + Math.ceil((ovDetailsText.length || 1) / 36) * 14);
@@ -2833,7 +2815,7 @@ export function buildChamCongWorkbook(params: {
       });
     });
 
-    const footerRow = 6 + summaries.length + 2;
+    const footerRow = 5 + summaries.length + 2;
     ws.mergeCells(footerRow, totalCols - 6, footerRow, totalCols);
     ws.getCell(footerRow, totalCols - 6).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
     ws.getCell(footerRow, totalCols - 6).font = { name: 'Times New Roman', size: 10, italic: true };
@@ -2853,7 +2835,7 @@ export function buildChamCongWorkbook(params: {
     headerColorHex: string
   ) => {
     const ws = wb.addWorksheet(sheetName, {
-      views: [{ state: 'frozen', ySplit: 4 }],
+      views: [{ state: 'frozen', ySplit: 3 }],
     });
 
     const headers = [
@@ -2887,13 +2869,9 @@ export function buildChamCongWorkbook(params: {
     ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(1).height = 24;
 
-    ws.mergeCells(2, 1, 2, headers.length);
-    ws.getCell(2, 1).value = `${scopeText}  •  ${setupSummaryText}`;
-    ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-    ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-    ws.getRow(2).height = 18;
+    ws.getRow(2).height = 8;
 
-    const hRow = ws.getRow(4);
+    const hRow = ws.getRow(3);
     hRow.height = 24;
     headers.forEach((h, i) => {
       const c = hRow.getCell(i + 1);
@@ -2906,7 +2884,7 @@ export function buildChamCongWorkbook(params: {
 
     records.forEach((rec, idx) => {
       const [y, m, d] = rec.dateKey.split('-');
-      const row = ws.getRow(5 + idx);
+      const row = ws.getRow(4 + idx);
       const ovNotesText = rec.overtimeNotes.join('; ');
       row.height = Math.max(22, 10 + Math.ceil((ovNotesText.length || 1) / 34) * 13);
       const vals = [
@@ -3011,7 +2989,7 @@ export function buildChamCongWorkbook(params: {
 
   // SHEET 6: TỔNG HỢP THEO NHÂN SỰ
   const ws6 = wb.addWorksheet('6_TongHop_NhanSu', {
-    views: [{ state: 'frozen', ySplit: 4 }],
+    views: [{ state: 'frozen', ySplit: 3 }],
   });
 
   const headers6 = [
@@ -3045,13 +3023,9 @@ export function buildChamCongWorkbook(params: {
   ws6.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
   ws6.getRow(1).height = 24;
 
-  ws6.mergeCells(2, 1, 2, headers6.length);
-  ws6.getCell(2, 1).value = `Phạm vi: TẤT CẢ (BS chỉ định + NV thực hiện)  •  ${setupSummaryText}`;
-  ws6.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-  ws6.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws6.getRow(2).height = 18;
+  ws6.getRow(2).height = 8;
 
-  const hRow6 = ws6.getRow(4);
+  const hRow6 = ws6.getRow(3);
   hRow6.height = 24;
   headers6.forEach((h, i) => {
     const c = hRow6.getCell(i + 1);
@@ -3063,7 +3037,7 @@ export function buildChamCongWorkbook(params: {
   });
 
   repAll.staffSummaries.forEach((st, idx) => {
-    const row = ws6.getRow(5 + idx);
+    const row = ws6.getRow(4 + idx);
     const workText = st.workDatesList.join(', ');
     const ovText = st.overtimeDetailsList.join('; ');
     row.height = Math.max(24, 10 + Math.ceil(Math.max(workText.length / 26, ovText.length / 36, 1)) * 13);
@@ -3115,7 +3089,7 @@ export function buildChamCongWorkbook(params: {
   if (staffDirectory.length > 0) {
     const xml3CchnSet = new Set(events.map(e => normalizeCchnKey(e.staffCode)));
     const ws7 = wb.addWorksheet('7_DanhSach_NhanVien', {
-      views: [{ state: 'frozen', ySplit: 4 }],
+      views: [{ state: 'frozen', ySplit: 3 }],
     });
     const headers7 = [
       'STT',
@@ -3134,13 +3108,9 @@ export function buildChamCongWorkbook(params: {
     ws7.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
     ws7.getRow(1).height = 24;
 
-    ws7.mergeCells(2, 1, 2, headers7.length);
-    ws7.getCell(2, 1).value = `Thời gian xuất: ${realTime.fullDateTime}`;
-    ws7.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-    ws7.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-    ws7.getRow(2).height = 18;
+    ws7.getRow(2).height = 8;
 
-    const hRow7 = ws7.getRow(4);
+    const hRow7 = ws7.getRow(3);
     hRow7.height = 22;
     headers7.forEach((h, i) => {
       const c = hRow7.getCell(i + 1);
@@ -3153,7 +3123,7 @@ export function buildChamCongWorkbook(params: {
 
     staffDirectory.forEach((st, idx) => {
       const matched = Boolean(st.cchn && xml3CchnSet.has(normalizeCchnKey(st.cchn)));
-      const row = ws7.getRow(5 + idx);
+      const row = ws7.getRow(4 + idx);
       row.height = 20;
       const vals = [
         idx + 1,
@@ -3234,30 +3204,14 @@ export function buildChamCongWorkbook(params: {
     );
   }
 
-  if (exportMode !== 'ATTENDANCE_ONLY' && (dvktRecords.length > 0 || drugRecords.length > 0)) {
-    const revenueReport = computeStaffRevenueReport(dvktRecords, staffDirectory, monthKey || undefined, {
-      drugRecords,
-    });
-    const revSheetName = dvktRecords.length > 0 ? '12_TongHop_DoanhThu_NV' : '8_TongHop_DoanhThu_NV';
-    addStaffRevenueSummarySheet(
-      wb,
-      revSheetName,
-      `BÁO CÁO TỔNG HỢP DOANH THU TỪNG NHÂN VIÊN — THÁNG ${mmPad}/${yearNum}`,
-      `Mỗi nhân viên 1 hàng • Nguồn: ${dvktRecords.length > 0 && drugRecords.length > 0 ? 'XML3 DVKT + XML2 Thuốc' : dvktRecords.length > 0 ? 'XML3 DVKT' : 'XML2 Thuốc'} • Chỉ tính tiền • Xuất: ${realTime.fullDateTime}`,
-      revenueReport,
-      realTime,
-      thinBorder,
-      'ALL'
-    );
-  }
-
   if (exportMode !== 'ATTENDANCE_ONLY' && drugRecords.length > 0) {
     const effectiveDrugMonth = resolveEffectiveDrugMonth(drugRecords, monthKey || undefined);
     const drugPeriodNote = effectiveDrugMonth ? `Tháng ${mmPad}/${yearNum}` : 'Toàn bộ file Thuốc đã nạp';
     const drugRep = computeDrugReport(drugRecords, staffDirectory, effectiveDrugMonth);
+    const baseIdx = dvktRecords.length > 0 ? 12 : 8;
     addDrugDetailSheet(
       wb,
-      dvktRecords.length > 0 ? '13_ChiTiet_Thuoc_TheoBS' : '9_ChiTiet_Thuoc_TheoBS',
+      `${baseIdx}_ChiTiet_Thuoc_TheoBS`,
       `CHI TIẾT KÊ ĐƠN THUỐC THEO BÁC SĨ — ${drugPeriodNote.toUpperCase()}`,
       `Bác sĩ kê thuốc nào • Số lượng • Tổng tiền • Tiền BH thanh toán • Xuất: ${realTime.fullDateTime}`,
       drugRep,
@@ -3267,7 +3221,7 @@ export function buildChamCongWorkbook(params: {
     );
     addDoctorDrugSummarySheet(
       wb,
-      dvktRecords.length > 0 ? '14_TongHop_TienThuoc_BS' : '10_TongHop_TienThuoc_BS',
+      `${baseIdx + 1}_TongHop_TienThuoc_BS`,
       `TỔNG HỢP TIỀN THUỐC THEO TỪNG BÁC SĨ — ${drugPeriodNote.toUpperCase()}`,
       `Mỗi bác sĩ 1 hàng • Chỉ báo cáo tổng tiền thuốc & BHTT • Xuất: ${realTime.fullDateTime}`,
       drugRep,
@@ -3277,7 +3231,7 @@ export function buildChamCongWorkbook(params: {
     );
     addDrugTypeSummarySheet(
       wb,
-      dvktRecords.length > 0 ? '15_TongHop_TheoLoaiThuoc' : '11_TongHop_TheoLoaiThuoc',
+      `${baseIdx + 2}_TongHop_TheoLoaiThuoc`,
       `TỔNG DOANH THU & SỐ LƯỢNG TỪNG LOẠI THUỐC — ${drugPeriodNote.toUpperCase()}`,
       `Gộp toàn bộ theo từng loại thuốc • Số lượt kê • Tổng số lượng • Tổng tiền • Tiền BH thanh toán • Xuất: ${realTime.fullDateTime}`,
       drugRep.filteredRecords,
@@ -3287,13 +3241,30 @@ export function buildChamCongWorkbook(params: {
     );
     addDrugDailyTypeSummarySheet(
       wb,
-      dvktRecords.length > 0 ? '16_Thuoc_TheoNgay' : '12_Thuoc_TheoNgay',
+      `${baseIdx + 3}_Thuoc_TheoNgay`,
       `DOANH THU & SỐ LƯỢNG TỪNG LOẠI THUỐC THEO NGÀY — ${drugPeriodNote.toUpperCase()}`,
       `Chi tiết từng ngày & từng loại thuốc • Số lượt kê • Tổng số lượng • Tổng tiền • Tiền BH thanh toán • Xuất: ${realTime.fullDateTime}`,
       drugRep.filteredRecords,
       '0369A1',
       realTime,
       thinBorder
+    );
+  }
+
+  if (exportMode !== 'ATTENDANCE_ONLY' && (dvktRecords.length > 0 || drugRecords.length > 0)) {
+    const revenueReport = computeStaffRevenueReport(dvktRecords, staffDirectory, monthKey || undefined, {
+      drugRecords,
+    });
+    const revIdx = dvktRecords.length > 0 && drugRecords.length > 0 ? 16 : 12;
+    addStaffRevenueSummarySheet(
+      wb,
+      `${revIdx}_TongHop_DoanhThu_NV`,
+      `BÁO CÁO TỔNG HỢP DOANH THU TỪNG NHÂN VIÊN — THÁNG ${mmPad}/${yearNum}`,
+      `Mỗi nhân viên 1 hàng • Nguồn: ${dvktRecords.length > 0 && drugRecords.length > 0 ? 'XML3 DVKT + XML2 Thuốc' : dvktRecords.length > 0 ? 'XML3 DVKT' : 'XML2 Thuốc'} • Chỉ tính tiền • Xuất: ${realTime.fullDateTime}`,
+      revenueReport,
+      realTime,
+      thinBorder,
+      'ALL'
     );
   }
 
@@ -3459,25 +3430,6 @@ export function buildDvktReportWorkbook(params: {
     );
   }
 
-  if (dvktRecords.length > 0 || drugRecords.length > 0) {
-    const revenueReport = computeStaffRevenueReport(
-      dvktRecords,
-      staffDirectory,
-      monthKey || undefined,
-      { ...filterOpts, drugRecords }
-    );
-    addStaffRevenueSummarySheet(
-      wb,
-      `${nextIdx++}_TongHop_DoanhThu_NV`,
-      `BÁO CÁO TỔNG HỢP DOANH THU TỪNG NHÂN VIÊN — THÁNG ${mmPad}/${yearNum}`,
-      `${filterDesc}  •  Nguồn: ${dvktRecords.length > 0 && drugRecords.length > 0 ? 'XML3 DVKT + XML2 Thuốc' : dvktRecords.length > 0 ? 'XML3 DVKT' : 'XML2 Thuốc'}  •  Thời gian xuất: ${realTime.fullDateTime}`,
-      revenueReport,
-      realTime,
-      thinBorder,
-      roleFilter
-    );
-  }
-
   if (drugRecords.length > 0 && roleFilter !== 'NV_THUC_HIEN') {
     const effectiveDrugMonth = resolveEffectiveDrugMonth(drugRecords, monthKey || undefined);
     const drugPeriodLabel = effectiveDrugMonth
@@ -3534,6 +3486,25 @@ export function buildDvktReportWorkbook(params: {
       '1E40AF',
       realTime,
       thinBorder
+    );
+  }
+
+  if (dvktRecords.length > 0 || drugRecords.length > 0) {
+    const revenueReport = computeStaffRevenueReport(
+      dvktRecords,
+      staffDirectory,
+      monthKey || undefined,
+      { ...filterOpts, drugRecords }
+    );
+    addStaffRevenueSummarySheet(
+      wb,
+      `${nextIdx++}_TongHop_DoanhThu_NV`,
+      `BÁO CÁO TỔNG HỢP DOANH THU TỪNG NHÂN VIÊN — THÁNG ${mmPad}/${yearNum}`,
+      `${filterDesc}  •  Nguồn: ${dvktRecords.length > 0 && drugRecords.length > 0 ? 'XML3 DVKT + XML2 Thuốc' : dvktRecords.length > 0 ? 'XML3 DVKT' : 'XML2 Thuốc'}  •  Thời gian xuất: ${realTime.fullDateTime}`,
+      revenueReport,
+      realTime,
+      thinBorder,
+      roleFilter
     );
   }
 
@@ -3885,7 +3856,7 @@ function addDrugDetailSheet(
 ): void {
   const ws = wb.addWorksheet(sheetName, {
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
-    views: [{ state: 'frozen', ySplit: 4 }],
+    views: [{ state: 'frozen', ySplit: 3 }],
   });
 
   const headers = [
@@ -3913,13 +3884,9 @@ function addDrugDetailSheet(
   ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
   ws.getRow(1).height = 24;
 
-  ws.mergeCells(2, 1, 2, headers.length);
-  ws.getCell(2, 1).value = subtitle;
-  ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-  ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(2).height = 18;
+  ws.getRow(2).height = 8;
 
-  const hRow = ws.getRow(4);
+  const hRow = ws.getRow(3);
   hRow.height = 24;
   headers.forEach((h, i) => {
     const c = hRow.getCell(i + 1);
@@ -3930,7 +3897,7 @@ function addDrugDetailSheet(
     c.border = thinBorder;
   });
 
-  let rowIdx = 5;
+  let rowIdx = 4;
   let stt = 0;
   const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
 
@@ -3977,9 +3944,9 @@ function addDrugDetailSheet(
   });
 
   const lastDataRow = rowIdx - 1;
-  if (lastDataRow >= 5) {
+  if (lastDataRow >= 4) {
     ws.autoFilter = {
-      from: { row: 4, column: 1 },
+      from: { row: 3, column: 1 },
       to: { row: lastDataRow, column: headers.length },
     };
   }
@@ -3988,9 +3955,9 @@ function addDrugDetailSheet(
   grandRow.height = 25;
   ws.mergeCells(grandRow.number, 1, grandRow.number, 11);
 
-  const hasData = lastDataRow >= 5;
+  const hasData = lastDataRow >= 4;
   const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
-    hasData ? { formula: `SUBTOTAL(9,${colLetter}5:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
+    hasData ? { formula: `SUBTOTAL(9,${colLetter}4:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
 
   const gVals: Array<ExcelJS.CellValue> = [
     `TỔNG CỘNG THUỐC (tự tính lại khi Filter • ${report.grandTotals.totalDoctors} BS • ${report.grandTotals.totalDrugTypes} loại thuốc)`,
@@ -4038,7 +4005,7 @@ function addDoctorDrugSummarySheet(
 ): void {
   const ws = wb.addWorksheet(sheetName, {
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
-    views: [{ state: 'frozen', ySplit: 4 }],
+    views: [{ state: 'frozen', ySplit: 3 }],
   });
 
   const headers = [
@@ -4059,13 +4026,9 @@ function addDoctorDrugSummarySheet(
   ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
   ws.getRow(1).height = 24;
 
-  ws.mergeCells(2, 1, 2, headers.length);
-  ws.getCell(2, 1).value = subtitle;
-  ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-  ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(2).height = 18;
+  ws.getRow(2).height = 8;
 
-  const hRow = ws.getRow(4);
+  const hRow = ws.getRow(3);
   hRow.height = 24;
   headers.forEach((h, i) => {
     const c = hRow.getCell(i + 1);
@@ -4076,7 +4039,7 @@ function addDoctorDrugSummarySheet(
     c.border = thinBorder;
   });
 
-  let rowIdx = 5;
+  let rowIdx = 4;
   const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
 
   report.doctorReports.forEach((docRep, idx) => {
@@ -4117,9 +4080,9 @@ function addDoctorDrugSummarySheet(
   });
 
   const lastDataRow = rowIdx - 1;
-  if (lastDataRow >= 5) {
+  if (lastDataRow >= 4) {
     ws.autoFilter = {
-      from: { row: 4, column: 1 },
+      from: { row: 3, column: 1 },
       to: { row: lastDataRow, column: headers.length },
     };
   }
@@ -4128,9 +4091,9 @@ function addDoctorDrugSummarySheet(
   grandRow.height = 25;
   ws.mergeCells(grandRow.number, 1, grandRow.number, 7);
 
-  const hasData = lastDataRow >= 5;
+  const hasData = lastDataRow >= 4;
   const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
-    hasData ? { formula: `SUBTOTAL(9,${colLetter}5:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
+    hasData ? { formula: `SUBTOTAL(9,${colLetter}4:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
 
   const gVals: Array<ExcelJS.CellValue> = [
     `TỔNG CỘNG TIỀN THUỐC (${report.grandTotals.totalDoctors} bác sĩ • ${report.grandTotals.totalCases} hồ sơ)`,
@@ -4174,7 +4137,7 @@ function addDrugOrderLogSheet(
 ): void {
   const ws = wb.addWorksheet(sheetName, {
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
-    views: [{ state: 'frozen', ySplit: 4 }],
+    views: [{ state: 'frozen', ySplit: 3 }],
   });
 
   const dirByCchn = new Map<string, StaffDirectoryItem>();
@@ -4206,13 +4169,9 @@ function addDrugOrderLogSheet(
   ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
   ws.getRow(1).height = 24;
 
-  ws.mergeCells(2, 1, 2, headers.length);
-  ws.getCell(2, 1).value = subtitle;
-  ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-  ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(2).height = 18;
+  ws.getRow(2).height = 8;
 
-  const hRow = ws.getRow(4);
+  const hRow = ws.getRow(3);
   hRow.height = 24;
   headers.forEach((h, i) => {
     const c = hRow.getCell(i + 1);
@@ -4230,7 +4189,7 @@ function addDrugOrderLogSheet(
     return a.maLk.localeCompare(b.maLk);
   });
 
-  let rowIdx = 5;
+  let rowIdx = 4;
   let totalSl = 0;
   let totalBh = 0;
   let totalBhtt = 0;
@@ -4276,9 +4235,9 @@ function addDrugOrderLogSheet(
   });
 
   const lastDataRow = rowIdx - 1;
-  if (lastDataRow >= 5) {
+  if (lastDataRow >= 4) {
     ws.autoFilter = {
-      from: { row: 4, column: 1 },
+      from: { row: 3, column: 1 },
       to: { row: lastDataRow, column: headers.length },
     };
   }
@@ -4287,9 +4246,9 @@ function addDrugOrderLogSheet(
   grandRow.height = 25;
   ws.mergeCells(grandRow.number, 1, grandRow.number, 10);
 
-  const hasData = lastDataRow >= 5;
+  const hasData = lastDataRow >= 4;
   const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
-    hasData ? { formula: `SUBTOTAL(9,${colLetter}5:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
+    hasData ? { formula: `SUBTOTAL(9,${colLetter}4:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
 
   const gVals: Array<ExcelJS.CellValue> = [
     `TỔNG CỘNG NHẬT KÝ KÊ ĐƠN (${sorted.length} dòng)`,
@@ -4336,7 +4295,7 @@ function addDrugTypeSummarySheet(
 ): void {
   const ws = wb.addWorksheet(sheetName, {
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
-    views: [{ state: 'frozen', ySplit: 4 }],
+    views: [{ state: 'frozen', ySplit: 3 }],
   });
 
   const headers = [
@@ -4360,13 +4319,9 @@ function addDrugTypeSummarySheet(
   ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
   ws.getRow(1).height = 24;
 
-  ws.mergeCells(2, 1, 2, headers.length);
-  ws.getCell(2, 1).value = subtitle;
-  ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-  ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(2).height = 18;
+  ws.getRow(2).height = 8;
 
-  const hRow = ws.getRow(4);
+  const hRow = ws.getRow(3);
   hRow.height = 26;
   headers.forEach((h, i) => {
     const c = hRow.getCell(i + 1);
@@ -4425,7 +4380,7 @@ function addDrugTypeSummarySheet(
     return a.tenThuoc.localeCompare(b.tenThuoc, 'vi');
   });
 
-  let rowIdx = 5;
+  let rowIdx = 4;
   let totalCount = 0;
   let totalSl = 0;
   let totalTien = 0;
@@ -4477,9 +4432,9 @@ function addDrugTypeSummarySheet(
   });
 
   const lastDataRow = rowIdx - 1;
-  if (lastDataRow >= 5) {
+  if (lastDataRow >= 4) {
     ws.autoFilter = {
-      from: { row: 4, column: 1 },
+      from: { row: 3, column: 1 },
       to: { row: lastDataRow, column: headers.length },
     };
   }
@@ -4488,9 +4443,9 @@ function addDrugTypeSummarySheet(
   grandRow.height = 25;
   ws.mergeCells(grandRow.number, 1, grandRow.number, 7);
 
-  const hasData = lastDataRow >= 5;
+  const hasData = lastDataRow >= 4;
   const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
-    hasData ? { formula: `SUBTOTAL(9,${colLetter}5:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
+    hasData ? { formula: `SUBTOTAL(9,${colLetter}4:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
 
   const gVals: Array<ExcelJS.CellValue> = [
     `TỔNG CỘNG (${items.length} loại thuốc)`,
@@ -4538,7 +4493,7 @@ function addDrugDailyTypeSummarySheet(
 ): void {
   const ws = wb.addWorksheet(sheetName, {
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
-    views: [{ state: 'frozen', ySplit: 4 }],
+    views: [{ state: 'frozen', ySplit: 3 }],
   });
 
   const headers = [
@@ -4563,13 +4518,9 @@ function addDrugDailyTypeSummarySheet(
   ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
   ws.getRow(1).height = 24;
 
-  ws.mergeCells(2, 1, 2, headers.length);
-  ws.getCell(2, 1).value = subtitle;
-  ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-  ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(2).height = 18;
+  ws.getRow(2).height = 8;
 
-  const hRow = ws.getRow(4);
+  const hRow = ws.getRow(3);
   hRow.height = 26;
   headers.forEach((h, i) => {
     const c = hRow.getCell(i + 1);
@@ -4635,7 +4586,7 @@ function addDrugDailyTypeSummarySheet(
     return a.tenThuoc.localeCompare(b.tenThuoc, 'vi');
   });
 
-  let rowIdx = 5;
+  let rowIdx = 4;
   let totalCount = 0;
   let totalSl = 0;
   let totalTien = 0;
@@ -4688,9 +4639,9 @@ function addDrugDailyTypeSummarySheet(
   });
 
   const lastDataRow = rowIdx - 1;
-  if (lastDataRow >= 5) {
+  if (lastDataRow >= 4) {
     ws.autoFilter = {
-      from: { row: 4, column: 1 },
+      from: { row: 3, column: 1 },
       to: { row: lastDataRow, column: headers.length },
     };
   }
@@ -4699,9 +4650,9 @@ function addDrugDailyTypeSummarySheet(
   grandRow.height = 25;
   ws.mergeCells(grandRow.number, 1, grandRow.number, 8);
 
-  const hasData = lastDataRow >= 5;
+  const hasData = lastDataRow >= 4;
   const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
-    hasData ? { formula: `SUBTOTAL(9,${colLetter}5:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
+    hasData ? { formula: `SUBTOTAL(9,${colLetter}4:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
 
   const gVals: Array<ExcelJS.CellValue> = [
     `TỔNG CỘNG (${items.length} dòng thuốc theo ngày)`,
@@ -4750,7 +4701,7 @@ function addDoctorDailyDrugSummarySheet(
 ): void {
   const ws = wb.addWorksheet(sheetName, {
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
-    views: [{ state: 'frozen', ySplit: 4 }],
+    views: [{ state: 'frozen', ySplit: 3 }],
   });
 
   const dirByCchn = new Map<string, StaffDirectoryItem>();
@@ -4783,13 +4734,9 @@ function addDoctorDailyDrugSummarySheet(
   ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
   ws.getRow(1).height = 24;
 
-  ws.mergeCells(2, 1, 2, headers.length);
-  ws.getCell(2, 1).value = subtitle;
-  ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
-  ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(2).height = 18;
+  ws.getRow(2).height = 8;
 
-  const hRow = ws.getRow(4);
+  const hRow = ws.getRow(3);
   hRow.height = 26;
   headers.forEach((h, i) => {
     const c = hRow.getCell(i + 1);
@@ -4866,7 +4813,7 @@ function addDoctorDailyDrugSummarySheet(
     return a.tenThuoc.localeCompare(b.tenThuoc, 'vi');
   });
 
-  let rowIdx = 5;
+  let rowIdx = 4;
   let totalCount = 0;
   let totalSl = 0;
   let totalTien = 0;
@@ -4921,9 +4868,9 @@ function addDoctorDailyDrugSummarySheet(
   });
 
   const lastDataRow = rowIdx - 1;
-  if (lastDataRow >= 5) {
+  if (lastDataRow >= 4) {
     ws.autoFilter = {
-      from: { row: 4, column: 1 },
+      from: { row: 3, column: 1 },
       to: { row: lastDataRow, column: headers.length },
     };
   }
@@ -4932,9 +4879,9 @@ function addDoctorDailyDrugSummarySheet(
   grandRow.height = 25;
   ws.mergeCells(grandRow.number, 1, grandRow.number, 10);
 
-  const hasData = lastDataRow >= 5;
+  const hasData = lastDataRow >= 4;
   const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
-    hasData ? { formula: `SUBTOTAL(9,${colLetter}5:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
+    hasData ? { formula: `SUBTOTAL(9,${colLetter}4:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
 
   const gVals: Array<ExcelJS.CellValue> = [
     `TỔNG CỘNG (${items.length} dòng BS kê theo ngày)`,

@@ -708,35 +708,23 @@ BƯỚC 4 — Tổng hợp 4 Bộ File Excel xuất về máy & Ý nghĩa từng
     - Sheet 9 `9_DVKT_BS_ChiDinh`: Chi tiết số lượng & tiền DVKT theo BS chỉ định.
     - Sheet 10 `10_TongHop_Nhom_NV`: Tổng hợp tiền theo Nhóm DVKT (NV thực hiện).
     - Sheet 11 `11_TongHop_Nhom_BS`: Tổng hợp tiền theo Nhóm DVKT (BS chỉ định).
-    - Sheet 12 `12_TongHop_DoanhThu_NV`: Mỗi NV 1 hàng, tách Thực hiện & Chỉ định,
-      tổng hợp theo nhóm tiền + Tiền thuốc (XML2) + Tổng tiền + BHTT.
-    - Sheet 13 `13_ChiTiet_Thuoc_TheoBS`: Bác sĩ kê loại thuốc nào, SL & tiền.
-    - Sheet 14 `14_TongHop_TienThuoc_BS`: Mỗi bác sĩ 1 hàng tổng tiền thuốc & BHTT.
-    - Sheet 15 `15_TongHop_TheoLoaiThuoc`: Tổng số lượt, số lượng, doanh thu &
+    - Sheet 12 `12_ChiTiet_Thuoc_TheoBS`: Bác sĩ kê loại thuốc nào, SL & tiền.
+    - Sheet 13 `13_TongHop_TienThuoc_BS`: Mỗi bác sĩ 1 hàng tổng tiền thuốc & BHTT.
+    - Sheet 14 `14_TongHop_TheoLoaiThuoc`: Tổng số lượt, số lượng, doanh thu &
       BHTT của từng loại thuốc.
-    - Sheet 16 `16_Thuoc_TheoNgay`: Doanh thu & số lượng từng loại thuốc theo ngày.
-    *(Nếu chưa nạp Thuốc chỉ xuất Sheet 1–12; nếu chỉ nạp Thuốc không có XML3
-    sẽ bỏ qua Sheet 8–11 và xuất Sheet 1–7 + Doanh thu + 4 sheet Thuốc).*
+    - Sheet 15 `15_Thuoc_TheoNgay`: Doanh thu & số lượng từng loại thuốc theo ngày.
+    - Sheet 16 (Sheet cuối) `16_TongHop_DoanhThu_NV`: Mỗi NV 1 hàng, tách Thực
+      hiện & Chỉ định, tổng hợp theo nhóm tiền + Tiền thuốc (XML2) + Tổng tiền
+      + BHTT.
+    *(Nếu chưa nạp Thuốc chỉ xuất Sheet 1–11 + `12_TongHop_DoanhThu_NV`; nếu
+    chỉ nạp Thuốc không có XML3 xuất Sheet 1–7 + 4 sheet Thuốc + `12_TongHop_DoanhThu_NV`).*
 
   [BỘ 2] Nút "2. Tải chấm công NV" (`ChamCong_NhanVien_T...xlsx` — 6 hoặc 7 sheet):
     Chỉ xuất riêng phần Chấm công nhân sự (tính chung từ cả XML3 + XML2):
     - Gồm 6 sheet chấm công (`1_ChamCong_TatCa` -> `6_TongHop_NhanSu`) +
       `7_DanhSach_NhanVien` (nếu đã import DS nhân viên).
 
-  [BỘ 3] Nút "3. Tải KPI DVKT & Doanh thu" (`KPI_DVKT_DoanhThu_T...xlsx`):
-    Dùng khi chỉ cần số liệu KPI DVKT, Thuốc & Doanh thu (không kèm chấm công):
-    - Khi chỉ có **XML3**: xuất **5 sheet** (`1_DVKT_NV_ThucHien`,
-      `2_TongHop_Nhom_NV`, `3_DVKT_BS_ChiDinh`, `4_TongHop_Nhom_BS`,
-      `5_TongHop_DoanhThu_NV`).
-    - Khi chỉ có **Thuốc XML2**: xuất **6 sheet** (`1_TongHop_DoanhThu_NV`,
-      `2_ChiTiet_Thuoc_TheoBS`, `3_TongHop_TienThuoc_BS`,
-      `4_TongHop_TheoLoaiThuoc`, `5_Thuoc_TheoNgay`, `6_BS_KeThuoc_TheoNgay`).
-    - Khi có đủ **XML3 + Thuốc XML2**: xuất **10 sheet** (4 sheet DVKT +
-      `5_TongHop_DoanhThu_NV` gộp tiền thuốc + 5 sheet Thuốc từ `6` -> `10`).
-    *(Ngoài ra, trong Tab 5 còn có nút xuất Excel riêng theo bộ lọc đang chọn,
-    và trong Tab 6 có nút xuất riêng 1 sheet `TongHop_DoanhThu_NV`).*
-
-  [BỘ 4] Nút "4. Tải Báo cáo Thuốc" (`BaoCao_Thuoc_XML2_...xlsx` — đủ 5 sheet):
+  [BỘ 3] Nút "3. Tải Báo cáo Thuốc" (`BaoCao_Thuoc_XML2_...xlsx` — đủ 5 sheet):
     Xuất chuyên sâu dữ liệu thuốc từ file `MẪU THUỐC.xlsx` / XML2 gồm **5 sheet**:
     - Sheet 1 `1_ChiTiet_Thuoc_TheoBS`: Chi tiết từng Bác sĩ kê từng loại thuốc
       (Số lượt kê, Tổng SL, Đơn giá, Tổng tiền, Tiền BH thanh toán).
@@ -749,6 +737,20 @@ BƯỚC 4 — Tổng hợp 4 Bộ File Excel xuất về máy & Ý nghĩa từng
     - Sheet 5 `5_BS_KeThuoc_TheoNgay`: Tổng hợp theo từng ngày bác sĩ nào kê
       loại thuốc nào, tổng bao nhiêu lượt/số lượng/tiền trong ngày đó (không
       tách nhỏ theo từng giờ).
+
+  [BỘ 4] Nút "4. Tải KPI DVKT & Doanh thu" (`KPI_DVKT_DoanhThu_T...xlsx`):
+    Dùng khi chỉ cần số liệu KPI DVKT, Thuốc & Doanh thu (không kèm chấm công;
+    sheet `TongHop_DoanhThu_NV` luôn nằm ở **sheet cuối cùng**):
+    - Khi chỉ có **XML3**: xuất **5 sheet** (`1_DVKT_NV_ThucHien`,
+      `2_TongHop_Nhom_NV`, `3_DVKT_BS_ChiDinh`, `4_TongHop_Nhom_BS`,
+      `5_TongHop_DoanhThu_NV`).
+    - Khi chỉ có **Thuốc XML2**: xuất **6 sheet** (`1_ChiTiet_Thuoc_TheoBS`,
+      `2_TongHop_TienThuoc_BS`, `3_TongHop_TheoLoaiThuoc`, `4_Thuoc_TheoNgay`,
+      `5_BS_KeThuoc_TheoNgay`, `6_TongHop_DoanhThu_NV`).
+    - Khi có đủ **XML3 + Thuốc XML2**: xuất **10 sheet** (4 sheet DVKT +
+      5 sheet Thuốc từ `5` -> `9` + `10_TongHop_DoanhThu_NV` ở sheet cuối).
+    *(Ngoài ra, trong Tab 5 còn có nút xuất Excel riêng theo bộ lọc đang chọn,
+    và trong Tab 6 có nút xuất riêng 1 sheet `TongHop_DoanhThu_NV`).*
 
 ================================================================================
 PHỤ LỤC: XỬ LÝ NHANH 10 LỖI HAY GẶP
