@@ -128,7 +128,7 @@ export default function ChamCongModule() {
   const [events, setEvents] = useState<RawAttendanceEvent[]>([]);
   const [dvktRecords, setDvktRecords] = useState<RawDvktRecord[]>([]);
   const [drugRecords, setDrugRecords] = useState<RawDrugRecord[]>([]);
-  const [loadedFiles, setLoadedFiles] = useState<Array<{ name: string; rows: number; events: number; kind?: 'XML3' | 'THUOC' }>>([]);
+  const [loadedFiles, setLoadedFiles] = useState<Array<{ name: string; rows: number; events: number; kind?: 'XML3' | 'THUOC' | 'MIXED' }>>([]);
   const [appendMode, setAppendMode] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [exportingKind, setExportingKind] = useState<'all' | 'attendance' | 'kpi' | 'drug' | null>(null);
@@ -181,7 +181,7 @@ export default function ChamCongModule() {
       const incomingEvents: RawAttendanceEvent[] = [];
       const incomingDvkt: RawDvktRecord[] = [];
       const incomingDrugs: RawDrugRecord[] = [];
-      const incomingMeta: Array<{ name: string; rows: number; events: number; kind?: 'XML3' | 'THUOC' }> = [];
+      const incomingMeta: Array<{ name: string; rows: number; events: number; kind?: 'XML3' | 'THUOC' | 'MIXED' }> = [];
 
       for (let i = 0; i < fileList.length; i++) {
         const f = fileList[i];
@@ -189,11 +189,17 @@ export default function ChamCongModule() {
         incomingEvents.push(...parsed.events);
         incomingDvkt.push(...parsed.dvktRecords);
         incomingDrugs.push(...parsed.drugRecords);
+        const fileKind: 'XML3' | 'THUOC' | 'MIXED' =
+          parsed.drugRecords.length > 0 && parsed.dvktRecords.length > 0
+            ? 'MIXED'
+            : parsed.drugRecords.length > 0 && parsed.dvktRecords.length === 0
+              ? 'THUOC'
+              : 'XML3';
         incomingMeta.push({
           name: f.name,
           rows: parsed.totalRows,
           events: parsed.events.length,
-          kind: parsed.drugRecords.length > 0 && parsed.dvktRecords.length === 0 ? 'THUOC' : 'XML3',
+          kind: fileKind,
         });
       }
 
@@ -205,9 +211,9 @@ export default function ChamCongModule() {
       }
 
       const hasIncomingXml3 =
-        incomingDvkt.length > 0 || incomingMeta.some(m => m.kind === 'XML3');
+        incomingDvkt.length > 0 || incomingMeta.some(m => m.kind === 'XML3' || m.kind === 'MIXED');
       const hasIncomingThuoc =
-        incomingDrugs.length > 0 || incomingMeta.some(m => m.kind === 'THUOC');
+        incomingDrugs.length > 0 || incomingMeta.some(m => m.kind === 'THUOC' || m.kind === 'MIXED');
 
       const nextEvents = appendMode
         ? [...events, ...incomingEvents]
@@ -235,6 +241,7 @@ export default function ChamCongModule() {
         : [
             ...loadedFiles.filter(f => {
               const fKind = f.kind || 'XML3';
+              if (fKind === 'MIXED' && (hasIncomingXml3 || hasIncomingThuoc)) return false;
               if (fKind === 'XML3' && hasIncomingXml3) return false;
               if (fKind === 'THUOC' && hasIncomingThuoc) return false;
               return true;
@@ -251,7 +258,7 @@ export default function ChamCongModule() {
         setSelectedMonth(months[months.length - 1]);
       }
 
-      if (sourceKind === 'drug' || (incomingDrugs.length > 0 && incomingDvkt.length === 0)) {
+      if (sourceKind === 'drug') {
         setViewTab('drug');
       } else if (viewTab === 'setup') {
         setViewTab('matrix');
@@ -764,21 +771,22 @@ export default function ChamCongModule() {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={isLoading}
+              title="Có thể chọn nhiều file XML3 (DVKT) và XML2 (Thuốc) cùng 1 lần hoặc nhiều đợt"
               className="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-50"
             >
               <FileUp className="w-4 h-4" />
-              {isLoading ? 'Đang đọc file...' : 'Nhập file XML3 (.xlsx / .xml)'}
+              {isLoading ? 'Đang đọc file...' : 'Nhập file XML3 / XML2 (.xlsx / .xml)'}
             </button>
 
             <button
               type="button"
               onClick={() => drugFileInputRef.current?.click()}
               disabled={isLoading}
-              title="Nhập file Excel MẪU THUỐC hoặc XML2 (tự động đọc giờ YL, loại thuốc, số lượng, tổng tiền, BHTT)"
+              title="Nhập riêng file Excel MẪU THUỐC hoặc XML2 (tự động đọc giờ YL, loại thuốc, số lượng, tổng tiền, BHTT)"
               className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-50"
             >
               <Pill className="w-4 h-4" />
-              {isLoading ? 'Đang đọc...' : 'Nhập file Thuốc (.xlsx / .xml)'}
+              {isLoading ? 'Đang đọc...' : 'Nhập file XML2 / Thuốc (.xlsx / .xml)'}
             </button>
 
             <button
@@ -965,12 +973,14 @@ export default function ChamCongModule() {
                   key={idx}
                   className={cn(
                     'px-2 py-0.5 rounded-lg border font-semibold',
-                    f.kind === 'THUOC'
-                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                      : 'bg-teal-50 text-teal-800 border-teal-200'
+                    f.kind === 'MIXED'
+                      ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                      : f.kind === 'THUOC'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-teal-50 text-teal-800 border-teal-200'
                   )}
                 >
-                  [{f.kind === 'THUOC' ? 'THUỐC' : 'XML3'}] {f.name} ({f.rows} dòng)
+                  [{f.kind === 'MIXED' ? 'XML3+XML2' : f.kind === 'THUOC' ? 'XML2/THUỐC' : 'XML3'}] {f.name} ({f.rows} dòng)
                 </span>
               ))}
             </div>
@@ -2566,17 +2576,44 @@ export default function ChamCongModule() {
           {events.length === 0 ? (
             <div
               onClick={() => fileInputRef.current?.click()}
-              className="bg-white rounded-2xl border-2 border-dashed border-teal-300 hover:border-teal-500 p-12 text-center cursor-pointer transition group"
+              className="bg-white rounded-2xl border-2 border-dashed border-teal-300 hover:border-teal-500 p-10 text-center cursor-pointer transition group"
             >
               <div className="w-16 h-16 mx-auto rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mb-4 group-hover:scale-105 transition">
                 <FileUp className="w-8 h-8" />
               </div>
               <h3 className="text-lg font-black text-slate-800">
-                Bấm để chọn 1 hoặc nhiều file XML3 (.xlsx / .xls / .xml)
+                Bấm để chọn 1 hoặc nhiều file XML3 & XML2 (.xlsx / .xls / .xml)
               </h3>
-              <p className="text-sm text-slate-500 mt-1.5 max-w-2xl mx-auto">
+              <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-1.5 mt-2 inline-block">
+                Ghi chú: Có thể chọn nhiều file XML3 và XML2 cùng một lần hoặc chọn nhiều file riêng lẻ.
+              </p>
+              <p className="text-sm text-slate-500 mt-2 max-w-2xl mx-auto">
                 Dữ liệu chấm công sẽ tự động ghép với <b>Danh sách nhân viên</b> ({staffDirectory.length} NV đã nạp) và tính 100% theo <b>Giờ hành chính đã setup</b> (Sáng {officeCfg.morningStart}–{officeCfg.morningEnd}, Chiều {officeCfg.afternoonStart}–{officeCfg.afternoonEnd}).
               </p>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={e => {
+                    e.stopPropagation();
+                    fileInputRef.current?.click();
+                  }}
+                  className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+                >
+                  <FileUp className="w-4 h-4" />
+                  Chọn file XML3 & XML2 cùng lúc (.xlsx / .xls / .xml)
+                </button>
+                <button
+                  type="button"
+                  onClick={e => {
+                    e.stopPropagation();
+                    drugFileInputRef.current?.click();
+                  }}
+                  className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+                >
+                  <Pill className="w-4 h-4" />
+                  Chọn riêng file XML2 / Thuốc (.xlsx / .xls / .xml)
+                </button>
+              </div>
             </div>
           ) : (
             <>
