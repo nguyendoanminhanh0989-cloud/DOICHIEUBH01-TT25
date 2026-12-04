@@ -179,6 +179,39 @@ export interface DvktReportResult {
   };
 }
 
+export interface StaffRevenueRow {
+  staffCode: string;
+  maNv: string;
+  staffName: string;
+  chucDanh: string;
+  role: ChamCongRole;
+  xetNghiem: number;       // Nhóm 1
+  cdha: number;            // Nhóm 2, 3 (Chẩn đoán hình ảnh & Thăm dò chức năng)
+  congKham: number;        // Nhóm 13
+  dvkt: number;            // Nhóm 18, 8 & các DVKT khác
+  tongTien: number;        // Tổng tiền (BH) = xetNghiem + cdha + congKham + dvkt
+  tienBhThanhToan: number; // Tiền BH thanh toán (T_BHTT)
+}
+
+export interface StaffRevenueTotals {
+  xetNghiem: number;
+  cdha: number;
+  congKham: number;
+  dvkt: number;
+  tongTien: number;
+  tienBhThanhToan: number;
+}
+
+export interface StaffRevenueSection {
+  rows: StaffRevenueRow[];
+  totals: StaffRevenueTotals;
+}
+
+export interface StaffRevenueReport {
+  thucHien: StaffRevenueSection;
+  chiDinh: StaffRevenueSection;
+}
+
 export interface DailyStaffRecord {
   key: string;             // `${staffCode}|${dateKey}`
   staffCode: string;       // Chứng chỉ hành nghề
@@ -1900,6 +1933,307 @@ function addDvktGroupSummarySheet(
   [5, 20, 12, 24, 20, 18, 9, 24, 12, 10, 10, 16, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
 }
 
+function buildStaffRevenueSectionFromDvktReport(
+  dvktRep: DvktReportResult,
+  role: ChamCongRole
+): StaffRevenueSection {
+  const totals: StaffRevenueTotals = {
+    xetNghiem: 0,
+    cdha: 0,
+    congKham: 0,
+    dvkt: 0,
+    tongTien: 0,
+    tienBhThanhToan: 0,
+  };
+
+  const rows: StaffRevenueRow[] = dvktRep.staffReports.map(st => {
+    let xetNghiem = 0;
+    let cdha = 0;
+    let congKham = 0;
+    let dvkt = 0;
+
+    for (const svc of st.services) {
+      const code = normalizeDvktGroupCode(svc.maNhom);
+      if (code === '1') {
+        xetNghiem = roundMoney2(xetNghiem + svc.tongTienBh);
+      } else if (code === '2' || code === '3') {
+        cdha = roundMoney2(cdha + svc.tongTienBh);
+      } else if (code === '13') {
+        congKham = roundMoney2(congKham + svc.tongTienBh);
+      } else {
+        dvkt = roundMoney2(dvkt + svc.tongTienBh);
+      }
+    }
+
+    const tongTien = roundMoney2(xetNghiem + cdha + congKham + dvkt);
+    const tienBhThanhToan = roundMoney2(st.tongTienBhtt);
+
+    totals.xetNghiem = roundMoney2(totals.xetNghiem + xetNghiem);
+    totals.cdha = roundMoney2(totals.cdha + cdha);
+    totals.congKham = roundMoney2(totals.congKham + congKham);
+    totals.dvkt = roundMoney2(totals.dvkt + dvkt);
+    totals.tongTien = roundMoney2(totals.tongTien + tongTien);
+    totals.tienBhThanhToan = roundMoney2(totals.tienBhThanhToan + tienBhThanhToan);
+
+    return {
+      staffCode: st.staffCode,
+      maNv: st.maNv,
+      staffName: st.staffName,
+      chucDanh: st.chucDanh,
+      role,
+      xetNghiem,
+      cdha,
+      congKham,
+      dvkt,
+      tongTien,
+      tienBhThanhToan,
+    };
+  });
+
+  rows.sort((a, b) => {
+    if (b.tongTien !== a.tongTien) return b.tongTien - a.tongTien;
+    return a.staffCode.localeCompare(b.staffCode);
+  });
+
+  return { rows, totals };
+}
+
+/**
+ * Báo cáo tổng hợp doanh thu từng nhân viên (mỗi NV 1 hàng, tách riêng nhóm Thực hiện & nhóm Chỉ định, chỉ tính tiền)
+ */
+export function computeStaffRevenueReport(
+  dvktRecords: RawDvktRecord[],
+  staffDirectory: StaffDirectoryItem[],
+  monthFilter?: string,
+  options?: {
+    groupCodes?: string[];
+    staffCode?: string;
+    searchQuery?: string;
+  }
+): StaffRevenueReport {
+  const thucHienDvkt = computeDvktReport(
+    dvktRecords,
+    staffDirectory,
+    'NV_THUC_HIEN',
+    monthFilter,
+    options
+  );
+  const chiDinhDvkt = computeDvktReport(
+    dvktRecords,
+    staffDirectory,
+    'BS_CHI_DINH',
+    monthFilter,
+    options
+  );
+  return {
+    thucHien: buildStaffRevenueSectionFromDvktReport(thucHienDvkt, 'NV_THUC_HIEN'),
+    chiDinh: buildStaffRevenueSectionFromDvktReport(chiDinhDvkt, 'BS_CHI_DINH'),
+  };
+}
+
+/**
+ * Tạo 1 sheet Excel Tổng hợp doanh thu theo từng nhân viên (mỗi NV đúng 1 hàng, tách 2 nhóm Thực hiện & Chỉ định, chỉ báo cáo tiền)
+ */
+function addStaffRevenueSummarySheet(
+  wb: ExcelJS.Workbook,
+  sheetName: string,
+  title: string,
+  subtitle: string,
+  revenueReport: StaffRevenueReport,
+  realTime: ReturnType<typeof formatRealDateTime>,
+  thinBorder: Partial<ExcelJS.Borders>,
+  mode: 'ALL' | ChamCongRole = 'ALL'
+): void {
+  const ws = wb.addWorksheet(sheetName, {
+    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    views: [{ state: 'frozen', ySplit: 3 }],
+  });
+
+  const colCount = 10;
+  const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
+
+  ws.mergeCells(1, 1, 1, colCount);
+  ws.getCell(1, 1).value = title;
+  ws.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: '0F766E' } };
+  ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 24;
+
+  ws.mergeCells(2, 1, 2, colCount);
+  ws.getCell(2, 1).value = subtitle;
+  ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
+  ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(2).height = 18;
+
+  let rowIdx = 4;
+
+  const renderSection = (
+    sectionBanner: string,
+    staffHeaderLabel: string,
+    section: StaffRevenueSection,
+    headerColorHex: string,
+    subtotalBgHex: string,
+    subtotalLabel: string
+  ) => {
+    // Banner phân nhóm
+    ws.mergeCells(rowIdx, 1, rowIdx, colCount);
+    const bCell = ws.getCell(rowIdx, 1);
+    bCell.value = sectionBanner;
+    bCell.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: headerColorHex } };
+    bCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: subtotalBgHex } };
+    bCell.alignment = { horizontal: 'left', vertical: 'middle' };
+    for (let c = 1; c <= colCount; c++) {
+      ws.getCell(rowIdx, c).border = thinBorder;
+    }
+    ws.getRow(rowIdx).height = 23;
+    rowIdx++;
+
+    // Header bảng
+    const headers = [
+      'STT',
+      'Chứng chỉ hành nghề',
+      staffHeaderLabel,
+      'Chức danh',
+      'Xét nghiệm',
+      'Chẩn đoán hình ảnh (Nhóm 2, 3)',
+      'Công khám',
+      'Dịch vụ kỹ thuật',
+      'Tổng tiền',
+      'Tiền BH thanh toán',
+    ];
+    const hRow = ws.getRow(rowIdx++);
+    hRow.height = 26;
+    headers.forEach((h, i) => {
+      const c = hRow.getCell(i + 1);
+      c.value = h;
+      c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+      c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      c.border = thinBorder;
+    });
+
+    const dataStartRow = rowIdx;
+    section.rows.forEach((st, idx) => {
+      const r = ws.getRow(rowIdx++);
+      r.height = 21;
+      const bgHex = idx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
+      const displayName = st.staffName || st.staffCode;
+      const vals: Array<ExcelJS.CellValue> = [
+        idx + 1,
+        st.staffCode,
+        displayName,
+        st.chucDanh || '',
+        st.xetNghiem,
+        st.cdha,
+        st.congKham,
+        st.dvkt,
+        { formula: `SUM(E${r.number}:H${r.number})`, result: st.tongTien },
+        st.tienBhThanhToan,
+      ];
+      vals.forEach((v, i) => {
+        const c = r.getCell(i + 1);
+        c.value = v;
+        c.font = {
+          name: 'Times New Roman',
+          size: 10,
+          bold: i === 2 || i === 8 || i === 9,
+          color: i === 9 ? { argb: '065F46' } : i === 8 ? { argb: '1D4ED8' } : undefined,
+        };
+        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
+        c.border = thinBorder;
+        if (i === 0) {
+          c.alignment = { horizontal: 'center', vertical: 'middle' };
+        } else if (i >= 1 && i <= 3) {
+          c.alignment = { horizontal: 'left', vertical: 'middle' };
+        } else {
+          c.alignment = { horizontal: 'right', vertical: 'middle' };
+          const numVal = i === 8 ? st.tongTien : Number(v);
+          c.numFmt = moneyFmt(numVal);
+        }
+      });
+    });
+
+    const dataEndRow = rowIdx - 1;
+    const hasRows = dataEndRow >= dataStartRow;
+
+    // Dòng Cộng nhóm
+    const subRow = ws.getRow(rowIdx++);
+    subRow.height = 24;
+    ws.mergeCells(subRow.number, 1, subRow.number, 4);
+
+    const sumCell = (colLetter: string, fallback: number): ExcelJS.CellValue =>
+      hasRows ? { formula: `SUM(${colLetter}${dataStartRow}:${colLetter}${dataEndRow})`, result: fallback } : fallback;
+
+    const subVals: Array<ExcelJS.CellValue> = [
+      `${subtotalLabel} (${section.rows.length} nhân sự)`,
+      '',
+      '',
+      '',
+      sumCell('E', section.totals.xetNghiem),
+      sumCell('F', section.totals.cdha),
+      sumCell('G', section.totals.congKham),
+      sumCell('H', section.totals.dvkt),
+      sumCell('I', section.totals.tongTien),
+      sumCell('J', section.totals.tienBhThanhToan),
+    ];
+
+    subVals.forEach((v, i) => {
+      const c = subRow.getCell(i + 1);
+      if (i === 0 || i >= 4) c.value = v;
+      c.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+      c.border = thinBorder;
+      if (i === 0) {
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+      } else if (i >= 4) {
+        c.alignment = { horizontal: 'right', vertical: 'middle' };
+        const previews = [
+          section.totals.xetNghiem,
+          section.totals.cdha,
+          section.totals.congKham,
+          section.totals.dvkt,
+          section.totals.tongTien,
+          section.totals.tienBhThanhToan,
+        ];
+        c.numFmt = moneyFmt(previews[i - 4]);
+      }
+    });
+  };
+
+  if (mode === 'ALL' || mode === 'NV_THUC_HIEN') {
+    renderSection(
+      'I. NHÓM NHÂN VIÊN THỰC HIỆN (NGUOI_THUC_HIEN) — Mỗi nhân viên 1 hàng',
+      'Tên bác sĩ / NV thực hiện',
+      revenueReport.thucHien,
+      '6D28D9',
+      'F3E8FF',
+      'CỘNG NHÓM THỰC HIỆN'
+    );
+  }
+
+  if (mode === 'ALL') {
+    rowIdx += 1;
+  }
+
+  if (mode === 'ALL' || mode === 'BS_CHI_DINH') {
+    renderSection(
+      'II. NHÓM BÁC SĨ CHỈ ĐỊNH (MA_BAC_SI) — Mỗi bác sĩ 1 hàng',
+      'Tên bác sĩ chỉ định',
+      revenueReport.chiDinh,
+      '1E40AF',
+      'DBEAFE',
+      'CỘNG NHÓM CHỈ ĐỊNH'
+    );
+  }
+
+  const fRow = rowIdx + 1;
+  ws.mergeCells(fRow, colCount - 3, fRow, colCount);
+  ws.getCell(fRow, colCount - 3).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
+  ws.getCell(fRow, colCount - 3).font = { name: 'Times New Roman', size: 10, italic: true };
+  ws.getCell(fRow, colCount - 3).alignment = { horizontal: 'center' };
+
+  [6, 20, 26, 20, 16, 20, 16, 18, 18, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+}
+
 /**
  * Tạo Workbook Excel Chấm Công đầy đủ TOÀN BỘ các mẫu trên web (tối đa 7 sheet):
  * 1. 1_ChamCong_TatCa         — Ma trận chấm công tháng (Tất cả)
@@ -2561,6 +2895,18 @@ export function buildChamCongWorkbook(params: {
       realTime,
       thinBorder
     );
+
+    const revenueReport = computeStaffRevenueReport(dvktRecords, staffDirectory, monthKey || undefined);
+    addStaffRevenueSummarySheet(
+      wb,
+      '12_TongHop_DoanhThu_NV',
+      `BÁO CÁO TỔNG HỢP DOANH THU TỪNG NHÂN VIÊN — THÁNG ${mmPad}/${yearNum}`,
+      `Mỗi nhân viên 1 hàng • Tách riêng Nhóm Thực hiện & Nhóm Chỉ định • Chỉ tính tiền • Xuất: ${realTime.fullDateTime}`,
+      revenueReport,
+      realTime,
+      thinBorder,
+      'ALL'
+    );
   }
 
   const fileName = `ChamCong_XML3_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
@@ -2716,10 +3062,96 @@ export function buildDvktReportWorkbook(params: {
     );
   }
 
+  const revenueReport = computeStaffRevenueReport(
+    dvktRecords,
+    staffDirectory,
+    monthKey || undefined,
+    filterOpts
+  );
+  addStaffRevenueSummarySheet(
+    wb,
+    roleFilter === 'ALL' ? '5_TongHop_DoanhThu_NV' : '3_TongHop_DoanhThu_NV',
+    `BÁO CÁO TỔNG HỢP DOANH THU TỪNG NHÂN VIÊN — THÁNG ${mmPad}/${yearNum}`,
+    `${filterDesc}  •  Thời gian xuất: ${realTime.fullDateTime}`,
+    revenueReport,
+    realTime,
+    thinBorder,
+    roleFilter
+  );
+
   const prefix = hasCustomFilter ? 'BaoCao_DVKT_Loc' : 'BaoCao_DVKT_XML3';
   const fileName = `${prefix}_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
   const sheetNames = wb.worksheets.map(s => s.name);
   return { wb, fileName, sheetNames };
+}
+
+/**
+ * Tạo Workbook Excel 1 sheet Tổng hợp doanh thu từng nhân viên (Thực hiện & Chỉ định, chỉ tính tiền)
+ */
+export function buildStaffRevenueWorkbook(params: {
+  dvktRecords: RawDvktRecord[];
+  staffDirectory: StaffDirectoryItem[];
+  monthKey: string;
+  roleFilter?: 'ALL' | ChamCongRole;
+}): { wb: ExcelJS.Workbook; fileName: string; sheetNames: string[] } {
+  const { dvktRecords, staffDirectory, monthKey, roleFilter = 'ALL' } = params;
+  const now = new Date();
+  const realTime = formatRealDateTime(now);
+  const [yearNum, monthNum] = monthKey
+    ? monthKey.split('-').map(Number)
+    : [now.getFullYear(), now.getMonth() + 1];
+  const mmPad = String(monthNum).padStart(2, '0');
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Tong Hop Doanh Thu NV XML3';
+  wb.created = now;
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'CBD5E1' } },
+    left: { style: 'thin', color: { argb: 'CBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
+    right: { style: 'thin', color: { argb: 'CBD5E1' } },
+  };
+
+  const revenueReport = computeStaffRevenueReport(dvktRecords, staffDirectory, monthKey || undefined);
+  addStaffRevenueSummarySheet(
+    wb,
+    'TongHop_DoanhThu_NV',
+    `BÁO CÁO TỔNG HỢP DOANH THU TỪNG NHÂN VIÊN — THÁNG ${mmPad}/${yearNum}`,
+    `Mỗi nhân viên 1 hàng • Tách riêng Nhóm Thực hiện & Nhóm Chỉ định • Chỉ tính tiền • Xuất: ${realTime.fullDateTime}`,
+    revenueReport,
+    realTime,
+    thinBorder,
+    roleFilter
+  );
+
+  const fileName = `TongHop_DoanhThu_NV_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
+  const sheetNames = wb.worksheets.map(s => s.name);
+  return { wb, fileName, sheetNames };
+}
+
+/**
+ * Xuất file Excel Báo cáo Tổng hợp Doanh Thu theo từng nhân viên (1 sheet tách Thực hiện & Chỉ định)
+ */
+export async function exportStaffRevenueWorkbook(params: {
+  dvktRecords: RawDvktRecord[];
+  staffDirectory: StaffDirectoryItem[];
+  monthKey: string;
+  roleFilter?: 'ALL' | ChamCongRole;
+}): Promise<void> {
+  const { wb, fileName } = buildStaffRevenueWorkbook(params);
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 /**

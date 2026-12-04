@@ -21,6 +21,7 @@ import {
   Coins,
   Filter,
   X,
+  TrendingUp,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import {
@@ -32,6 +33,7 @@ import {
   ChamCongRole,
   ChamCongRoleFilter,
   SaturdayMode,
+  StaffRevenueSection,
   PRIMARY_DVKT_GROUPS,
   normalizeDvktGroupCode,
   getDvktGroupName,
@@ -40,8 +42,10 @@ import {
   parseStaffDirectoryExcel,
   computeAttendanceReport,
   computeDvktReport,
+  computeStaffRevenueReport,
   exportChamCongWorkbook,
   exportDvktReportWorkbook,
+  exportStaffRevenueWorkbook,
   formatMinutesAsHours,
   roundHours,
   formatRealDateTime,
@@ -60,7 +64,7 @@ const getDvktGroupBadgeClass = (code: string): string =>
   DVKT_GROUP_BADGE_CLASSES[normalizeDvktGroupCode(code)] ||
   'bg-slate-100 text-slate-700 border-slate-200';
 
-type ViewTab = 'setup' | 'matrix' | 'daily' | 'summary' | 'dvkt';
+type ViewTab = 'setup' | 'matrix' | 'daily' | 'summary' | 'dvkt' | 'revenue';
 
 const formatMoneyVn = (val: number): string => {
   if (!Number.isFinite(val)) return '0';
@@ -124,6 +128,7 @@ export default function ChamCongModule() {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [isExportingDvkt, setIsExportingDvkt] = useState<boolean>(false);
+  const [isExportingRevenue, setIsExportingRevenue] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
 
   // Setup thời gian làm việc trong/ngoài giờ hành chính (phiên hiện tại)
@@ -140,6 +145,8 @@ export default function ChamCongModule() {
   const [dvktSearch, setDvktSearch] = useState<string>('');
   const [dvktSelectedGroups, setDvktSelectedGroups] = useState<string[]>([]);
   const [dvktSelectedStaff, setDvktSelectedStaff] = useState<string>('');
+  const [revenueScope, setRevenueScope] = useState<'ALL' | ChamCongRole>('ALL');
+  const [revenueSearch, setRevenueSearch] = useState<string>('');
   const [selectedMonth, setSelectedMonth] = useState<string>('');
   const [onlyOvertime, setOnlyOvertime] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -477,6 +484,62 @@ export default function ChamCongModule() {
     }
   };
 
+  const staffRevenueReport = useMemo(() => {
+    return computeStaffRevenueReport(dvktRecords, staffDirectory, activeMonth || undefined);
+  }, [dvktRecords, staffDirectory, activeMonth]);
+
+  const filterRevenueSection = (sec: StaffRevenueSection): StaffRevenueSection => {
+    const q = revenueSearch.trim().toLowerCase();
+    if (!q) return sec;
+    const rows = sec.rows.filter(
+      r =>
+        r.staffName.toLowerCase().includes(q) ||
+        r.staffCode.toLowerCase().includes(q) ||
+        r.maNv.toLowerCase().includes(q) ||
+        r.chucDanh.toLowerCase().includes(q)
+    );
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const totals = rows.reduce(
+      (acc, r) => ({
+        xetNghiem: round2(acc.xetNghiem + r.xetNghiem),
+        cdha: round2(acc.cdha + r.cdha),
+        congKham: round2(acc.congKham + r.congKham),
+        dvkt: round2(acc.dvkt + r.dvkt),
+        tongTien: round2(acc.tongTien + r.tongTien),
+        tienBhThanhToan: round2(acc.tienBhThanhToan + r.tienBhThanhToan),
+      }),
+      { xetNghiem: 0, cdha: 0, congKham: 0, dvkt: 0, tongTien: 0, tienBhThanhToan: 0 }
+    );
+    return { rows, totals };
+  };
+
+  const filteredRevenueThucHien = useMemo(
+    () => filterRevenueSection(staffRevenueReport.thucHien),
+    [staffRevenueReport.thucHien, revenueSearch]
+  );
+
+  const filteredRevenueChiDinh = useMemo(
+    () => filterRevenueSection(staffRevenueReport.chiDinh),
+    [staffRevenueReport.chiDinh, revenueSearch]
+  );
+
+  const handleExportRevenueSheet = async () => {
+    if (dvktRecords.length === 0) return;
+    setIsExportingRevenue(true);
+    try {
+      await exportStaffRevenueWorkbook({
+        dvktRecords,
+        staffDirectory,
+        monthKey: activeMonth,
+        roleFilter: revenueScope,
+      });
+    } catch (err: any) {
+      alert(`Lỗi xuất Excel Doanh thu: ${err?.message || String(err)}`);
+    } finally {
+      setIsExportingRevenue(false);
+    }
+  };
+
   const realNow = formatRealDateTime(new Date());
 
   return (
@@ -631,6 +694,19 @@ export default function ChamCongModule() {
             >
               <Coins className="w-3.5 h-3.5" />
               5. Thống Kê DVKT & Tiền
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewTab('revenue')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer',
+                viewTab === 'revenue'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white'
+              )}
+            >
+              <TrendingUp className="w-3.5 h-3.5" />
+              6. Tổng Hợp Doanh Thu NV
             </button>
           </div>
 
@@ -1421,9 +1497,382 @@ export default function ChamCongModule() {
       )}
 
       {/* ===================================================================== */}
+      {/* TAB 6: BÁO CÁO TỔNG HỢP DOANH THU TỪNG NHÂN VIÊN (MỖI NV 1 HÀNG)     */}
+      {/* ===================================================================== */}
+      {viewTab === 'revenue' && (
+        <>
+          {dvktRecords.length === 0 ? (
+            <div
+              onClick={() => fileInputRef.current?.click()}
+              className="bg-white rounded-2xl border-2 border-dashed border-emerald-300 hover:border-emerald-500 p-12 text-center cursor-pointer transition group"
+            >
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4 group-hover:scale-105 transition">
+                <TrendingUp className="w-8 h-8" />
+              </div>
+              <h3 className="text-lg font-black text-slate-800">
+                Nhập file XML3 để xem Báo cáo Tổng hợp Doanh thu từng Nhân viên
+              </h3>
+              <p className="text-sm text-slate-500 mt-1.5 max-w-2xl mx-auto">
+                Mỗi bác sĩ / nhân viên chỉ 1 hàng, tách riêng 2 nhóm <b>Thực hiện</b> và <b>Chỉ định</b>, tổng hợp tiền theo <b>Xét nghiệm • CĐHA (Nhóm 2, 3) • Công khám • DVKT • Tổng tiền • Tiền BH thanh toán</b>.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {/* Thanh điều khiển Tab 6 */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {report.availableMonths.length > 0 && (
+                    <select
+                      value={activeMonth}
+                      onChange={e => setSelectedMonth(e.target.value)}
+                      className="px-3 py-1.5 bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl text-xs font-extrabold outline-none cursor-pointer"
+                    >
+                      {report.availableMonths.map(m => {
+                        const [yy, mm] = m.split('-');
+                        return (
+                          <option key={m} value={m}>
+                            Tháng {mm}/{yy}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  )}
+
+                  <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setRevenueScope('ALL')}
+                      className={cn(
+                        'px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer',
+                        revenueScope === 'ALL'
+                          ? 'bg-emerald-600 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      Cả 2 nhóm (Thực hiện & Chỉ định)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRevenueScope('NV_THUC_HIEN')}
+                      className={cn(
+                        'px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer',
+                        revenueScope === 'NV_THUC_HIEN'
+                          ? 'bg-purple-600 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5" />
+                      Nhóm Thực hiện ({filteredRevenueThucHien.rows.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRevenueScope('BS_CHI_DINH')}
+                      className={cn(
+                        'px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer',
+                        revenueScope === 'BS_CHI_DINH'
+                          ? 'bg-blue-600 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      <Stethoscope className="w-3.5 h-3.5" />
+                      Nhóm Chỉ định ({filteredRevenueChiDinh.rows.length})
+                    </button>
+                  </div>
+
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={revenueSearch}
+                      onChange={e => setRevenueSearch(e.target.value)}
+                      placeholder="Tìm tên bác sĩ, NV, CCHN..."
+                      className="pl-8 pr-3 py-1.5 border border-slate-300 rounded-xl text-xs w-56 focus:ring-2 focus:ring-emerald-500 outline-none"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleExportRevenueSheet}
+                  disabled={isExportingRevenue}
+                  className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {isExportingRevenue ? 'Đang xuất...' : 'Xuất 1 Sheet Tổng Hợp Doanh Thu NV'}
+                </button>
+              </div>
+
+              {/* Thẻ KPI & Thanh tỷ trọng cơ cấu doanh thu trực quan */}
+              {(() => {
+                const refTotals =
+                  revenueScope === 'BS_CHI_DINH'
+                    ? filteredRevenueChiDinh.totals
+                    : filteredRevenueThucHien.totals;
+                const total = refTotals.tongTien || 1;
+                const pct = (v: number) => Math.round((v / total) * 1000) / 10;
+                const cards = [
+                  {
+                    label: 'Xét nghiệm (Nhóm 1)',
+                    val: refTotals.xetNghiem,
+                    pctVal: pct(refTotals.xetNghiem),
+                    barCls: 'bg-sky-500',
+                    textCls: 'text-sky-700',
+                    bgCls: 'border-sky-200 bg-sky-50/40',
+                  },
+                  {
+                    label: 'Chẩn đoán hình ảnh (Nhóm 2, 3)',
+                    val: refTotals.cdha,
+                    pctVal: pct(refTotals.cdha),
+                    barCls: 'bg-violet-500',
+                    textCls: 'text-violet-700',
+                    bgCls: 'border-violet-200 bg-violet-50/40',
+                  },
+                  {
+                    label: 'Công khám (Nhóm 13)',
+                    val: refTotals.congKham,
+                    pctVal: pct(refTotals.congKham),
+                    barCls: 'bg-emerald-500',
+                    textCls: 'text-emerald-700',
+                    bgCls: 'border-emerald-200 bg-emerald-50/40',
+                  },
+                  {
+                    label: 'Dịch vụ kỹ thuật (Nhóm 18, 8...)',
+                    val: refTotals.dvkt,
+                    pctVal: pct(refTotals.dvkt),
+                    barCls: 'bg-amber-500',
+                    textCls: 'text-amber-700',
+                    bgCls: 'border-amber-200 bg-amber-50/40',
+                  },
+                ];
+
+                return (
+                  <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-extrabold text-slate-700 uppercase">
+                        Cơ cấu Doanh thu XML3 ({revenueScope === 'BS_CHI_DINH' ? 'Theo Bác sĩ chỉ định' : 'Theo NV thực hiện'})
+                      </span>
+                      <div className="flex flex-wrap items-center gap-3 font-extrabold">
+                        <span className="text-blue-700">
+                          Tổng tiền: {formatMoneyVn(refTotals.tongTien)} đ
+                        </span>
+                        <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-lg">
+                          Tiền BH thanh toán: {formatMoneyVn(refTotals.tienBhThanhToan)} đ
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      {cards.map(c => (
+                        <div key={c.label} className={cn('p-2.5 rounded-xl border', c.bgCls)}>
+                          <div className="text-[11px] font-bold text-slate-600">{c.label}</div>
+                          <div className={cn('text-lg font-black font-mono mt-0.5', c.textCls)}>
+                            {formatMoneyVn(c.val)} đ
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 font-semibold">
+                            Tỷ trọng: <b>{refTotals.tongTien > 0 ? `${c.pctVal}%` : '0%'}</b>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {refTotals.tongTien > 0 && (
+                      <div className="w-full h-3 rounded-full bg-slate-100 overflow-hidden flex border border-slate-200">
+                        {cards.map(c =>
+                          c.val > 0 ? (
+                            <div
+                              key={c.label}
+                              style={{ width: `${(c.val / total) * 100}%` }}
+                              className={cn(c.barCls, 'h-full transition-all')}
+                              title={`${c.label}: ${formatMoneyVn(c.val)} đ (${c.pctVal}%)`}
+                            />
+                          ) : null
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Bảng I: Nhóm Nhân viên thực hiện */}
+              {(revenueScope === 'ALL' || revenueScope === 'NV_THUC_HIEN') && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="px-4 py-2.5 bg-gradient-to-r from-purple-50 to-indigo-50 border-b border-purple-200 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-black text-purple-900 uppercase">
+                      <ClipboardCheck className="w-4 h-4 text-purple-600" />
+                      I. Nhóm Nhân Viên Thực Hiện (NGUOI_THUC_HIEN) — {filteredRevenueThucHien.rows.length} nhân sự (Mỗi NV 1 hàng)
+                    </div>
+                    <div className="text-xs font-extrabold text-emerald-700">
+                      Tổng tiền: {formatMoneyVn(filteredRevenueThucHien.totals.tongTien)} đ • BHTT: {formatMoneyVn(filteredRevenueThucHien.totals.tienBhThanhToan)} đ
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-purple-700 text-white">
+                          <th className="px-2.5 py-2.5 text-center w-10">STT</th>
+                          <th className="px-2.5 py-2.5 text-left">Chứng chỉ hành nghề</th>
+                          <th className="px-3 py-2.5 text-left">Tên bác sĩ / NV thực hiện</th>
+                          <th className="px-2.5 py-2.5 text-left">Chức danh</th>
+                          <th className="px-2.5 py-2.5 text-right">Xét nghiệm</th>
+                          <th className="px-2.5 py-2.5 text-right">Chẩn đoán hình ảnh (Nhóm 2, 3)</th>
+                          <th className="px-2.5 py-2.5 text-right">Công khám</th>
+                          <th className="px-2.5 py-2.5 text-right">Dịch vụ kỹ thuật</th>
+                          <th className="px-2.5 py-2.5 text-right">Tổng tiền</th>
+                          <th className="px-3 py-2.5 text-right">Tiền BH thanh toán</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredRevenueThucHien.rows.map((r, idx) => (
+                          <tr key={`th_${r.staffCode}_${idx}`} className="hover:bg-purple-50/40">
+                            <td className="px-2.5 py-2 text-center text-slate-400 font-bold">{idx + 1}</td>
+                            <td className="px-2.5 py-2 font-mono font-bold text-slate-700 whitespace-nowrap">{r.staffCode}</td>
+                            <td className="px-3 py-2 font-extrabold text-slate-900">{r.staffName || r.staffCode}</td>
+                            <td className="px-2.5 py-2 text-slate-600">{r.chucDanh || '—'}</td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-sky-800 whitespace-nowrap">
+                              {r.xetNghiem > 0 ? formatMoneyVn(r.xetNghiem) : <span className="text-slate-300">—</span>}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-violet-800 whitespace-nowrap">
+                              {r.cdha > 0 ? formatMoneyVn(r.cdha) : <span className="text-slate-300">—</span>}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
+                              {r.congKham > 0 ? formatMoneyVn(r.congKham) : <span className="text-slate-300">—</span>}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-amber-800 whitespace-nowrap">
+                              {r.dvkt > 0 ? formatMoneyVn(r.dvkt) : <span className="text-slate-300">—</span>}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums font-black text-blue-700 whitespace-nowrap">
+                              {formatMoneyVn(r.tongTien)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums font-black text-emerald-700 whitespace-nowrap">
+                              {formatMoneyVn(r.tienBhThanhToan)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-purple-50 border-t-2 border-purple-300 font-black text-slate-900">
+                          <td colSpan={4} className="px-3 py-2.5 text-center uppercase text-[11px] text-purple-900">
+                            CỘNG NHÓM THỰC HIỆN ({filteredRevenueThucHien.rows.length} nhân sự)
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-sky-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueThucHien.totals.xetNghiem)}
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-violet-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueThucHien.totals.cdha)}
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueThucHien.totals.congKham)}
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-amber-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueThucHien.totals.dvkt)}
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-blue-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueThucHien.totals.tongTien)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueThucHien.totals.tienBhThanhToan)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Bảng II: Nhóm Bác sĩ chỉ định */}
+              {(revenueScope === 'ALL' || revenueScope === 'BS_CHI_DINH') && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="px-4 py-2.5 bg-gradient-to-r from-blue-50 to-sky-50 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-black text-blue-900 uppercase">
+                      <Stethoscope className="w-4 h-4 text-blue-600" />
+                      II. Nhóm Bác Sĩ Chỉ Định (MA_BAC_SI) — {filteredRevenueChiDinh.rows.length} bác sĩ (Mỗi BS 1 hàng)
+                    </div>
+                    <div className="text-xs font-extrabold text-emerald-700">
+                      Tổng tiền: {formatMoneyVn(filteredRevenueChiDinh.totals.tongTien)} đ • BHTT: {formatMoneyVn(filteredRevenueChiDinh.totals.tienBhThanhToan)} đ
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-blue-700 text-white">
+                          <th className="px-2.5 py-2.5 text-center w-10">STT</th>
+                          <th className="px-2.5 py-2.5 text-left">Chứng chỉ hành nghề</th>
+                          <th className="px-3 py-2.5 text-left">Tên bác sĩ chỉ định</th>
+                          <th className="px-2.5 py-2.5 text-left">Chức danh</th>
+                          <th className="px-2.5 py-2.5 text-right">Xét nghiệm</th>
+                          <th className="px-2.5 py-2.5 text-right">Chẩn đoán hình ảnh (Nhóm 2, 3)</th>
+                          <th className="px-2.5 py-2.5 text-right">Công khám</th>
+                          <th className="px-2.5 py-2.5 text-right">Dịch vụ kỹ thuật</th>
+                          <th className="px-2.5 py-2.5 text-right">Tổng tiền</th>
+                          <th className="px-3 py-2.5 text-right">Tiền BH thanh toán</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredRevenueChiDinh.rows.map((r, idx) => (
+                          <tr key={`cd_${r.staffCode}_${idx}`} className="hover:bg-blue-50/40">
+                            <td className="px-2.5 py-2 text-center text-slate-400 font-bold">{idx + 1}</td>
+                            <td className="px-2.5 py-2 font-mono font-bold text-slate-700 whitespace-nowrap">{r.staffCode}</td>
+                            <td className="px-3 py-2 font-extrabold text-slate-900">{r.staffName || r.staffCode}</td>
+                            <td className="px-2.5 py-2 text-slate-600">{r.chucDanh || '—'}</td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-sky-800 whitespace-nowrap">
+                              {r.xetNghiem > 0 ? formatMoneyVn(r.xetNghiem) : <span className="text-slate-300">—</span>}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-violet-800 whitespace-nowrap">
+                              {r.cdha > 0 ? formatMoneyVn(r.cdha) : <span className="text-slate-300">—</span>}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
+                              {r.congKham > 0 ? formatMoneyVn(r.congKham) : <span className="text-slate-300">—</span>}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-amber-800 whitespace-nowrap">
+                              {r.dvkt > 0 ? formatMoneyVn(r.dvkt) : <span className="text-slate-300">—</span>}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums font-black text-blue-700 whitespace-nowrap">
+                              {formatMoneyVn(r.tongTien)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums font-black text-emerald-700 whitespace-nowrap">
+                              {formatMoneyVn(r.tienBhThanhToan)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-blue-50 border-t-2 border-blue-300 font-black text-slate-900">
+                          <td colSpan={4} className="px-3 py-2.5 text-center uppercase text-[11px] text-blue-900">
+                            CỘNG NHÓM CHỈ ĐỊNH ({filteredRevenueChiDinh.rows.length} bác sĩ)
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-sky-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueChiDinh.totals.xetNghiem)}
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-violet-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueChiDinh.totals.cdha)}
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueChiDinh.totals.congKham)}
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-amber-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueChiDinh.totals.dvkt)}
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-blue-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueChiDinh.totals.tongTien)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueChiDinh.totals.tienBhThanhToan)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ===================================================================== */}
       {/* CÁC TAB BÁO CÁO CHẤM CÔNG (MATRIX / DAILY / SUMMARY)                  */}
       {/* ===================================================================== */}
-      {viewTab !== 'setup' && viewTab !== 'dvkt' && (
+      {viewTab !== 'setup' && viewTab !== 'dvkt' && viewTab !== 'revenue' && (
         <>
           {events.length === 0 ? (
             <div
