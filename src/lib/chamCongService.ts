@@ -51,6 +51,48 @@ export interface RawAttendanceEvent {
   sourceFile: string;
 }
 
+export const PRIMARY_DVKT_GROUPS: Array<{ code: string; name: string }> = [
+  { code: '1', name: 'Xét nghiệm' },
+  { code: '2', name: 'Chẩn đoán hình ảnh' },
+  { code: '3', name: 'Thăm dò chức năng' },
+  { code: '13', name: 'Công khám' },
+  { code: '18', name: 'Thủ thuật' },
+  { code: '8', name: 'Phẫu thuật' },
+];
+
+const EXTRA_DVKT_GROUP_NAMES: Record<string, string> = {
+  '4': 'Thuốc trong danh mục BHYT',
+  '5': 'Thuốc điều trị ung thư, chống thải ghép ngoài DM',
+  '6': 'Thuốc thanh toán theo tỷ lệ',
+  '7': 'Máu và chế phẩm máu',
+  '9': 'DVKT thanh toán theo tỷ lệ',
+  '10': 'Vật tư y tế trong danh mục BHYT',
+  '11': 'VTYT thanh toán theo tỷ lệ',
+  '12': 'Vận chuyển người bệnh',
+  '14': 'Ngày giường bệnh điều trị ban ngày',
+  '15': 'Ngày giường bệnh nội trú',
+  '16': 'Ngày giường lưu',
+  '17': 'Gói dịch vụ y tế',
+};
+
+export function normalizeDvktGroupCode(raw: string): string {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  if (/^\d+(?:\.0+)?$/.test(s)) {
+    return String(parseInt(s, 10));
+  }
+  return s;
+}
+
+export function getDvktGroupName(maNhom: string): string {
+  const code = normalizeDvktGroupCode(maNhom);
+  if (!code) return 'Chưa phân nhóm';
+  const primary = PRIMARY_DVKT_GROUPS.find(g => g.code === code);
+  if (primary) return primary.name;
+  if (EXTRA_DVKT_GROUP_NAMES[code]) return EXTRA_DVKT_GROUP_NAMES[code];
+  return `Nhóm ${code}`;
+}
+
 export interface RawDvktRecord {
   staffCode: string;
   role: ChamCongRole;
@@ -59,6 +101,7 @@ export interface RawDvktRecord {
   maLk: string;
   maKhoa: string;
   maNhom: string;
+  tenNhom: string;
   maDichVu: string;
   tenDichVu: string;
   soLuong: number;
@@ -76,6 +119,7 @@ export interface DvktServiceItem {
   maDichVu: string;
   tenDichVu: string;
   maNhom: string;
+  tenNhom: string;
   soLanThucHien: number; // Số dòng XML3 phát sinh
   tongSoLuong: number;   // Tổng cột SO_LUONG
   donGiaBv: number;
@@ -85,6 +129,17 @@ export interface DvktServiceItem {
   tongTienBhtt: number;
   tongTienBncct: number;
   tongTienBntt: number;
+}
+
+export interface DvktGroupSummary {
+  maNhom: string;
+  tenNhom: string;
+  soLoaiDvkt: number;
+  soLan: number;
+  tongSoLuong: number;
+  tongTienBv: number;
+  tongTienBh: number;
+  tongTienBhtt: number;
 }
 
 export interface StaffDvktReport {
@@ -105,11 +160,14 @@ export interface StaffDvktReport {
   tongTienBhtt: number;
   tongTienBncct: number;
   tongTienBntt: number;
+  groupSummaries: DvktGroupSummary[];
   services: DvktServiceItem[];
 }
 
 export interface DvktReportResult {
   staffReports: StaffDvktReport[];
+  groupSummaries: DvktGroupSummary[];
+  availableGroups: Array<{ code: string; name: string; count: number }>;
   grandTotals: {
     totalStaff: number;
     totalServiceTypes: number;
@@ -520,7 +578,8 @@ export function extractAttendanceEventsFromRows(
 
     const maLk = String(pickCol(row, ['MA_LK']) || '').trim();
     const maKhoa = String(pickCol(row, ['MA_KHOA']) || '').trim();
-    const maNhom = String(pickCol(row, ['MA_NHOM']) || '').trim();
+    const maNhom = normalizeDvktGroupCode(String(pickCol(row, ['MA_NHOM']) || ''));
+    const tenNhom = getDvktGroupName(maNhom);
     const maDichVu = String(pickCol(row, ['MA_DICH_VU', 'MA_VAT_TU']) || '').trim();
     const tenDichVu = String(pickCol(row, ['TEN_DICH_VU', 'TEN_VAT_TU']) || '').trim();
 
@@ -610,6 +669,7 @@ export function extractAttendanceEventsFromRows(
             maLk,
             maKhoa,
             maNhom,
+            tenNhom,
             maDichVu: maDichVu || '(Không mã)',
             tenDichVu: tenDichVu || maDichVu || '(Không tên)',
             soLuong,
@@ -634,6 +694,7 @@ export function extractAttendanceEventsFromRows(
             maLk,
             maKhoa,
             maNhom,
+            tenNhom,
             maDichVu: maDichVu || '(Không mã)',
             tenDichVu: tenDichVu || maDichVu || '(Không tên)',
             soLuong,
@@ -1200,14 +1261,55 @@ export function computeAttendanceReport(
   return { dailyRecords, staffSummaries, availableMonths };
 }
 
+function buildGroupSummariesFromServices(services: DvktServiceItem[]): DvktGroupSummary[] {
+  const gMap = new Map<string, DvktGroupSummary & { svcKeys: Set<string> }>();
+  for (const svc of services) {
+    const code = normalizeDvktGroupCode(svc.maNhom);
+    const name = svc.tenNhom || getDvktGroupName(code);
+    let g = gMap.get(code);
+    if (!g) {
+      g = {
+        maNhom: code,
+        tenNhom: name,
+        soLoaiDvkt: 0,
+        soLan: 0,
+        tongSoLuong: 0,
+        tongTienBv: 0,
+        tongTienBh: 0,
+        tongTienBhtt: 0,
+        svcKeys: new Set<string>(),
+      };
+      gMap.set(code, g);
+    }
+    g.svcKeys.add(`${svc.maDichVu}|${svc.tenDichVu}`);
+    g.soLoaiDvkt = g.svcKeys.size;
+    g.soLan += svc.soLanThucHien;
+    g.tongSoLuong = roundMoney2(g.tongSoLuong + svc.tongSoLuong);
+    g.tongTienBv = roundMoney2(g.tongTienBv + svc.tongTienBv);
+    g.tongTienBh = roundMoney2(g.tongTienBh + svc.tongTienBh);
+    g.tongTienBhtt = roundMoney2(g.tongTienBhtt + svc.tongTienBhtt);
+  }
+  return Array.from(gMap.values())
+    .map(({ svcKeys: _s, ...rest }) => rest)
+    .sort((a, b) => {
+      if (b.tongTienBh !== a.tongTienBh) return b.tongTienBh - a.tongTienBh;
+      return b.soLan - a.soLan;
+    });
+}
+
 /**
- * Thống kê số lượng DVKT & tổng tiền theo từng nhân viên (tách riêng theo vai trò NV thực hiện / BS chỉ định để không cộng đúp)
+ * Thống kê số lượng DVKT & tổng tiền theo từng nhân viên (hỗ trợ lọc theo nhóm DVKT, nhân sự, từ khóa)
  */
 export function computeDvktReport(
   dvktRecords: RawDvktRecord[],
   staffDirectory: StaffDirectoryItem[],
   role: ChamCongRole = 'NV_THUC_HIEN',
-  monthFilter?: string
+  monthFilter?: string,
+  options?: {
+    groupCodes?: string[];
+    staffCode?: string;
+    searchQuery?: string;
+  }
 ): DvktReportResult {
   const dirByCchn = new Map<string, StaffDirectoryItem>();
   for (const item of staffDirectory) {
@@ -1215,9 +1317,49 @@ export function computeDvktReport(
     if (key && !dirByCchn.has(key)) dirByCchn.set(key, item);
   }
 
-  const filtered = dvktRecords.filter(r => {
+  const baseForRoleAndMonth = dvktRecords.filter(r => {
     if (r.role !== role) return false;
     if (monthFilter && r.monthKey !== monthFilter) return false;
+    return true;
+  });
+
+  const availGroupCounts = new Map<string, number>();
+  for (const rec of baseForRoleAndMonth) {
+    const normCode = normalizeDvktGroupCode(rec.maNhom);
+    availGroupCounts.set(normCode, (availGroupCounts.get(normCode) || 0) + 1);
+  }
+
+  const primaryOrder = PRIMARY_DVKT_GROUPS.map(g => g.code);
+  const availableGroups = Array.from(availGroupCounts.entries())
+    .map(([code, count]) => ({
+      code,
+      name: getDvktGroupName(code),
+      count,
+    }))
+    .sort((a, b) => {
+      const ia = primaryOrder.indexOf(a.code);
+      const ib = primaryOrder.indexOf(b.code);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.code.localeCompare(b.code, undefined, { numeric: true });
+    });
+
+  const normalizedGroupFilter =
+    options?.groupCodes && options.groupCodes.length > 0
+      ? new Set(options.groupCodes.map(c => normalizeDvktGroupCode(c)))
+      : null;
+  const normalizedStaffFilter = options?.staffCode ? normalizeCchnKey(options.staffCode) : '';
+  const searchQ = (options?.searchQuery || '').trim().toLowerCase();
+
+  const filtered = baseForRoleAndMonth.filter(r => {
+    if (normalizedGroupFilter) {
+      const code = normalizeDvktGroupCode(r.maNhom);
+      if (!normalizedGroupFilter.has(code)) return false;
+    }
+    if (normalizedStaffFilter) {
+      if (normalizeCchnKey(r.staffCode) !== normalizedStaffFilter) return false;
+    }
     return true;
   });
 
@@ -1231,6 +1373,7 @@ export function computeDvktReport(
 
   const staffReports: StaffDvktReport[] = [];
   const allServiceTypeKeys = new Set<string>();
+  const allMatchedServices: DvktServiceItem[] = [];
   let totalExecutions = 0;
   let totalQuantity = 0;
   let totalTienBv = 0;
@@ -1242,25 +1385,19 @@ export function computeDvktReport(
     const deptSet = new Set<string>();
     const svcMap = new Map<string, DvktServiceItem>();
 
-    let stLan = 0;
-    let stSl = 0;
-    let stBv = 0;
-    let stBh = 0;
-    let stBhtt = 0;
-    let stBncct = 0;
-    let stBntt = 0;
-
     for (const r of recs) {
       if (r.maKhoa) deptSet.add(r.maKhoa);
-      const svcKey = `${r.maDichVu}|${r.tenDichVu}|${r.donGiaBh}`;
-      allServiceTypeKeys.add(`${r.maDichVu}|${r.tenDichVu}`);
+      const normNhom = normalizeDvktGroupCode(r.maNhom);
+      const tenNhom = r.tenNhom || getDvktGroupName(normNhom);
+      const svcKey = `${r.maDichVu}|${r.tenDichVu}|${normNhom}|${r.donGiaBh}`;
 
       let item = svcMap.get(svcKey);
       if (!item) {
         item = {
           maDichVu: r.maDichVu,
           tenDichVu: r.tenDichVu,
-          maNhom: r.maNhom,
+          maNhom: normNhom,
+          tenNhom,
           soLanThucHien: 0,
           tongSoLuong: 0,
           donGiaBv: r.donGiaBv,
@@ -1281,28 +1418,63 @@ export function computeDvktReport(
       item.tongTienBhtt = roundMoney2(item.tongTienBhtt + r.tienBhtt);
       item.tongTienBncct = roundMoney2(item.tongTienBncct + r.tienBncct);
       item.tongTienBntt = roundMoney2(item.tongTienBntt + r.tienBntt);
-
-      stLan += 1;
-      stSl = roundMoney2(stSl + r.soLuong);
-      stBv = roundMoney2(stBv + r.thanhTienBv);
-      stBh = roundMoney2(stBh + r.thanhTienBh);
-      stBhtt = roundMoney2(stBhtt + r.tienBhtt);
-      stBncct = roundMoney2(stBncct + r.tienBncct);
-      stBntt = roundMoney2(stBntt + r.tienBntt);
     }
 
-    const services = Array.from(svcMap.values()).sort((a, b) => {
+    const staffCode = dirInfo?.cchn || recs[0].staffCode;
+    const maNv = dirInfo?.maNv || '';
+    const staffName = dirInfo?.tenNhanVien || '';
+    const isDoctor = dirInfo ? dirInfo.isDoctor : role === 'BS_CHI_DINH';
+    const chucDanh = dirInfo?.chucDanh || (isDoctor ? 'Bác Sĩ' : 'Nhân viên');
+
+    let services = Array.from(svcMap.values()).sort((a, b) => {
       if (b.tongTienBh !== a.tongTienBh) return b.tongTienBh - a.tongTienBh;
       return b.soLanThucHien - a.soLanThucHien;
     });
 
-    const isDoctor = dirInfo ? dirInfo.isDoctor : role === 'BS_CHI_DINH';
+    if (searchQ) {
+      const staffMatch =
+        staffCode.toLowerCase().includes(searchQ) ||
+        staffName.toLowerCase().includes(searchQ) ||
+        maNv.toLowerCase().includes(searchQ) ||
+        chucDanh.toLowerCase().includes(searchQ);
+      if (!staffMatch) {
+        services = services.filter(
+          s =>
+            s.maDichVu.toLowerCase().includes(searchQ) ||
+            s.tenDichVu.toLowerCase().includes(searchQ) ||
+            s.maNhom.toLowerCase().includes(searchQ) ||
+            s.tenNhom.toLowerCase().includes(searchQ)
+        );
+        if (services.length === 0) continue;
+      }
+    }
+
+    let stLan = 0;
+    let stSl = 0;
+    let stBv = 0;
+    let stBh = 0;
+    let stBhtt = 0;
+    let stBncct = 0;
+    let stBntt = 0;
+    for (const s of services) {
+      allServiceTypeKeys.add(`${s.maDichVu}|${s.tenDichVu}`);
+      allMatchedServices.push(s);
+      stLan += s.soLanThucHien;
+      stSl = roundMoney2(stSl + s.tongSoLuong);
+      stBv = roundMoney2(stBv + s.tongTienBv);
+      stBh = roundMoney2(stBh + s.tongTienBh);
+      stBhtt = roundMoney2(stBhtt + s.tongTienBhtt);
+      stBncct = roundMoney2(stBncct + s.tongTienBncct);
+      stBntt = roundMoney2(stBntt + s.tongTienBntt);
+    }
+
+    const groupSummaries = buildGroupSummariesFromServices(services);
 
     staffReports.push({
-      staffCode: dirInfo?.cchn || recs[0].staffCode,
-      maNv: dirInfo?.maNv || '',
-      staffName: dirInfo?.tenNhanVien || '',
-      chucDanh: dirInfo?.chucDanh || (isDoctor ? 'Bác Sĩ' : 'Nhân viên'),
+      staffCode,
+      maNv,
+      staffName,
+      chucDanh,
       chucVu: dirInfo?.chucVu || '',
       isDoctor,
       inDirectory: Boolean(dirInfo),
@@ -1316,6 +1488,7 @@ export function computeDvktReport(
       tongTienBhtt: stBhtt,
       tongTienBncct: stBncct,
       tongTienBntt: stBntt,
+      groupSummaries,
       services,
     });
 
@@ -1331,8 +1504,12 @@ export function computeDvktReport(
     return a.staffCode.localeCompare(b.staffCode);
   });
 
+  const overallGroupSummaries = buildGroupSummariesFromServices(allMatchedServices);
+
   return {
     staffReports,
+    groupSummaries: overallGroupSummaries,
+    availableGroups,
     grandTotals: {
       totalStaff: staffReports.length,
       totalServiceTypes: allServiceTypeKeys.size,
@@ -1346,7 +1523,7 @@ export function computeDvktReport(
 }
 
 /**
- * Helper tạo sheet ExcelJS báo cáo chi tiết DVKT & thành tiền theo từng nhân viên
+ * Helper tạo sheet ExcelJS bảng chi tiết DVKT & thành tiền (dạng bảng phẳng chuẩn Excel, bật AutoFilter & SUBTOTAL tự cộng lại khi lọc theo BS hoặc Nhóm)
  */
 function addDvktReportSheet(
   wb: ExcelJS.Workbook,
@@ -1370,7 +1547,8 @@ function addDvktReportSheet(
     'Chức danh / Bác sĩ',
     'Mã DVKT',
     'Tên dịch vụ kỹ thuật',
-    'Nhóm',
+    'Mã nhóm',
+    'Tên nhóm DVKT',
     'Số lần',
     'Tổng SL',
     'Đơn giá BV',
@@ -1407,7 +1585,8 @@ function addDvktReportSheet(
   let stt = 0;
   const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
 
-  for (const st of report.staffReports) {
+  report.staffReports.forEach((st, staffIdx) => {
+    const rowBgHex = staffIdx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
     for (const svc of st.services) {
       stt++;
       const row = ws.getRow(rowIdx++);
@@ -1420,7 +1599,8 @@ function addDvktReportSheet(
         st.chucDanh || '',
         svc.maDichVu,
         svc.tenDichVu,
-        svc.maNhom,
+        svc.maNhom || '',
+        svc.tenNhom || getDvktGroupName(svc.maNhom),
         svc.soLanThucHien,
         svc.tongSoLuong,
         svc.donGiaBv,
@@ -1432,11 +1612,12 @@ function addDvktReportSheet(
       vals.forEach((v, i) => {
         const c = row.getCell(i + 1);
         c.value = v;
-        c.font = { name: 'Times New Roman', size: 10, bold: i === 1 || i === 3 };
+        c.font = { name: 'Times New Roman', size: 10, bold: i === 1 || i === 3 || i === 8 };
+        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBgHex } };
         c.border = thinBorder;
-        if ([1, 3, 4, 6].includes(i)) {
+        if ([1, 3, 4, 6, 8].includes(i)) {
           c.alignment = { horizontal: 'left', vertical: 'middle', wrapText: i === 6 };
-        } else if (i >= 10) {
+        } else if (i >= 11) {
           c.alignment = { horizontal: 'right', vertical: 'middle' };
           c.numFmt = moneyFmt(Number(v));
         } else {
@@ -1444,51 +1625,27 @@ function addDvktReportSheet(
         }
       });
     }
+  });
 
-    // Dòng cộng từng nhân viên
-    const subRow = ws.getRow(rowIdx++);
-    subRow.height = 22;
-    const subLabel = `Cộng: ${st.staffName ? `${st.staffName} (${st.staffCode})` : st.staffCode} — ${st.tongSoLoaiDvkt} loại DVKT`;
-    const subVals = [
-      '',
-      subLabel,
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      st.tongSoLan,
-      st.tongSoLuong,
-      '',
-      '',
-      st.tongTienBv,
-      st.tongTienBh,
-      st.tongTienBhtt,
-    ];
-    ws.mergeCells(subRow.number, 2, subRow.number, 8);
-    subVals.forEach((v, i) => {
-      const c = subRow.getCell(i + 1);
-      if (i < 2 || i >= 8) c.value = v;
-      c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: '0F172A' } };
-      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'EFF6FF' } };
-      c.border = thinBorder;
-      if (i === 1) c.alignment = { horizontal: 'left', vertical: 'middle' };
-      else if (i >= 12) {
-        c.alignment = { horizontal: 'right', vertical: 'middle' };
-        c.numFmt = moneyFmt(Number(v));
-      } else {
-        c.alignment = { horizontal: 'center', vertical: 'middle' };
-      }
-    });
+  const lastDataRow = rowIdx - 1;
+  if (lastDataRow >= 5) {
+    ws.autoFilter = {
+      from: { row: 4, column: 1 },
+      to: { row: lastDataRow, column: headers.length },
+    };
   }
 
-  // Dòng TỔNG CỘNG TOÀN BẢNG
+  // Dòng TỔNG CỘNG dùng SUBTOTAL(9, ...) để khi Filter theo BS/Nhóm trong Excel tự động cộng chính xác
   const grandRow = ws.getRow(rowIdx++);
   grandRow.height = 25;
-  ws.mergeCells(grandRow.number, 1, grandRow.number, 8);
-  const gVals = [
-    `TỔNG CỘNG TOÀN BẢNG (${report.grandTotals.totalStaff} nhân sự • ${report.grandTotals.totalServiceTypes} loại DVKT)`,
+  ws.mergeCells(grandRow.number, 1, grandRow.number, 9);
+
+  const hasData = lastDataRow >= 5;
+  const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
+    hasData ? { formula: `SUBTOTAL(9,${colLetter}5:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
+
+  const gVals: Array<ExcelJS.CellValue> = [
+    `TỔNG CỘNG (tự động tính lại khi Filter • ${report.grandTotals.totalStaff} nhân sự • ${report.grandTotals.totalServiceTypes} loại DVKT)`,
     '',
     '',
     '',
@@ -1496,24 +1653,27 @@ function addDvktReportSheet(
     '',
     '',
     '',
-    report.grandTotals.totalExecutions,
-    report.grandTotals.totalQuantity,
+    '',
+    subCell('J', report.grandTotals.totalExecutions),
+    subCell('K', report.grandTotals.totalQuantity),
     '',
     '',
-    report.grandTotals.totalTienBv,
-    report.grandTotals.totalTienBh,
-    report.grandTotals.totalTienBhtt,
+    subCell('N', report.grandTotals.totalTienBv),
+    subCell('O', report.grandTotals.totalTienBh),
+    subCell('P', report.grandTotals.totalTienBhtt),
   ];
+
   gVals.forEach((v, i) => {
     const c = grandRow.getCell(i + 1);
-    if (i === 0 || i >= 8) c.value = v;
+    if (i === 0 || i >= 9) c.value = v;
     c.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
     c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
     c.border = thinBorder;
     if (i === 0) c.alignment = { horizontal: 'center', vertical: 'middle' };
-    else if (i >= 12) {
+    else if (i >= 13) {
       c.alignment = { horizontal: 'right', vertical: 'middle' };
-      c.numFmt = moneyFmt(Number(v));
+      const numPreview = i === 13 ? report.grandTotals.totalTienBv : i === 14 ? report.grandTotals.totalTienBh : report.grandTotals.totalTienBhtt;
+      c.numFmt = moneyFmt(numPreview);
     } else {
       c.alignment = { horizontal: 'center', vertical: 'middle' };
     }
@@ -1526,7 +1686,167 @@ function addDvktReportSheet(
   ws.getCell(fRow, headers.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
   ws.getCell(fRow, headers.length - 4).alignment = { horizontal: 'center' };
 
-  [5, 20, 12, 24, 20, 16, 42, 8, 9, 9, 14, 14, 16, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  [5, 20, 12, 24, 20, 16, 40, 9, 22, 9, 9, 14, 14, 16, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+}
+
+/**
+ * Helper tạo sheet ExcelJS tổng hợp tiền & số lượt theo TỪNG NHÂN SỰ x TỪNG NHÓM DVKT (bật AutoFilter & SUBTOTAL)
+ */
+function addDvktGroupSummarySheet(
+  wb: ExcelJS.Workbook,
+  sheetName: string,
+  title: string,
+  subtitle: string,
+  report: DvktReportResult,
+  roleLabel: string,
+  headerColorHex: string,
+  realTime: ReturnType<typeof formatRealDateTime>,
+  thinBorder: Partial<ExcelJS.Borders>
+): void {
+  const ws = wb.addWorksheet(sheetName, {
+    views: [{ state: 'frozen', ySplit: 4 }],
+  });
+
+  const headers = [
+    'STT',
+    'Chứng chỉ hành nghề',
+    'Mã NV',
+    'Tên nhân viên',
+    'Chức danh / Bác sĩ',
+    'Vai trò (XML3)',
+    'Mã nhóm',
+    'Tên nhóm DVKT',
+    'Số loại DVKT',
+    'Số lần',
+    'Tổng SL',
+    'Thành tiền BV',
+    'Thành tiền BH',
+    'BH thanh toán (T_BHTT)',
+  ];
+
+  ws.mergeCells(1, 1, 1, headers.length);
+  ws.getCell(1, 1).value = title;
+  ws.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: headerColorHex } };
+  ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 24;
+
+  ws.mergeCells(2, 1, 2, headers.length);
+  ws.getCell(2, 1).value = subtitle;
+  ws.getCell(2, 1).font = { name: 'Times New Roman', size: 10, italic: true, color: { argb: '475569' } };
+  ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(2).height = 18;
+
+  const hRow = ws.getRow(4);
+  hRow.height = 24;
+  headers.forEach((h, i) => {
+    const c = hRow.getCell(i + 1);
+    c.value = h;
+    c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = thinBorder;
+  });
+
+  let rowIdx = 5;
+  let stt = 0;
+  const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
+
+  report.staffReports.forEach((st, staffIdx) => {
+    const rowBgHex = staffIdx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
+    for (const grp of st.groupSummaries) {
+      stt++;
+      const row = ws.getRow(rowIdx++);
+      row.height = 21;
+      const vals = [
+        stt,
+        st.staffCode,
+        st.maNv || '',
+        st.staffName || '',
+        st.chucDanh || '',
+        roleLabel,
+        grp.maNhom || '',
+        grp.tenNhom,
+        grp.soLoaiDvkt,
+        grp.soLan,
+        grp.tongSoLuong,
+        grp.tongTienBv,
+        grp.tongTienBh,
+        grp.tongTienBhtt,
+      ];
+      vals.forEach((v, i) => {
+        const c = row.getCell(i + 1);
+        c.value = v;
+        c.font = { name: 'Times New Roman', size: 10, bold: i === 1 || i === 3 || i === 7 };
+        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBgHex } };
+        c.border = thinBorder;
+        if ([1, 3, 4, 5, 7].includes(i)) {
+          c.alignment = { horizontal: 'left', vertical: 'middle' };
+        } else if (i >= 11) {
+          c.alignment = { horizontal: 'right', vertical: 'middle' };
+          c.numFmt = moneyFmt(Number(v));
+        } else {
+          c.alignment = { horizontal: 'center', vertical: 'middle' };
+        }
+      });
+    }
+  });
+
+  const lastDataRow = rowIdx - 1;
+  if (lastDataRow >= 5) {
+    ws.autoFilter = {
+      from: { row: 4, column: 1 },
+      to: { row: lastDataRow, column: headers.length },
+    };
+  }
+
+  const grandRow = ws.getRow(rowIdx++);
+  grandRow.height = 25;
+  ws.mergeCells(grandRow.number, 1, grandRow.number, 8);
+
+  const hasData = lastDataRow >= 5;
+  const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
+    hasData ? { formula: `SUBTOTAL(9,${colLetter}5:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
+
+  const gVals: Array<ExcelJS.CellValue> = [
+    `TỔNG CỘNG THEO NHÓM (tự động tính lại khi Filter • ${report.grandTotals.totalStaff} nhân sự)`,
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    subCell('J', report.grandTotals.totalExecutions),
+    subCell('K', report.grandTotals.totalQuantity),
+    subCell('L', report.grandTotals.totalTienBv),
+    subCell('M', report.grandTotals.totalTienBh),
+    subCell('N', report.grandTotals.totalTienBhtt),
+  ];
+
+  gVals.forEach((v, i) => {
+    const c = grandRow.getCell(i + 1);
+    if (i === 0 || i >= 9) c.value = v;
+    c.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+    c.border = thinBorder;
+    if (i === 0) c.alignment = { horizontal: 'center', vertical: 'middle' };
+    else if (i >= 11) {
+      c.alignment = { horizontal: 'right', vertical: 'middle' };
+      const numPreview = i === 11 ? report.grandTotals.totalTienBv : i === 12 ? report.grandTotals.totalTienBh : report.grandTotals.totalTienBhtt;
+      c.numFmt = moneyFmt(numPreview);
+    } else {
+      c.alignment = { horizontal: 'center', vertical: 'middle' };
+    }
+  });
+
+  const fRow = rowIdx + 1;
+  ws.mergeCells(fRow, headers.length - 4, fRow, headers.length);
+  ws.getCell(fRow, headers.length - 4).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
+  ws.getCell(fRow, headers.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
+  ws.getCell(fRow, headers.length - 4).alignment = { horizontal: 'center' };
+
+  [5, 20, 12, 24, 20, 18, 9, 24, 12, 10, 10, 16, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
 }
 
 /**
@@ -2141,7 +2461,7 @@ export function buildChamCongWorkbook(params: {
     [5, 14, 26, 18, 14, 22, 16, 22, 22].forEach((w, i) => (ws7.getColumn(i + 1).width = w));
   }
 
-  // SHEET 8 & 9: THỐNG KÊ SỐ LƯỢNG & THÀNH TIỀN DVKT (nếu có dữ liệu DVKT)
+  // SHEET 8 - 11: THỐNG KÊ SỐ LƯỢNG, NHÓM & THÀNH TIỀN DVKT (có AutoFilter + SUBTOTAL trong Excel)
   if (dvktRecords.length > 0) {
     const dvktNv = computeDvktReport(dvktRecords, staffDirectory, 'NV_THUC_HIEN', monthKey || undefined);
     const dvktBs = computeDvktReport(dvktRecords, staffDirectory, 'BS_CHI_DINH', monthKey || undefined);
@@ -2150,7 +2470,7 @@ export function buildChamCongWorkbook(params: {
       wb,
       '8_DVKT_NV_ThucHien',
       `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT THEO NHÂN VIÊN THỰC HIỆN — THÁNG ${mmPad}/${yearNum}`,
-      `Phạm vi: NHÂN VIÊN THỰC HIỆN (NGUOI_THUC_HIEN)  •  Thời gian xuất: ${realTime.fullDateTime}`,
+      `Phạm vi: NHÂN VIÊN THỰC HIỆN (NGUOI_THUC_HIEN)  •  Dùng nút lọc ở dòng tiêu đề để lọc BS/NV hoặc Nhóm DVKT  •  Xuất: ${realTime.fullDateTime}`,
       dvktNv,
       '6D28D9',
       realTime,
@@ -2161,9 +2481,32 @@ export function buildChamCongWorkbook(params: {
       wb,
       '9_DVKT_BS_ChiDinh',
       `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT THEO BÁC SĨ CHỈ ĐỊNH — THÁNG ${mmPad}/${yearNum}`,
-      `Phạm vi: BÁC SĨ CHỈ ĐỊNH (MA_BAC_SI)  •  Thời gian xuất: ${realTime.fullDateTime}`,
+      `Phạm vi: BÁC SĨ CHỈ ĐỊNH (MA_BAC_SI)  •  Dùng nút lọc ở dòng tiêu đề để lọc BS hoặc Nhóm DVKT  •  Xuất: ${realTime.fullDateTime}`,
       dvktBs,
       '1E40AF',
+      realTime,
+      thinBorder
+    );
+
+    addDvktGroupSummarySheet(
+      wb,
+      '10_TongHop_Nhom_NV',
+      `TỔNG HỢP TIỀN THEO NHÓM DVKT (NHÂN VIÊN THỰC HIỆN) — THÁNG ${mmPad}/${yearNum}`,
+      `Phạm vi: NHÂN VIÊN THỰC HIỆN theo từng nhóm DVKT  •  Hỗ trợ AutoFilter  •  Xuất: ${realTime.fullDateTime}`,
+      dvktNv,
+      'NV thực hiện',
+      '0F766E',
+      realTime,
+      thinBorder
+    );
+
+    addDvktGroupSummarySheet(
+      wb,
+      '11_TongHop_Nhom_BS',
+      `TỔNG HỢP TIỀN THEO NHÓM DVKT (BÁC SĨ CHỈ ĐỊNH) — THÁNG ${mmPad}/${yearNum}`,
+      `Phạm vi: BÁC SĨ CHỈ ĐỊNH theo từng nhóm DVKT  •  Hỗ trợ AutoFilter  •  Xuất: ${realTime.fullDateTime}`,
+      dvktBs,
+      '0369A1',
       realTime,
       thinBorder
     );
@@ -2198,14 +2541,26 @@ export async function exportChamCongWorkbook(params: {
 }
 
 /**
- * Xuất riêng file Excel Báo cáo Thống kê DVKT & Tiền theo nhân viên (2 sheet chi tiết + 1 sheet tổng hợp)
+ * Tạo Workbook Excel Báo cáo Thống kê DVKT & Tiền theo nhân viên / nhóm DVKT (hỗ trợ xuất toàn bộ hoặc xuất theo bộ lọc tùy chọn)
  */
-export async function exportDvktReportWorkbook(params: {
+export function buildDvktReportWorkbook(params: {
   dvktRecords: RawDvktRecord[];
   staffDirectory: StaffDirectoryItem[];
   monthKey: string;
-}): Promise<void> {
-  const { dvktRecords, staffDirectory, monthKey } = params;
+  roleFilter?: ChamCongRole | 'ALL';
+  groupCodes?: string[];
+  staffCode?: string;
+  searchQuery?: string;
+}): { wb: ExcelJS.Workbook; fileName: string; sheetNames: string[] } {
+  const {
+    dvktRecords,
+    staffDirectory,
+    monthKey,
+    roleFilter = 'ALL',
+    groupCodes,
+    staffCode,
+    searchQuery,
+  } = params;
   const now = new Date();
   const realTime = formatRealDateTime(now);
   const [yearNum, monthNum] = monthKey
@@ -2224,31 +2579,111 @@ export async function exportDvktReportWorkbook(params: {
     right: { style: 'thin', color: { argb: 'CBD5E1' } },
   };
 
-  const dvktNv = computeDvktReport(dvktRecords, staffDirectory, 'NV_THUC_HIEN', monthKey || undefined);
-  const dvktBs = computeDvktReport(dvktRecords, staffDirectory, 'BS_CHI_DINH', monthKey || undefined);
+  const filterOpts = { groupCodes, staffCode, searchQuery };
+  const filterParts: string[] = [];
+  if (groupCodes && groupCodes.length > 0) {
+    filterParts.push(
+      `Nhóm: ${groupCodes.map(c => `${normalizeDvktGroupCode(c)} (${getDvktGroupName(c)})`).join(', ')}`
+    );
+  }
+  if (staffCode) {
+    const dirMatch = staffDirectory.find(
+      s => normalizeCchnKey(s.cchn) === normalizeCchnKey(staffCode)
+    );
+    filterParts.push(
+      `Nhân sự: ${dirMatch?.tenNhanVien ? `${dirMatch.tenNhanVien} (${staffCode})` : staffCode}`
+    );
+  }
+  if (searchQuery && searchQuery.trim()) {
+    filterParts.push(`Từ khóa: "${searchQuery.trim()}"`);
+  }
+  const hasCustomFilter = filterParts.length > 0 || roleFilter !== 'ALL';
+  const filterDesc =
+    filterParts.length > 0
+      ? `Bộ lọc: ${filterParts.join(' | ')}`
+      : 'Toàn bộ nhóm DVKT & nhân sự (dùng AutoFilter dòng 4 để lọc tùy chọn)';
 
-  addDvktReportSheet(
-    wb,
-    '1_DVKT_NV_ThucHien',
-    `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT THEO NHÂN VIÊN THỰC HIỆN — THÁNG ${mmPad}/${yearNum}`,
-    `Phạm vi: NHÂN VIÊN THỰC HIỆN (NGUOI_THUC_HIEN)  •  Thời gian xuất: ${realTime.fullDateTime}`,
-    dvktNv,
-    '6D28D9',
-    realTime,
-    thinBorder
-  );
+  if (roleFilter === 'NV_THUC_HIEN' || roleFilter === 'ALL') {
+    const dvktNv = computeDvktReport(
+      dvktRecords,
+      staffDirectory,
+      'NV_THUC_HIEN',
+      monthKey || undefined,
+      filterOpts
+    );
+    addDvktReportSheet(
+      wb,
+      '1_DVKT_NV_ThucHien',
+      `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT — NHÂN VIÊN THỰC HIỆN — THÁNG ${mmPad}/${yearNum}`,
+      `${filterDesc}  •  Thời gian xuất: ${realTime.fullDateTime}`,
+      dvktNv,
+      '6D28D9',
+      realTime,
+      thinBorder
+    );
+    addDvktGroupSummarySheet(
+      wb,
+      roleFilter === 'ALL' ? '2_TongHop_Nhom_NV' : '2_TongHop_TheoNhom',
+      `TỔNG HỢP TIỀN THEO NHÓM DVKT — NHÂN VIÊN THỰC HIỆN — THÁNG ${mmPad}/${yearNum}`,
+      `${filterDesc}  •  Thời gian xuất: ${realTime.fullDateTime}`,
+      dvktNv,
+      'NV thực hiện',
+      '0F766E',
+      realTime,
+      thinBorder
+    );
+  }
 
-  addDvktReportSheet(
-    wb,
-    '2_DVKT_BS_ChiDinh',
-    `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT THEO BÁC SĨ CHỈ ĐỊNH — THÁNG ${mmPad}/${yearNum}`,
-    `Phạm vi: BÁC SĨ CHỈ ĐỊNH (MA_BAC_SI)  •  Thời gian xuất: ${realTime.fullDateTime}`,
-    dvktBs,
-    '1E40AF',
-    realTime,
-    thinBorder
-  );
+  if (roleFilter === 'BS_CHI_DINH' || roleFilter === 'ALL') {
+    const dvktBs = computeDvktReport(
+      dvktRecords,
+      staffDirectory,
+      'BS_CHI_DINH',
+      monthKey || undefined,
+      filterOpts
+    );
+    addDvktReportSheet(
+      wb,
+      roleFilter === 'ALL' ? '3_DVKT_BS_ChiDinh' : '1_DVKT_BS_ChiDinh',
+      `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT — BÁC SĨ CHỈ ĐỊNH — THÁNG ${mmPad}/${yearNum}`,
+      `${filterDesc}  •  Thời gian xuất: ${realTime.fullDateTime}`,
+      dvktBs,
+      '1E40AF',
+      realTime,
+      thinBorder
+    );
+    addDvktGroupSummarySheet(
+      wb,
+      roleFilter === 'ALL' ? '4_TongHop_Nhom_BS' : '2_TongHop_TheoNhom',
+      `TỔNG HỢP TIỀN THEO NHÓM DVKT — BÁC SĨ CHỈ ĐỊNH — THÁNG ${mmPad}/${yearNum}`,
+      `${filterDesc}  •  Thời gian xuất: ${realTime.fullDateTime}`,
+      dvktBs,
+      'BS chỉ định',
+      '0369A1',
+      realTime,
+      thinBorder
+    );
+  }
 
+  const prefix = hasCustomFilter ? 'BaoCao_DVKT_Loc' : 'BaoCao_DVKT_XML3';
+  const fileName = `${prefix}_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
+  const sheetNames = wb.worksheets.map(s => s.name);
+  return { wb, fileName, sheetNames };
+}
+
+/**
+ * Xuất riêng file Excel Báo cáo Thống kê DVKT & Tiền theo nhân viên / nhóm DVKT (hỗ trợ xuất theo bộ lọc tùy chọn)
+ */
+export async function exportDvktReportWorkbook(params: {
+  dvktRecords: RawDvktRecord[];
+  staffDirectory: StaffDirectoryItem[];
+  monthKey: string;
+  roleFilter?: ChamCongRole | 'ALL';
+  groupCodes?: string[];
+  staffCode?: string;
+  searchQuery?: string;
+}): Promise<void> {
+  const { wb, fileName } = buildDvktReportWorkbook(params);
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -2256,7 +2691,7 @@ export async function exportDvktReportWorkbook(params: {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `BaoCao_DVKT_XML3_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
