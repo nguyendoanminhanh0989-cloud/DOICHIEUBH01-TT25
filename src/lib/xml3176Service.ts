@@ -558,24 +558,46 @@ export interface Xml3176ParsedDoc {
 }
 
 /**
- * Giải mã Base64 sang chuỗi UTF-8 an toàn
+ * Giải mã Base64 sang chuỗi UTF-8 an toàn (hỗ trợ cả CDATA, HTML entity & double-base64)
  */
 export function decodeBase64Utf8(b64: string): string {
-  const clean = (b64 || '').replace(/\s+/g, '');
-  if (!clean) return '';
-  if (clean.startsWith('<')) return b64.trim();
-  try {
-    const binary = atob(clean);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    const decoded = new TextDecoder('utf-8').decode(bytes);
-    return decoded.replace(/^\uFEFF/, '');
-  } catch (err) {
-    console.warn('decodeBase64Utf8 fallback:', err);
-    return b64;
+  let raw = (b64 || '').trim();
+  if (!raw) return '';
+  const cdataMatch = raw.match(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i);
+  if (cdataMatch) {
+    raw = cdataMatch[1].trim();
   }
+  if (!raw) return '';
+  if (raw.startsWith('&lt;')) {
+    return unescapeXmlText(raw).replace(/^\uFEFF/, '');
+  }
+  const clean = raw.replace(/\s+/g, '');
+  if (clean.startsWith('<')) return raw.replace(/^\uFEFF/, '');
+  const tryDecodeOnce = (input: string): string | null => {
+    try {
+      const binary = atob(input);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '');
+    } catch {
+      return null;
+    }
+  };
+  const decoded = tryDecodeOnce(clean);
+  if (decoded === null) {
+    console.warn('decodeBase64Utf8 fallback: invalid base64');
+    return raw;
+  }
+  const trimmedDecoded = decoded.trim();
+  if (trimmedDecoded && !trimmedDecoded.startsWith('<')) {
+    const secondPass = tryDecodeOnce(trimmedDecoded.replace(/\s+/g, ''));
+    if (secondPass && secondPass.trim().startsWith('<')) {
+      return secondPass;
+    }
+  }
+  return decoded;
 }
 
 /**
@@ -664,16 +686,20 @@ function parseInnerFileHosoXml(
   rows: Xml3176Row[];
 } {
   const meta = XML3176_TABLES.find(t => t.id === tableId) || XML3176_TABLES[0];
-  const declMatch = decodedXml.match(/^\s*(<\?xml[^>]*\?>)/);
+  const cleanDecoded = decodedXml.replace(/^\uFEFF/, '');
+  const declMatch = cleanDecoded.match(/^\s*(<\?xml[^>]*\?>)/i);
   const hasXmlDeclaration = Boolean(declMatch);
   const xmlDeclaration = declMatch ? declMatch[1] : '';
-  const body = decodedXml.replace(/^\s*<\?xml[^>]*\?>\s*/, '').trim();
+  const body = cleanDecoded
+    .replace(/^\s*<\?xml[^>]*\?>\s*/i, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .trim();
 
-  const rootMatch = body.match(/^<([A-Za-z0-9_]+)(?:\s+[^>]*)?>([\s\S]*?)<\/\1>\s*$/);
+  const rootMatch = body.match(/^<([A-Za-z0-9_:-]+)(?:\s+[^>]*)?>([\s\S]*?)<\/\1>\s*$/i);
   const rootTag = rootMatch ? rootMatch[1] : meta.rootTag;
   const rootInner = rootMatch ? rootMatch[2] : body;
 
-  const dsachMatch = rootInner.match(/^\s*<(DSACH_[A-Za-z0-9_]+)(?:\s+[^>]*)?>([\s\S]*?)<\/\1>\s*$/);
+  const dsachMatch = rootInner.match(/<((?:[A-Za-z0-9_-]+:)?DSACH_[A-Za-z0-9_]+)(?:\s+[^>]*)?>([\s\S]*?)<\/\1>/i);
   let listTag: string | undefined = meta.listTag;
   let itemTag: string | undefined = meta.itemTag;
   const rows: Xml3176Row[] = [];
@@ -681,10 +707,11 @@ function parseInnerFileHosoXml(
   if (dsachMatch) {
     listTag = dsachMatch[1];
     const listInner = dsachMatch[2];
-    const firstItemMatch = listInner.match(/<([A-Za-z0-9_]+)(?:\s+[^>]*)?>/);
+    const firstItemMatch = listInner.match(/<([A-Za-z0-9_:-]+)(?:\s+[^>]*)?>/);
     itemTag = firstItemMatch ? firstItemMatch[1] : meta.itemTag;
     if (itemTag) {
-      const itemRegex = new RegExp(`<${itemTag}(?:\\s+[^>]*)?>([\\s\\S]*?)<\\/${itemTag}>`, 'g');
+      const escapedItemTag = itemTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const itemRegex = new RegExp(`<${escapedItemTag}(?:\\s+[^>]*)?>([\\s\\S]*?)<\\/${escapedItemTag}>`, 'gi');
       let m: RegExpExecArray | null;
       let itemIdx = 0;
       while ((m = itemRegex.exec(listInner)) !== null) {
@@ -703,6 +730,26 @@ function parseInnerFileHosoXml(
         });
         itemIdx++;
       }
+    }
+  } else if (meta.itemTag && new RegExp(`<${meta.itemTag}(?:\\s+[^>]*)?>`, 'i').test(rootInner)) {
+    const itemRegex = new RegExp(`<${meta.itemTag}(?:\\s+[^>]*)?>([\\s\\S]*?)<\\/${meta.itemTag}>`, 'gi');
+    let m: RegExpExecArray | null;
+    let itemIdx = 0;
+    while ((m = itemRegex.exec(rootInner)) !== null) {
+      const parsed = parseRecordBlock(m[1]);
+      rows.push({
+        rowId: `${tableId}-H${hosoIndex}-F${fileHosoIndex}-R${itemIdx}`,
+        hosoIndex,
+        fileHosoIndex,
+        itemIndex: itemIdx,
+        tableId,
+        maLk: parsed.fields.MA_LK || '',
+        hoTen: parsed.fields.HO_TEN || parsed.fields.HOTEN_NND || '',
+        fields: parsed.fields,
+        fieldOrder: parsed.fieldOrder,
+        cdataTags: parsed.cdataTags,
+      });
+      itemIdx++;
     }
   } else {
     const parsed = parseRecordBlock(rootInner);
@@ -1164,14 +1211,21 @@ export function parseXml3176(xmlContent: string, fileName = 'HOSO_3176.xml'): Xm
   const hosoFiles: Xml3176FileHosoNode[][] = [];
   const hosoSignStates: Record<number, Xml3176HosoSignState> = {};
 
-  const hosoRegex = /<HOSO(?:\s+[^>]*)?>([\s\S]*?)<\/HOSO>/gi;
+  const hosoRegex = /<(?:[A-Za-z0-9_-]+:)?HOSO(?:\s+[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z0-9_-]+:)?HOSO>/gi;
+  const hosoBlocks: string[] = [];
   let hosoMatch: RegExpExecArray | null;
+  while ((hosoMatch = hosoRegex.exec(cleanXml)) !== null) {
+    hosoBlocks.push(hosoMatch[1]);
+  }
+  if (hosoBlocks.length === 0 && /<(?:[A-Za-z0-9_-]+:)?FILEHOSO(?:\s+[^>]*)?>/i.test(cleanXml)) {
+    hosoBlocks.push(cleanXml);
+  }
+
   let hosoIdx = 0;
 
-  while ((hosoMatch = hosoRegex.exec(cleanXml)) !== null) {
-    const hosoInner = hosoMatch[1];
+  for (const hosoInner of hosoBlocks) {
     const fileNodesForHoso: Xml3176FileHosoNode[] = [];
-    const fileRegex = /<FILEHOSO(?:\s+[^>]*)?>([\s\S]*?)<\/FILEHOSO>/gi;
+    const fileRegex = /<(?:[A-Za-z0-9_-]+:)?FILEHOSO(?:\s+[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z0-9_-]+:)?FILEHOSO>/gi;
     let fileMatch: RegExpExecArray | null;
     let fileIdx = 0;
 
@@ -1180,10 +1234,14 @@ export function parseXml3176(xmlContent: string, fileName = 'HOSO_3176.xml'): Xm
 
     while ((fileMatch = fileRegex.exec(hosoInner)) !== null) {
       const fileInner = fileMatch[1];
-      const loaiMatch = fileInner.match(/<LOAIHOSO>([\s\S]*?)<\/LOAIHOSO>/i);
-      const noiDungMatch = fileInner.match(/<NOIDUNGFILE>([\s\S]*?)<\/NOIDUNGFILE>/i);
+      const loaiMatch = fileInner.match(/<(?:[A-Za-z0-9_-]+:)?LOAIHOSO(?:\s+[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z0-9_-]+:)?LOAIHOSO>/i);
+      const noiDungMatch = fileInner.match(/<(?:[A-Za-z0-9_-]+:)?NOIDUNGFILE(?:\s+[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z0-9_-]+:)?NOIDUNGFILE>/i);
 
-      const rawLoai = (loaiMatch ? loaiMatch[1].trim().toUpperCase() : 'XML1') as Xml3176TableId;
+      const rawLoaiText = (loaiMatch ? loaiMatch[1] : 'XML1')
+        .replace(/^[\s]*<!\[CDATA\[([\s\S]*?)\]\]>[\s]*$/i, '$1')
+        .trim()
+        .toUpperCase();
+      const rawLoai = (rawLoaiText || 'XML1') as Xml3176TableId;
       const validLoai: Xml3176TableId = XML3176_TABLES.some(t => t.id === rawLoai) ? rawLoai : 'XML1';
       const originalBase64 = noiDungMatch ? noiDungMatch[1].trim() : '';
       const decodedXml = decodeBase64Utf8(originalBase64);

@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
-import { parseXml3176, XmlStandardVersion } from './xml3176Service';
+import { decodeBase64Utf8, parseXml3176, XmlStandardVersion } from './xml3176Service';
 
 export type ChamCongRole = 'BS_CHI_DINH' | 'NV_THUC_HIEN';
 export type ChamCongRoleFilter = 'ALL' | 'BS_CHI_DINH' | 'NV_THUC_HIEN';
@@ -919,19 +919,12 @@ export function extractAttendanceEventsFromRows(
 
     const isDrugRow = Boolean((maThuoc || tenThuoc) && !tenDichVu);
 
-    const soLuongCell = pickCol(row, ['SO_LUONG']);
-    const hasSoLuong = String(soLuongCell).trim() !== '';
-    const soLuong = hasSoLuong ? parseMoneyNumber(soLuongCell) : isDrugRow ? 0 : 1;
+    // Lấy TRỰC TIẾP đúng số liệu từ các cột Excel / XML (tuyệt đối KHÔNG tự nhân soLuong * donGia hay tự bịa số liệu khi cột trống)
+    const soLuong = parseMoneyNumber(pickCol(row, ['SO_LUONG']));
     const donGiaBv = parseMoneyNumber(pickCol(row, ['DON_GIA_BV', 'DON_GIA']));
-    const donGiaBh = parseMoneyNumber(pickCol(row, ['DON_GIA_BH', 'DON_GIA_BV', 'DON_GIA']));
-    const ttBvCell = pickCol(row, ['THANH_TIEN_BV', 'THANH_TIEN']);
-    const ttBhCell = pickCol(row, ['THANH_TIEN_BH', 'THANH_TIEN']);
-    const hasTtBv = String(ttBvCell).trim() !== '';
-    const hasTtBh = String(ttBhCell).trim() !== '';
-    const ttBvRaw = parseMoneyNumber(ttBvCell);
-    const ttBhRaw = parseMoneyNumber(ttBhCell);
-    const thanhTienBv = hasTtBv ? ttBvRaw : roundMoney2(soLuong * donGiaBv);
-    const thanhTienBh = hasTtBh ? ttBhRaw : roundMoney2(soLuong * donGiaBh);
+    const donGiaBh = parseMoneyNumber(pickCol(row, ['DON_GIA_BH', 'DON_GIA']));
+    const thanhTienBv = parseMoneyNumber(pickCol(row, ['THANH_TIEN_BV', 'THANH_TIEN']));
+    const thanhTienBh = parseMoneyNumber(pickCol(row, ['THANH_TIEN_BH', 'THANH_TIEN']));
     const tienBhtt = parseMoneyNumber(pickCol(row, ['T_BHTT']));
     const tienBncct = parseMoneyNumber(pickCol(row, ['T_BNCCT']));
     const tienBntt = parseMoneyNumber(pickCol(row, ['T_BNTT']));
@@ -1042,8 +1035,8 @@ export function extractAttendanceEventsFromRows(
         tenHang: tenThuoc || maThuoc || '(Không tên)',
         donViTinh: donViTinh || 'Viên',
         soLuong,
-        donGiaBv: donGiaBv || donGiaBh,
-        donGiaBh: donGiaBh || donGiaBv,
+        donGiaBv,
+        donGiaBh,
         thanhTienBv,
         thanhTienBh,
         tienBhtt,
@@ -1306,7 +1299,13 @@ export function parseAttendanceXmlText(
   totalRows: number;
   skippedRows: number;
 } {
-  const parsedDoc = parseXml3176(xmlText, sourceFile);
+  const cleanedInput = (xmlText || '').replace(/^\uFEFF/, '').trim();
+  const normalizedXml =
+    cleanedInput && !cleanedInput.startsWith('<')
+      ? decodeBase64Utf8(cleanedInput)
+      : cleanedInput;
+
+  const parsedDoc = parseXml3176(normalizedXml, sourceFile);
   const xml1Rows = parsedDoc.tables.XML1 || [];
   const xml2Rows = parsedDoc.tables.XML2 || [];
   const xml3Rows = parsedDoc.tables.XML3 || [];
@@ -1329,7 +1328,18 @@ export function parseAttendanceXmlText(
     };
   });
 
-  if (xml1Rows.length > 0 || xml2Rows.length > 0 || xml3Rows.length > 0 || xml4Rows.length > 0) {
+  const fallbackRows =
+    xml2Rows.length === 0 && xml3Rows.length === 0
+      ? parseXml3FromXmlText(normalizedXml)
+      : [];
+
+  if (
+    xml1Rows.length > 0 ||
+    xml2Rows.length > 0 ||
+    xml3Rows.length > 0 ||
+    xml4Rows.length > 0 ||
+    fallbackRows.length > 0
+  ) {
     const patients: PatientXml1Info[] = [];
     const patientByMaLk = new Map<string, PatientXml1Info>();
     for (const r of xml1Rows) {
@@ -1359,6 +1369,7 @@ export function parseAttendanceXmlText(
     const combinedRows: Array<Record<string, any>> = [
       ...xml3Rows.map(r => ({ ...r.fields, MA_LK: r.fields.MA_LK || r.maLk })),
       ...xml2Rows.map(r => ({ ...r.fields, MA_LK: r.fields.MA_LK || r.maLk })),
+      ...fallbackRows,
     ];
     const extracted = extractAttendanceEventsFromRows(combinedRows, sourceFile, patientByMaLk);
     return {
@@ -1369,8 +1380,7 @@ export function parseAttendanceXmlText(
     };
   }
 
-  const fallbackRows = parseXml3FromXmlText(xmlText);
-  const extracted = extractAttendanceEventsFromRows(fallbackRows, sourceFile);
+  const extracted = extractAttendanceEventsFromRows([], sourceFile);
   return {
     ...extracted,
     patients: [],
@@ -1394,7 +1404,16 @@ export async function parseAttendanceFile(
   const lower = file.name.toLowerCase();
 
   if (lower.endsWith('.xml')) {
-    const text = await file.text();
+    const xmlBuf = await file.arrayBuffer();
+    const bytes = new Uint8Array(xmlBuf);
+    let text = '';
+    if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+      text = new TextDecoder('utf-16le').decode(bytes);
+    } else if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+      text = new TextDecoder('utf-16be').decode(bytes);
+    } else {
+      text = new TextDecoder('utf-8').decode(bytes);
+    }
     return parseAttendanceXmlText(text, file.name);
   }
 
@@ -1468,47 +1487,58 @@ export async function parseAttendanceFile(
   };
 }
 
+function extractTagBlocksRegex(xml: string, tagName: string): Array<Record<string, string>> {
+  const out: Array<Record<string, string>> = [];
+  const blockRe = new RegExp(`<(?:[A-Za-z0-9_-]+:)?${tagName}(?:\\s+[^>]*)?>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_-]+:)?${tagName}>`, 'gi');
+  const fieldRe = /<(?:[A-Za-z0-9_-]+:)?([A-Za-z0-9_]+)(?:\s+[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z0-9_-]+:)?\1>/g;
+  let m: RegExpExecArray | null;
+  while ((m = blockRe.exec(xml)) !== null) {
+    const inner = m[1];
+    const obj: Record<string, string> = {};
+    let fm: RegExpExecArray | null;
+    fieldRe.lastIndex = 0;
+    while ((fm = fieldRe.exec(inner)) !== null) {
+      const val = fm[2].replace(/^[\s]*<!\[CDATA\[([\s\S]*?)\]\]>[\s]*$/i, '$1').trim();
+      obj[fm[1].toUpperCase()] = val;
+    }
+    if (Object.keys(obj).length > 0) out.push(obj);
+  }
+  return out;
+}
+
 function parseXml3FromXmlText(xmlText: string): Array<Record<string, any>> {
   const rows: Array<Record<string, any>> = [];
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(xmlText, 'text/xml');
+  const cleanText = (xmlText || '').replace(/^\uFEFF/, '');
 
-  const extractNodes = (subDoc: Document, tagName: string) => {
-    const nodes = subDoc.getElementsByTagName(tagName);
-    for (let i = 0; i < nodes.length; i++) {
-      const node = nodes[i];
-      const obj: Record<string, string> = {};
-      for (let j = 0; j < node.children.length; j++) {
-        const ch = node.children[j];
-        obj[ch.tagName.toUpperCase()] = (ch.textContent || '').trim();
-      }
-      rows.push(obj);
-    }
-  };
-
-  const hasDirectDvkt = doc.getElementsByTagName('CHI_TIET_DVKT').length > 0;
-  const hasDirectThuoc = doc.getElementsByTagName('CHI_TIET_THUOC').length > 0;
-  if (hasDirectDvkt || hasDirectThuoc) {
-    if (hasDirectDvkt) extractNodes(doc, 'CHI_TIET_DVKT');
-    if (hasDirectThuoc) extractNodes(doc, 'CHI_TIET_THUOC');
+  // 1. Direct XML2 / XML3 blocks (case-insensitive, resilient to minor XML syntax quirks)
+  const directDvkt = extractTagBlocksRegex(cleanText, 'CHI_TIET_DVKT');
+  const directThuoc = extractTagBlocksRegex(cleanText, 'CHI_TIET_THUOC');
+  if (directDvkt.length > 0 || directThuoc.length > 0) {
+    rows.push(...directDvkt, ...directThuoc);
     return rows;
   }
 
-  const fileNodes = doc.getElementsByTagName('FILEHOSO');
-  for (let i = 0; i < fileNodes.length; i++) {
-    const loai = fileNodes[i].getElementsByTagName('LOAIHOSO')[0]?.textContent?.trim().toUpperCase();
-    if (loai !== 'XML3' && loai !== 'XML2') continue;
-    const b64 = fileNodes[i].getElementsByTagName('NOIDUNGFILE')[0]?.textContent?.trim();
-    if (!b64) continue;
-    try {
-      const bin = atob(b64.replace(/\s+/g, ''));
-      const bytes = new Uint8Array(bin.length);
-      for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
-      const decoded = new TextDecoder('utf-8').decode(bytes);
-      const subDoc = parser.parseFromString(decoded, 'text/xml');
-      if (loai === 'XML3') extractNodes(subDoc, 'CHI_TIET_DVKT');
-      if (loai === 'XML2') extractNodes(subDoc, 'CHI_TIET_THUOC');
-    } catch {}
+  // 2. FILEHOSO blocks (supports CDATA, double-base64, entity-escaped XML, namespaces, case-insensitive)
+  const fileRe = /<(?:[A-Za-z0-9_-]+:)?FILEHOSO(?:\s+[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z0-9_-]+:)?FILEHOSO>/gi;
+  let fm: RegExpExecArray | null;
+  while ((fm = fileRe.exec(cleanText)) !== null) {
+    const inner = fm[1];
+    const loaiM = inner.match(/<(?:[A-Za-z0-9_-]+:)?LOAIHOSO(?:\s+[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z0-9_-]+:)?LOAIHOSO>/i);
+    const ndM = inner.match(/<(?:[A-Za-z0-9_-]+:)?NOIDUNGFILE(?:\s+[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z0-9_-]+:)?NOIDUNGFILE>/i);
+    if (!ndM) continue;
+    const loai = (loaiM ? loaiM[1] : '')
+      .replace(/^[\s]*<!\[CDATA\[([\s\S]*?)\]\]>[\s]*$/i, '$1')
+      .trim()
+      .toUpperCase();
+    if (loai && loai !== 'XML3' && loai !== 'XML2') continue;
+    const decoded = decodeBase64Utf8(ndM[1]);
+    if (!decoded) continue;
+    if (!loai || loai === 'XML3') {
+      rows.push(...extractTagBlocksRegex(decoded, 'CHI_TIET_DVKT'));
+    }
+    if (!loai || loai === 'XML2') {
+      rows.push(...extractTagBlocksRegex(decoded, 'CHI_TIET_THUOC'));
+    }
   }
 
   return rows;
@@ -2689,7 +2719,7 @@ function buildStaffRevenueSectionFromDvktReport(
 
     const tienThuoc = 0;
     const tongTienBv = roundMoney2(st.tongTienBv);
-    const tongTien = roundMoney2(xetNghiem + cdha + congKham + dvkt + tienThuoc);
+    const tongTien = roundMoney2(st.tongTienBh);
     const tienBhThanhToan = roundMoney2(st.tongTienBhtt);
     const tienBntt = roundMoney2(st.tongTienBntt);
     const tienBncct = roundMoney2(st.tongTienBncct);
@@ -2799,9 +2829,7 @@ export function computeStaffRevenueReport(
         if (existing) {
           existing.tienThuoc = roundMoney2(existing.tienThuoc + doc.tongTienBh);
           existing.tongTienBv = roundMoney2(existing.tongTienBv + doc.tongTienBv);
-          existing.tongTien = roundMoney2(
-            existing.xetNghiem + existing.cdha + existing.congKham + existing.dvkt + existing.tienThuoc
-          );
+          existing.tongTien = roundMoney2(existing.tongTien + doc.tongTienBh);
           existing.tienBhThanhToan = roundMoney2(existing.tienBhThanhToan + doc.tongTienBhtt);
           existing.tienBntt = roundMoney2(existing.tienBntt + doc.tongTienBntt);
           existing.tienBncct = roundMoney2(existing.tienBncct + doc.tongTienBncct);

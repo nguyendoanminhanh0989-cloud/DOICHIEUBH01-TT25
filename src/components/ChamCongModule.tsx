@@ -251,13 +251,18 @@ export default function ChamCongModule() {
         incomingEvents.length === 0 &&
         incomingDvkt.length === 0 &&
         incomingDrugs.length === 0 &&
-        incomingPatients.length === 0 &&
         incomingPatientDetails.length === 0
       ) {
-        setErrorMsg(
-          'Không tìm thấy dữ liệu hợp lệ (XML 3176 / 3556, XML1 / XML2 / XML3, NGAY_YL / NGAY_TH_YL / NGAY_KQ và MA_BAC_SI / NGUOI_THUC_HIEN / MA_THUOC) trong file đã chọn.'
-        );
-        return;
+        if (incomingPatients.length > 0) {
+          setErrorMsg(
+            `File đã nạp chỉ chứa XML1 (${incomingPatients.length} hồ sơ bệnh nhân), không có dữ liệu XML2 (Thuốc) hoặc XML3 (DVKT). Vui lòng nạp file XML 3176/3556 đầy đủ hoặc kèm thêm Excel XML2/XML3.`
+          );
+        } else {
+          setErrorMsg(
+            'Không tìm thấy dữ liệu hợp lệ (XML 3176 / 3556, XML1 / XML2 / XML3, NGAY_YL / NGAY_TH_YL / NGAY_KQ và MA_BAC_SI / NGUOI_THUC_HIEN / MA_THUOC) trong file đã chọn.'
+          );
+          return;
+        }
       }
 
       const hasIncomingXml3 =
@@ -414,6 +419,74 @@ export default function ChamCongModule() {
     if (availableRevenueMonths.includes(revenueMonthFilter)) return revenueMonthFilter;
     return 'ALL';
   }, [revenueMonthFilter, availableRevenueMonths]);
+
+  const headerMoneySummary = useMemo(() => {
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const maLkSet = new Set<string>();
+    let tongTienBv = 0;
+    let tongTienBh = 0;
+    let tongBhtt = 0;
+    let tongBntt = 0;
+    let tongBncct = 0;
+    let totalRows = 0;
+
+    if (patientDetails.length > 0) {
+      const hasMonthMatch =
+        effectiveRevenueMonth !== 'ALL' &&
+        patientDetails.some(d => d.monthKey === effectiveRevenueMonth);
+      const rows = patientDetails.filter(d =>
+        hasMonthMatch ? d.monthKey === effectiveRevenueMonth : true
+      );
+      totalRows = rows.length;
+      for (const d of rows) {
+        if (d.maLk) maLkSet.add(d.maLk);
+        tongTienBv = round2(tongTienBv + d.thanhTienBv);
+        tongTienBh = round2(tongTienBh + d.thanhTienBh);
+        tongBhtt = round2(tongBhtt + d.tienBhtt);
+        tongBntt = round2(tongBntt + d.tienBntt);
+        tongBncct = round2(tongBncct + d.tienBncct);
+      }
+    } else {
+      const useMonth = effectiveRevenueMonth !== 'ALL' ? effectiveRevenueMonth : '';
+      const dvktBs = dvktRecords.filter(
+        r => r.role === 'BS_CHI_DINH' && (!useMonth || r.monthKey === useMonth)
+      );
+      const drugs = drugRecords.filter(r => !useMonth || r.monthKey === useMonth);
+      totalRows = dvktBs.length + drugs.length;
+      for (const r of dvktBs) {
+        if (r.maLk) maLkSet.add(r.maLk);
+        tongTienBv = round2(tongTienBv + r.thanhTienBv);
+        tongTienBh = round2(tongTienBh + r.thanhTienBh);
+        tongBhtt = round2(tongBhtt + r.tienBhtt);
+        tongBntt = round2(tongBntt + r.tienBntt);
+        tongBncct = round2(tongBncct + r.tienBncct);
+      }
+      for (const r of drugs) {
+        if (r.maLk) maLkSet.add(r.maLk);
+        tongTienBv = round2(tongTienBv + r.thanhTienBv);
+        tongTienBh = round2(tongTienBh + r.thanhTienBh);
+        tongBhtt = round2(tongBhtt + r.tienBhtt);
+        tongBntt = round2(tongBntt + r.tienBntt);
+        tongBncct = round2(tongBncct + r.tienBncct);
+      }
+    }
+
+    if (effectiveRevenueMonth === 'ALL') {
+      for (const p of patients) {
+        if (p.maLk) maLkSet.add(p.maLk);
+      }
+    }
+
+    return {
+      totalHoso: maLkSet.size,
+      totalRows,
+      tongTienBv,
+      tongTienBh,
+      tongBhtt,
+      tongBntt,
+      tongBncct,
+    };
+  }, [patientDetails, dvktRecords, drugRecords, patients, effectiveRevenueMonth]);
 
   const filteredDaily = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1169,12 +1242,58 @@ export default function ChamCongModule() {
                         : 'bg-teal-50 text-teal-800 border-teal-200'
                   )}
                 >
-                  [{f.kind === 'MIXED' ? 'XML3+XML2' : f.kind === 'THUOC' ? 'XML2/THUỐC' : 'XML3'}] {f.name} ({f.rows} dòng)
+                  [{f.kind === 'MIXED' ? 'XML3+XML2' : f.kind === 'THUOC' ? 'XML2/THUỐC' : 'XML3'}] {f.name} ({f.rows} dòng{f.patientsCount ? ` • ${f.patientsCount} HS` : ''})
                 </span>
               ))}
             </div>
           )}
         </div>
+
+        {(patientDetails.length > 0 || dvktRecords.length > 0 || drugRecords.length > 0 || patients.length > 0) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70">
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="font-bold text-slate-600">Tổng HS:</span>
+              <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-blue-700 tabular-nums shadow-2xs">
+                {headerMoneySummary.totalHoso.toLocaleString('vi-VN')}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="font-bold text-slate-600">Tổng tiền BV:</span>
+              <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-slate-900 tabular-nums shadow-2xs">
+                {formatMoneyVn(headerMoneySummary.tongTienBv)}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="font-bold text-slate-600">Tổng tiền BH:</span>
+              <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-blue-700 tabular-nums shadow-2xs">
+                {formatMoneyVn(headerMoneySummary.tongTienBh)}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="font-bold text-slate-600">Tổng BHTT:</span>
+              <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-emerald-700 tabular-nums shadow-2xs">
+                {formatMoneyVn(headerMoneySummary.tongBhtt)}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="font-bold text-slate-600">Tổng BNTT:</span>
+              <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-amber-700 tabular-nums shadow-2xs">
+                {formatMoneyVn(headerMoneySummary.tongBntt)}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="font-bold text-slate-600">Tổng BNCCT:</span>
+              <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-rose-700 tabular-nums shadow-2xs">
+                {formatMoneyVn(headerMoneySummary.tongBncct)}
+              </span>
+            </div>
+          </div>
+        )}
 
         {errorMsg && (
           <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-700 flex items-center gap-2">
