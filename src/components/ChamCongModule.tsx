@@ -29,6 +29,8 @@ import {
   RawAttendanceEvent,
   RawDvktRecord,
   RawDrugRecord,
+  PatientXml1Info,
+  PatientDetailRevenueRow,
   OfficeHoursConfig,
   DEFAULT_OFFICE_HOURS,
   StaffDirectoryItem,
@@ -53,6 +55,7 @@ import {
   exportDvktReportWorkbook,
   exportStaffRevenueWorkbook,
   exportDrugReportWorkbook,
+  exportPatientDetailRevenueWorkbook,
   formatMinutesAsHours,
   roundHours,
   formatRealDateTime,
@@ -140,10 +143,21 @@ export default function ChamCongModule() {
   const [events, setEvents] = useState<RawAttendanceEvent[]>([]);
   const [dvktRecords, setDvktRecords] = useState<RawDvktRecord[]>([]);
   const [drugRecords, setDrugRecords] = useState<RawDrugRecord[]>([]);
-  const [loadedFiles, setLoadedFiles] = useState<Array<{ name: string; rows: number; events: number; kind?: 'XML3' | 'THUOC' | 'MIXED' }>>([]);
+  const [patients, setPatients] = useState<PatientXml1Info[]>([]);
+  const [patientDetails, setPatientDetails] = useState<PatientDetailRevenueRow[]>([]);
+  const [loadedFiles, setLoadedFiles] = useState<
+    Array<{
+      name: string;
+      rows: number;
+      events: number;
+      kind?: 'XML3' | 'THUOC' | 'MIXED';
+      xmlStandard?: '3176' | '3556';
+      patientsCount?: number;
+    }>
+  >([]);
   const [appendMode, setAppendMode] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [exportingKind, setExportingKind] = useState<'all' | 'attendance' | 'kpi' | 'drug' | null>(null);
+  const [exportingKind, setExportingKind] = useState<'all' | 'attendance' | 'kpi' | 'drug' | 'patient' | null>(null);
   const [isExportingDvkt, setIsExportingDvkt] = useState<boolean>(false);
   const [isExportingRevenue, setIsExportingRevenue] = useState<boolean>(false);
   const [isExportingDrug, setIsExportingDrug] = useState<boolean>(false);
@@ -175,7 +189,6 @@ export default function ChamCongModule() {
   const [viewTab, setViewTab] = useState<ViewTab>('setup');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const drugFileInputRef = useRef<HTMLInputElement>(null);
   const staffFileInputRef = useRef<HTMLInputElement>(null);
 
   const updateOfficeCfg = (patch: Partial<OfficeHoursConfig>) => {
@@ -193,7 +206,16 @@ export default function ChamCongModule() {
       const incomingEvents: RawAttendanceEvent[] = [];
       const incomingDvkt: RawDvktRecord[] = [];
       const incomingDrugs: RawDrugRecord[] = [];
-      const incomingMeta: Array<{ name: string; rows: number; events: number; kind?: 'XML3' | 'THUOC' | 'MIXED' }> = [];
+      const incomingPatients: PatientXml1Info[] = [];
+      const incomingPatientDetails: PatientDetailRevenueRow[] = [];
+      const incomingMeta: Array<{
+        name: string;
+        rows: number;
+        events: number;
+        kind?: 'XML3' | 'THUOC' | 'MIXED';
+        xmlStandard?: '3176' | '3556';
+        patientsCount?: number;
+      }> = [];
 
       for (let i = 0; i < fileList.length; i++) {
         const f = fileList[i];
@@ -201,6 +223,8 @@ export default function ChamCongModule() {
         incomingEvents.push(...parsed.events);
         incomingDvkt.push(...parsed.dvktRecords);
         incomingDrugs.push(...parsed.drugRecords);
+        incomingPatients.push(...parsed.patients);
+        incomingPatientDetails.push(...parsed.patientDetails);
         const fileKind: 'XML3' | 'THUOC' | 'MIXED' =
           parsed.drugRecords.length > 0 && parsed.dvktRecords.length > 0
             ? 'MIXED'
@@ -212,12 +236,20 @@ export default function ChamCongModule() {
           rows: parsed.totalRows,
           events: parsed.events.length,
           kind: fileKind,
+          xmlStandard: parsed.xmlStandard,
+          patientsCount: parsed.patients.length,
         });
       }
 
-      if (incomingEvents.length === 0 && incomingDvkt.length === 0 && incomingDrugs.length === 0) {
+      if (
+        incomingEvents.length === 0 &&
+        incomingDvkt.length === 0 &&
+        incomingDrugs.length === 0 &&
+        incomingPatients.length === 0 &&
+        incomingPatientDetails.length === 0
+      ) {
         setErrorMsg(
-          'Không tìm thấy dữ liệu hợp lệ (NGAY_YL / NGAY_TH_YL / NGAY_KQ và MA_BAC_SI / NGUOI_THUC_HIEN / MA_THUOC) trong file đã chọn.'
+          'Không tìm thấy dữ liệu hợp lệ (XML 3176 / 3556, XML1 / XML2 / XML3, NGAY_YL / NGAY_TH_YL / NGAY_KQ và MA_BAC_SI / NGUOI_THUC_HIEN / MA_THUOC) trong file đã chọn.'
         );
         return;
       }
@@ -248,6 +280,21 @@ export default function ChamCongModule() {
         : hasIncomingThuoc
           ? incomingDrugs
           : drugRecords;
+      const nextPatients = appendMode
+        ? [...patients, ...incomingPatients]
+        : incomingPatients.length > 0
+          ? incomingPatients
+          : patients;
+      const nextPatientDetails = appendMode
+        ? [...patientDetails, ...incomingPatientDetails]
+        : [
+            ...patientDetails.filter(d => {
+              if (d.loai === 'DVKT' && hasIncomingXml3) return false;
+              if (d.loai === 'THUOC' && hasIncomingThuoc) return false;
+              return true;
+            }),
+            ...incomingPatientDetails,
+          ];
       const nextFiles = appendMode
         ? [...loadedFiles, ...incomingMeta]
         : [
@@ -263,6 +310,8 @@ export default function ChamCongModule() {
       setEvents(nextEvents);
       setDvktRecords(nextDvkt);
       setDrugRecords(nextDrugs);
+      setPatients(nextPatients);
+      setPatientDetails(nextPatientDetails);
       setLoadedFiles(nextFiles);
 
       const months = Array.from(new Set(nextEvents.map(e => e.monthKey))).sort();
@@ -270,7 +319,7 @@ export default function ChamCongModule() {
         setSelectedMonth(months[months.length - 1]);
       }
 
-      if (sourceKind === 'drug') {
+      if (sourceKind === 'drug' || (incomingDrugs.length > 0 && incomingDvkt.length === 0 && viewTab === 'setup')) {
         setViewTab('drug');
       } else if (viewTab === 'setup') {
         setViewTab('matrix');
@@ -280,7 +329,6 @@ export default function ChamCongModule() {
     } finally {
       setIsLoading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
-      if (drugFileInputRef.current) drugFileInputRef.current.value = '';
     }
   };
 
@@ -305,10 +353,12 @@ export default function ChamCongModule() {
   };
 
   const handleClearXml3 = () => {
-    if ((events.length > 0 || drugRecords.length > 0) && !confirm('Xóa toàn bộ dữ liệu XML3 / Thuốc đang nạp?')) return;
+    if ((events.length > 0 || drugRecords.length > 0 || patientDetails.length > 0) && !confirm('Xóa toàn bộ dữ liệu XML 3176 / 3556 / XML3 / Thuốc đang nạp?')) return;
     setEvents([]);
     setDvktRecords([]);
     setDrugRecords([]);
+    setPatients([]);
+    setPatientDetails([]);
     setLoadedFiles([]);
     setSelectedMonth('');
     setErrorMsg('');
@@ -567,6 +617,7 @@ export default function ChamCongModule() {
         events,
         dvktRecords,
         drugRecords,
+        patientDetails,
         staffDirectory,
         monthKey: activeMonth,
         officeCfg,
@@ -607,12 +658,29 @@ export default function ChamCongModule() {
       await exportDvktReportWorkbook({
         dvktRecords,
         drugRecords,
+        patientDetails,
         staffDirectory,
         monthKey: activeMonth,
         roleFilter: 'ALL',
       });
     } catch (err: any) {
       alert(`Lỗi xuất Excel KPI DVKT & Doanh thu: ${err?.message || String(err)}`);
+    } finally {
+      setExportingKind(null);
+    }
+  };
+
+  const handleExportPatientDetails = async () => {
+    if (patientDetails.length === 0) return;
+    setExportingKind('patient');
+    try {
+      await exportPatientDetailRevenueWorkbook({
+        patientDetails,
+        patients,
+        monthKey: activeMonth || 'ALL',
+      });
+    } catch (err: any) {
+      alert(`Lỗi xuất Excel Doanh thu chi tiết Bệnh nhân: ${err?.message || String(err)}`);
     } finally {
       setExportingKind(null);
     }
@@ -625,6 +693,7 @@ export default function ChamCongModule() {
       const targetStaff = overrideStaffCode || effectiveDvktSelectedStaff || undefined;
       await exportDvktReportWorkbook({
         dvktRecords,
+        patientDetails,
         staffDirectory,
         monthKey: activeMonth,
         roleFilter: overrideStaffCode || hasActiveDvktFilter ? dvktRole : 'ALL',
@@ -645,6 +714,7 @@ export default function ChamCongModule() {
     try {
       await exportDvktReportWorkbook({
         dvktRecords,
+        patientDetails,
         staffDirectory,
         monthKey: activeMonth,
         roleFilter: 'ALL',
@@ -682,10 +752,11 @@ export default function ChamCongModule() {
         tienThuoc: round2(acc.tienThuoc + r.tienThuoc),
         tongTienBv: round2(acc.tongTienBv + r.tongTienBv),
         tongTien: round2(acc.tongTien + r.tongTien),
-        tienBncct: round2(acc.tienBncct + r.tienBncct),
         tienBhThanhToan: round2(acc.tienBhThanhToan + r.tienBhThanhToan),
+        tienBntt: round2(acc.tienBntt + r.tienBntt),
+        tienBncct: round2(acc.tienBncct + r.tienBncct),
       }),
-      { xetNghiem: 0, cdha: 0, congKham: 0, dvkt: 0, tienThuoc: 0, tongTienBv: 0, tongTien: 0, tienBncct: 0, tienBhThanhToan: 0 }
+      { xetNghiem: 0, cdha: 0, congKham: 0, dvkt: 0, tienThuoc: 0, tongTienBv: 0, tongTien: 0, tienBhThanhToan: 0, tienBntt: 0, tienBncct: 0 }
     );
     return { rows, totals };
   };
@@ -802,7 +873,7 @@ export default function ChamCongModule() {
             </div>
             <div>
               <h2 className="text-base font-black text-slate-900 tracking-tight">
-                CHẤM CÔNG VÀ DOANH THU (XML 2 + XML 3)
+                CHẤM CÔNG VÀ DOANH THU (XML 3176 / 3556 • XML 2 + XML 3)
               </h2>
               <p className="text-xs text-slate-500">
                 100% tính theo giờ Setup (Sáng <b>{officeCfg.morningStart}–{officeCfg.morningEnd}</b> • Chiều{' '}
@@ -831,34 +902,15 @@ export default function ChamCongModule() {
               className="hidden"
               onChange={e => handleFilesSelected(e.target.files, 'xml3')}
             />
-            <input
-              ref={drugFileInputRef}
-              type="file"
-              accept=".xlsx,.xls,.xml"
-              multiple
-              className="hidden"
-              onChange={e => handleFilesSelected(e.target.files, 'drug')}
-            />
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={isLoading}
-              title="Có thể chọn nhiều file XML3 (DVKT) và XML2 (Thuốc) cùng 1 lần hoặc nhiều đợt"
+              title="Nhập 1 hoặc nhiều file: Excel XML2 / XML3 (.xlsx/.xls) hoặc gói XML 3176 / 3556 (.xml — tự động đọc XML1 bệnh nhân, XML2 thuốc, XML3 DVKT)"
               className="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-50"
             >
               <FileUp className="w-4 h-4" />
-              {isLoading ? 'Đang đọc file...' : 'Nhập file XML3 / XML2 (.xlsx / .xml)'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => drugFileInputRef.current?.click()}
-              disabled={isLoading}
-              title="Nhập riêng file Excel MẪU THUỐC hoặc XML2 (tự động đọc giờ YL, loại thuốc, số lượng, tổng tiền, BHTT)"
-              className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-50"
-            >
-              <Pill className="w-4 h-4" />
-              {isLoading ? 'Đang đọc...' : 'Nhập file XML2 / Thuốc (.xlsx / .xml)'}
+              {isLoading ? 'Đang đọc file...' : 'Nhập Excel XML2/3 hoặc XML 3176/3556'}
             </button>
 
             <button
@@ -900,14 +952,25 @@ export default function ChamCongModule() {
               type="button"
               onClick={handleExportKpiDvktRevenue}
               disabled={(dvktRecords.length === 0 && drugRecords.length === 0) || exportingKind !== null}
-              title="4. Tải file Excel Báo cáo KPI DVKT, Thuốc (nếu có) & Doanh thu (Chi tiết DVKT NV/BS, Tổng hợp theo nhóm DVKT, Thuốc, Tổng hợp Doanh thu 1 hàng/NV ở sheet cuối)"
+              title="4. Tải file Excel Báo cáo KPI DVKT, Thuốc (nếu có) & Doanh thu (Chi tiết DVKT NV/BS, Tổng hợp theo nhóm DVKT, Tổng hợp theo từng loại DVKT, Thuốc, Tổng hợp Doanh thu 1 hàng/NV ở sheet cuối)"
               className="px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
               <TrendingUp className="w-3.5 h-3.5" />
               {exportingKind === 'kpi' ? 'Đang xuất...' : '4. Tải KPI DVKT & Doanh thu'}
             </button>
 
-            {(events.length > 0 || drugRecords.length > 0) && (
+            <button
+              type="button"
+              onClick={handleExportPatientDetails}
+              disabled={patientDetails.length === 0 || exportingKind !== null}
+              title="5. Tải riêng file Excel Doanh thu chi tiết Bệnh nhân (Tên khách hàng, Địa chỉ, Tên hàng DVKT/Thuốc, ĐVT, SL, Đơn giá + đủ 5 cột tiền & Sheet tổng hợp theo từng bệnh nhân)"
+              className="px-3 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {exportingKind === 'patient' ? 'Đang xuất...' : '5. Tải Doanh thu chi tiết BN'}
+            </button>
+
+            {(events.length > 0 || drugRecords.length > 0 || patientDetails.length > 0) && (
               <button
                 type="button"
                 onClick={handleClearXml3}
@@ -1514,21 +1577,21 @@ export default function ChamCongModule() {
                   </div>
                 </div>
                 <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng Thành tiền (BH)</div>
-                  <div className="text-2xl font-black text-blue-700 mt-1">
-                    {formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBh)} đ
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng tiền BV / Tổng tiền BH</div>
+                  <div className="text-xl font-black text-blue-700 mt-1">
+                    {formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBv)} đ
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    Thành tiền BV: <b>{formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBv)} đ</b>
+                    Tổng tiền BH: <b className="text-blue-700">{formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBh)} đ</b>
                   </div>
                 </div>
                 <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng BHXH thanh toán (T_BHTT)</div>
-                  <div className="text-2xl font-black text-emerald-700 mt-1">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">T_BHTT • T_BNTT • T_BNCCT</div>
+                  <div className="text-xl font-black text-emerald-700 mt-1">
                     {formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBhtt)} đ
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    Khớp 100% XML3 (không cộng đúp)
+                    BN TT: <b className="text-rose-700">{formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBntt)} đ</b> • BN CCT: <b className="text-amber-700">{formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBncct)} đ</b>
                   </div>
                 </div>
               </div>
@@ -1871,9 +1934,11 @@ export default function ChamCongModule() {
                               <th className="px-2.5 py-2 text-center">Tổng SL</th>
                               <th className="px-2.5 py-2 text-right">Đơn giá BV</th>
                               <th className="px-2.5 py-2 text-right">Đơn giá BH</th>
-                              <th className="px-2.5 py-2 text-right">Thành tiền BV</th>
-                              <th className="px-2.5 py-2 text-right">Thành tiền BH</th>
-                              <th className="px-3 py-2 text-right text-emerald-800">BH thanh toán</th>
+                              <th className="px-2.5 py-2 text-right">Tổng tiền BV</th>
+                              <th className="px-2.5 py-2 text-right">Tổng tiền BH</th>
+                              <th className="px-2.5 py-2 text-right text-emerald-800">BH thanh toán (T_BHTT)</th>
+                              <th className="px-2.5 py-2 text-right text-rose-800">BN thanh toán (T_BNTT)</th>
+                              <th className="px-3 py-2 text-right text-amber-800">BN cùng chi trả (T_BNCCT)</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
@@ -1909,14 +1974,20 @@ export default function ChamCongModule() {
                                 <td className="px-2.5 py-1.5 text-right font-mono text-slate-700 whitespace-nowrap">
                                   {formatMoneyVn(svc.donGiaBh)}
                                 </td>
-                                <td className="px-2.5 py-1.5 text-right font-mono text-slate-700 whitespace-nowrap">
+                                <td className="px-2.5 py-1.5 text-right font-mono text-slate-800 font-semibold whitespace-nowrap">
                                   {formatMoneyVn(svc.tongTienBv)}
                                 </td>
                                 <td className="px-2.5 py-1.5 text-right font-mono font-bold text-blue-700 whitespace-nowrap">
                                   {formatMoneyVn(svc.tongTienBh)}
                                 </td>
-                                <td className="px-3 py-1.5 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
+                                <td className="px-2.5 py-1.5 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
                                   {formatMoneyVn(svc.tongTienBhtt)}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right font-mono font-semibold text-rose-700 whitespace-nowrap">
+                                  {formatMoneyVn(svc.tongTienBntt)}
+                                </td>
+                                <td className="px-3 py-1.5 text-right font-mono font-semibold text-amber-700 whitespace-nowrap">
+                                  {formatMoneyVn(svc.tongTienBncct)}
                                 </td>
                               </tr>
                             ))}
@@ -2114,12 +2185,21 @@ export default function ChamCongModule() {
                           : 'Theo NV thực hiện'}
                         )
                       </span>
-                      <div className="flex flex-wrap items-center gap-3 font-extrabold">
-                        <span className="text-blue-700">
-                          Tổng tiền: {formatMoneyVn(refTotals.tongTien)} đ
+                      <div className="flex flex-wrap items-center gap-2.5 font-extrabold">
+                        <span className="text-slate-700">
+                          Tổng BV: {formatMoneyVn(refTotals.tongTienBv)} đ
                         </span>
-                        <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-lg">
-                          Tiền BH thanh toán: {formatMoneyVn(refTotals.tienBhThanhToan)} đ
+                        <span className="text-blue-700">
+                          Tổng BH: {formatMoneyVn(refTotals.tongTien)} đ
+                        </span>
+                        <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
+                          T_BHTT: {formatMoneyVn(refTotals.tienBhThanhToan)} đ
+                        </span>
+                        <span className="text-rose-700">
+                          T_BNTT: {formatMoneyVn(refTotals.tienBntt)} đ
+                        </span>
+                        <span className="text-amber-700">
+                          T_BNCCT: {formatMoneyVn(refTotals.tienBncct)} đ
                         </span>
                       </div>
                     </div>
@@ -2190,8 +2270,11 @@ export default function ChamCongModule() {
                           {staffRevenueReport.hasDrugRevenue && (
                             <th className="px-2.5 py-2.5 text-right">Tiền thuốc (XML2)</th>
                           )}
-                          <th className="px-2.5 py-2.5 text-right">Tổng tiền</th>
-                          <th className="px-3 py-2.5 text-right">Tiền BH thanh toán</th>
+                          <th className="px-2.5 py-2.5 text-right">Tổng tiền BV</th>
+                          <th className="px-2.5 py-2.5 text-right">Tổng tiền BH</th>
+                          <th className="px-2.5 py-2.5 text-right">BH thanh toán (T_BHTT)</th>
+                          <th className="px-2.5 py-2.5 text-right">BN thanh toán (T_BNTT)</th>
+                          <th className="px-3 py-2.5 text-right">BN cùng chi trả (T_BNCCT)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -2218,11 +2301,20 @@ export default function ChamCongModule() {
                                 {r.tienThuoc > 0 ? formatMoneyVn(r.tienThuoc) : <span className="text-slate-300">—</span>}
                               </td>
                             )}
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums font-bold text-slate-800 whitespace-nowrap">
+                              {formatMoneyVn(r.tongTienBv)}
+                            </td>
                             <td className="px-2.5 py-2 text-right font-mono tabular-nums font-black text-blue-700 whitespace-nowrap">
                               {formatMoneyVn(r.tongTien)}
                             </td>
-                            <td className="px-3 py-2 text-right font-mono tabular-nums font-black text-emerald-700 whitespace-nowrap">
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums font-black text-emerald-700 whitespace-nowrap">
                               {formatMoneyVn(r.tienBhThanhToan)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums font-semibold text-rose-700 whitespace-nowrap">
+                              {formatMoneyVn(r.tienBntt)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-amber-700 whitespace-nowrap">
+                              {formatMoneyVn(r.tienBncct)}
                             </td>
                           </tr>
                         ))}
@@ -2249,11 +2341,20 @@ export default function ChamCongModule() {
                               {formatMoneyVn(filteredRevenueThucHien.totals.tienThuoc)}
                             </td>
                           )}
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueThucHien.totals.tongTienBv)}
+                          </td>
                           <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-blue-800 whitespace-nowrap">
                             {formatMoneyVn(filteredRevenueThucHien.totals.tongTien)}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
                             {formatMoneyVn(filteredRevenueThucHien.totals.tienBhThanhToan)}
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-rose-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueThucHien.totals.tienBntt)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums text-amber-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueThucHien.totals.tienBncct)}
                           </td>
                         </tr>
                       </tfoot>
@@ -2290,8 +2391,11 @@ export default function ChamCongModule() {
                           {staffRevenueReport.hasDrugRevenue && (
                             <th className="px-2.5 py-2.5 text-right">Tiền thuốc (XML2)</th>
                           )}
-                          <th className="px-2.5 py-2.5 text-right">Tổng tiền</th>
-                          <th className="px-3 py-2.5 text-right">Tiền BH thanh toán</th>
+                          <th className="px-2.5 py-2.5 text-right">Tổng tiền BV</th>
+                          <th className="px-2.5 py-2.5 text-right">Tổng tiền BH</th>
+                          <th className="px-2.5 py-2.5 text-right">BH thanh toán (T_BHTT)</th>
+                          <th className="px-2.5 py-2.5 text-right">BN thanh toán (T_BNTT)</th>
+                          <th className="px-3 py-2.5 text-right">BN cùng chi trả (T_BNCCT)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -2318,11 +2422,20 @@ export default function ChamCongModule() {
                                 {r.tienThuoc > 0 ? formatMoneyVn(r.tienThuoc) : <span className="text-slate-300">—</span>}
                               </td>
                             )}
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums font-bold text-slate-800 whitespace-nowrap">
+                              {formatMoneyVn(r.tongTienBv)}
+                            </td>
                             <td className="px-2.5 py-2 text-right font-mono tabular-nums font-black text-blue-700 whitespace-nowrap">
                               {formatMoneyVn(r.tongTien)}
                             </td>
-                            <td className="px-3 py-2 text-right font-mono tabular-nums font-black text-emerald-700 whitespace-nowrap">
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums font-black text-emerald-700 whitespace-nowrap">
                               {formatMoneyVn(r.tienBhThanhToan)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums font-semibold text-rose-700 whitespace-nowrap">
+                              {formatMoneyVn(r.tienBntt)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-amber-700 whitespace-nowrap">
+                              {formatMoneyVn(r.tienBncct)}
                             </td>
                           </tr>
                         ))}
@@ -2349,11 +2462,20 @@ export default function ChamCongModule() {
                               {formatMoneyVn(filteredRevenueChiDinh.totals.tienThuoc)}
                             </td>
                           )}
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueChiDinh.totals.tongTienBv)}
+                          </td>
                           <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-blue-800 whitespace-nowrap">
                             {formatMoneyVn(filteredRevenueChiDinh.totals.tongTien)}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
                             {formatMoneyVn(filteredRevenueChiDinh.totals.tienBhThanhToan)}
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-rose-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueChiDinh.totals.tienBntt)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums text-amber-800 whitespace-nowrap">
+                            {formatMoneyVn(filteredRevenueChiDinh.totals.tienBncct)}
                           </td>
                         </tr>
                       </tfoot>
@@ -2373,7 +2495,7 @@ export default function ChamCongModule() {
         <>
           {drugRecords.length === 0 ? (
             <div
-              onClick={() => drugFileInputRef.current?.click()}
+              onClick={() => fileInputRef.current?.click()}
               className="bg-white rounded-2xl border-2 border-dashed border-amber-300 hover:border-amber-500 p-12 text-center cursor-pointer transition group"
             >
               <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4 group-hover:scale-105 transition">
@@ -2409,21 +2531,21 @@ export default function ChamCongModule() {
                   </div>
                 </div>
                 <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng tiền thuốc</div>
-                  <div className="text-2xl font-black text-blue-700 mt-1">
-                    {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBh)} đ
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng tiền BV / Tổng tiền BH</div>
+                  <div className="text-xl font-black text-blue-700 mt-1">
+                    {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBv)} đ
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    Tiền BV: <b>{formatMoneyVn(drugFilteredReport.grandTotals.totalTienBv)} đ</b>
+                    Tổng tiền BH: <b className="text-blue-700">{formatMoneyVn(drugFilteredReport.grandTotals.totalTienBh)} đ</b>
                   </div>
                 </div>
                 <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng BHXH thanh toán (T_BHTT)</div>
-                  <div className="text-2xl font-black text-emerald-700 mt-1">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">T_BHTT • T_BNTT • T_BNCCT</div>
+                  <div className="text-xl font-black text-emerald-700 mt-1">
                     {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBhtt)} đ
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    Khớp 100% file Thuốc XML2
+                    BN TT: <b className="text-rose-700">{formatMoneyVn(drugFilteredReport.grandTotals.totalTienBntt)} đ</b> • BN CCT: <b className="text-amber-700">{formatMoneyVn(drugFilteredReport.grandTotals.totalTienBncct)} đ</b>
                   </div>
                 </div>
               </div>
@@ -2591,8 +2713,11 @@ export default function ChamCongModule() {
                           <th className="px-2.5 py-2 text-left">Chức danh</th>
                           <th className="px-2.5 py-2 text-center">Số hồ sơ (Đơn)</th>
                           <th className="px-2.5 py-2 text-center">Số loại thuốc</th>
-                          <th className="px-2.5 py-2 text-right">Tổng tiền thuốc</th>
-                          <th className="px-3 py-2 text-right">Tiền BH thanh toán</th>
+                          <th className="px-2.5 py-2 text-right">Tổng tiền BV</th>
+                          <th className="px-2.5 py-2 text-right">Tổng tiền BH</th>
+                          <th className="px-2.5 py-2 text-right">BH thanh toán (T_BHTT)</th>
+                          <th className="px-2.5 py-2 text-right">BN thanh toán (T_BNTT)</th>
+                          <th className="px-3 py-2 text-right">BN cùng chi trả (T_BNCCT)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -2609,11 +2734,20 @@ export default function ChamCongModule() {
                             <td className="px-2.5 py-2 text-slate-600">{docRep.chucDanh || '—'}</td>
                             <td className="px-2.5 py-2 text-center font-bold text-slate-700">{docRep.soHoSo}</td>
                             <td className="px-2.5 py-2 text-center font-bold text-amber-800">{docRep.tongSoLoaiThuoc}</td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums font-bold text-slate-800 whitespace-nowrap">
+                              {formatMoneyVn(docRep.tongTienBv)}
+                            </td>
                             <td className="px-2.5 py-2 text-right font-mono tabular-nums font-black text-blue-700 whitespace-nowrap">
                               {formatMoneyVn(docRep.tongTienBh)}
                             </td>
-                            <td className="px-3 py-2 text-right font-mono tabular-nums font-black text-emerald-700 whitespace-nowrap">
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums font-black text-emerald-700 whitespace-nowrap">
                               {formatMoneyVn(docRep.tongTienBhtt)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums font-semibold text-rose-700 whitespace-nowrap">
+                              {formatMoneyVn(docRep.tongTienBntt)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-amber-700 whitespace-nowrap">
+                              {formatMoneyVn(docRep.tongTienBncct)}
                             </td>
                           </tr>
                         ))}
@@ -2625,11 +2759,20 @@ export default function ChamCongModule() {
                           </td>
                           <td className="px-2.5 py-2 text-center">{drugFilteredReport.grandTotals.totalCases}</td>
                           <td className="px-2.5 py-2 text-center">{drugFilteredReport.grandTotals.totalDrugTypes}</td>
+                          <td className="px-2.5 py-2 text-right font-mono tabular-nums text-slate-800">
+                            {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBv)}
+                          </td>
                           <td className="px-2.5 py-2 text-right font-mono tabular-nums text-blue-800">
                             {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBh)}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums text-emerald-800">
+                          <td className="px-2.5 py-2 text-right font-mono tabular-nums text-emerald-800">
                             {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBhtt)}
+                          </td>
+                          <td className="px-2.5 py-2 text-right font-mono tabular-nums text-rose-800">
+                            {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBntt)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums text-amber-800">
+                            {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBncct)}
                           </td>
                         </tr>
                       </tfoot>
@@ -2710,8 +2853,11 @@ export default function ChamCongModule() {
                               <th className="px-2.5 py-2 text-center">Số lượt kê</th>
                               <th className="px-2.5 py-2 text-center">Tổng SL</th>
                               <th className="px-2.5 py-2 text-right">Đơn giá</th>
-                              <th className="px-2.5 py-2 text-right">Tổng tiền</th>
-                              <th className="px-3 py-2 text-right text-emerald-800">BH thanh toán</th>
+                              <th className="px-2.5 py-2 text-right">Tổng tiền BV</th>
+                              <th className="px-2.5 py-2 text-right">Tổng tiền BH</th>
+                              <th className="px-2.5 py-2 text-right text-emerald-800">BH thanh toán (T_BHTT)</th>
+                              <th className="px-2.5 py-2 text-right text-rose-800">BN thanh toán (T_BNTT)</th>
+                              <th className="px-3 py-2 text-right text-amber-800">BN cùng chi trả (T_BNCCT)</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
@@ -2726,8 +2872,11 @@ export default function ChamCongModule() {
                                 <td className="px-2.5 py-1.5 text-center font-black text-amber-700">{dr.soLanKe}</td>
                                 <td className="px-2.5 py-1.5 text-center font-bold text-slate-800">{formatMoneyVn(dr.tongSoLuong)}</td>
                                 <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">{formatMoneyVn(dr.donGia)}</td>
+                                <td className="px-2.5 py-1.5 text-right font-mono tabular-nums font-semibold text-slate-800 whitespace-nowrap">{formatMoneyVn(dr.tongTienBv)}</td>
                                 <td className="px-2.5 py-1.5 text-right font-mono tabular-nums font-bold text-blue-700 whitespace-nowrap">{formatMoneyVn(dr.tongTienBh)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono tabular-nums font-black text-emerald-700 whitespace-nowrap">{formatMoneyVn(dr.tongTienBhtt)}</td>
+                                <td className="px-2.5 py-1.5 text-right font-mono tabular-nums font-black text-emerald-700 whitespace-nowrap">{formatMoneyVn(dr.tongTienBhtt)}</td>
+                                <td className="px-2.5 py-1.5 text-right font-mono tabular-nums font-semibold text-rose-700 whitespace-nowrap">{formatMoneyVn(dr.tongTienBntt)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono tabular-nums font-semibold text-amber-700 whitespace-nowrap">{formatMoneyVn(dr.tongTienBncct)}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -2774,18 +2923,7 @@ export default function ChamCongModule() {
                   className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition"
                 >
                   <FileUp className="w-4 h-4" />
-                  Chọn file XML3 & XML2 cùng lúc (.xlsx / .xls / .xml)
-                </button>
-                <button
-                  type="button"
-                  onClick={e => {
-                    e.stopPropagation();
-                    drugFileInputRef.current?.click();
-                  }}
-                  className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition"
-                >
-                  <Pill className="w-4 h-4" />
-                  Chọn riêng file XML2 / Thuốc (.xlsx / .xls / .xml)
+                  Chọn file Excel XML2/3 hoặc XML 3176/3556 (.xlsx / .xls / .xml)
                 </button>
               </div>
             </div>

@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
+import { parseXml3176, XmlStandardVersion } from './xml3176Service';
 
 export type ChamCongRole = 'BS_CHI_DINH' | 'NV_THUC_HIEN';
 export type ChamCongRoleFilter = 'ALL' | 'BS_CHI_DINH' | 'NV_THUC_HIEN';
@@ -137,6 +138,51 @@ export interface DvktServiceItem {
   tongTienBntt: number;
 }
 
+export interface PatientXml1Info {
+  maLk: string;
+  maBn: string;
+  hoTen: string;
+  ngaySinh: string;
+  gioiTinh: string;
+  diaChi: string;
+  maTheBhyt: string;
+  ngayVao: string;
+  ngayRa: string;
+  maKhoa: string;
+  maBenhChinh: string;
+  sourceFile: string;
+}
+
+export interface PatientDetailRevenueRow {
+  maLk: string;
+  maBn: string;
+  hoTen: string;
+  diaChi: string;
+  maTheBhyt: string;
+  ngayVao: string;
+  ngayRa: string;
+  ngayYl: string;         // YYYY-MM-DD
+  monthKey: string;       // YYYY-MM
+  loai: 'DVKT' | 'THUOC'; // XML3 hoặc XML2
+  maNhom: string;
+  tenNhom: string;
+  maHang: string;         // MA_DICH_VU / MA_VAT_TU / MA_THUOC
+  tenHang: string;        // TEN_DICH_VU / TEN_VAT_TU / TEN_THUOC
+  donViTinh: string;      // DON_VI_TINH (mặc định 'Lần' cho DVKT nếu trống)
+  soLuong: number;
+  donGiaBv: number;
+  donGiaBh: number;
+  thanhTienBv: number;    // Tổng tiền BV
+  thanhTienBh: number;    // Tổng tiền BH
+  tienBhtt: number;       // Tiền BH thanh toán (T_BHTT)
+  tienBntt: number;       // Tiền BN thanh toán (T_BNTT)
+  tienBncct: number;      // Tiền BN cùng chi trả (T_BNCCT)
+  maBacSi: string;
+  nguoiThucHien: string;
+  maKhoa: string;
+  sourceFile: string;
+}
+
 export interface DvktGroupSummary {
   maNhom: string;
   tenNhom: string;
@@ -145,8 +191,9 @@ export interface DvktGroupSummary {
   tongSoLuong: number;
   tongTienBv: number;
   tongTienBh: number;
-  tongTienBncct: number;
   tongTienBhtt: number;
+  tongTienBntt: number;
+  tongTienBncct: number;
 }
 
 export interface StaffDvktReport {
@@ -182,8 +229,9 @@ export interface DvktReportResult {
     totalQuantity: number;
     totalTienBv: number;
     totalTienBh: number;
-    totalTienBncct: number;
     totalTienBhtt: number;
+    totalTienBntt: number;
+    totalTienBncct: number;
   };
 }
 
@@ -198,10 +246,11 @@ export interface StaffRevenueRow {
   congKham: number;        // Nhóm 13
   dvkt: number;            // Nhóm 18, 8 & các DVKT khác
   tienThuoc: number;       // Tiền thuốc (XML2) — chỉ cộng ở nhóm Bác sĩ chỉ định
-  tongTienBv: number;      // Tổng Thành tiền BV (XML3 + XML2)
-  tongTien: number;        // Tổng tiền (BH) = xetNghiem + cdha + congKham + dvkt + tienThuoc
-  tienBncct: number;       // Tiền BN cùng chi trả (T_BNCCT XML3 + XML2)
+  tongTienBv: number;      // Tổng tiền BV (XML3 + XML2)
+  tongTien: number;        // Tổng tiền BH = xetNghiem + cdha + congKham + dvkt + tienThuoc
   tienBhThanhToan: number; // Tiền BH thanh toán (T_BHTT XML3 + XML2)
+  tienBntt: number;        // Tiền BN thanh toán (T_BNTT XML3 + XML2)
+  tienBncct: number;       // Tiền BN cùng chi trả (T_BNCCT XML3 + XML2)
 }
 
 export interface StaffRevenueTotals {
@@ -212,8 +261,9 @@ export interface StaffRevenueTotals {
   tienThuoc: number;
   tongTienBv: number;
   tongTien: number;
-  tienBncct: number;
   tienBhThanhToan: number;
+  tienBntt: number;
+  tienBncct: number;
 }
 
 export interface StaffRevenueSection {
@@ -302,8 +352,9 @@ export interface DrugReportResult {
     totalQuantity: number;
     totalTienBv: number;
     totalTienBh: number;
-    totalTienBncct: number;
     totalTienBhtt: number;
+    totalTienBntt: number;
+    totalTienBncct: number;
   };
 }
 
@@ -732,19 +783,47 @@ function roundMoney2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+export function enrichPatientDetails(
+  details: PatientDetailRevenueRow[],
+  patients: PatientXml1Info[]
+): PatientDetailRevenueRow[] {
+  if (patients.length === 0) return details;
+  const byMaLk = new Map<string, PatientXml1Info>();
+  for (const p of patients) {
+    const key = String(p.maLk || '').trim();
+    if (key && !byMaLk.has(key)) byMaLk.set(key, p);
+  }
+  return details.map(d => {
+    const p = byMaLk.get(String(d.maLk || '').trim());
+    if (!p) return d;
+    return {
+      ...d,
+      maBn: d.maBn || p.maBn,
+      hoTen: d.hoTen || p.hoTen,
+      diaChi: d.diaChi || p.diaChi,
+      maTheBhyt: d.maTheBhyt || p.maTheBhyt,
+      ngayVao: d.ngayVao || p.ngayVao,
+      ngayRa: d.ngayRa || p.ngayRa,
+    };
+  });
+}
+
 export function extractAttendanceEventsFromRows(
   rows: Array<Record<string, any>>,
-  sourceFile: string
+  sourceFile: string,
+  patientByMaLk?: Map<string, PatientXml1Info>
 ): {
   events: RawAttendanceEvent[];
   dvktRecords: RawDvktRecord[];
   drugRecords: RawDrugRecord[];
+  patientDetails: PatientDetailRevenueRow[];
   totalRows: number;
   skippedRows: number;
 } {
   const events: RawAttendanceEvent[] = [];
   const dvktRecords: RawDvktRecord[] = [];
   const drugRecords: RawDrugRecord[] = [];
+  const patientDetails: PatientDetailRevenueRow[] = [];
   let skippedRows = 0;
 
   for (const origRow of rows) {
@@ -852,10 +931,44 @@ export function extractAttendanceEventsFromRows(
     }
 
     if (isDrugRow) {
+      const donViTinh = String(pickCol(row, ['DON_VI_TINH', 'DVT']) || '').trim();
+      const hamLuong = String(pickCol(row, ['HAM_LUONG']) || '').trim();
+      const dangBaoChe = String(pickCol(row, ['DANG_BAO_CHE']) || '').trim();
+      const pat = maLk && patientByMaLk ? patientByMaLk.get(maLk) : undefined;
+      const rowHoTen = String(pickCol(row, ['HO_TEN', 'TEN_BN', 'TEN_KHACH_HANG']) || '').trim();
+      const rowDiaChi = String(pickCol(row, ['DIA_CHI']) || '').trim();
+      const rowMaBn = String(pickCol(row, ['MA_BN']) || '').trim();
+      const rowMaThe = String(pickCol(row, ['MA_THE_BHYT', 'MA_THE']) || '').trim();
+      patientDetails.push({
+        maLk,
+        maBn: pat?.maBn || rowMaBn,
+        hoTen: pat?.hoTen || rowHoTen,
+        diaChi: pat?.diaChi || rowDiaChi,
+        maTheBhyt: pat?.maTheBhyt || rowMaThe,
+        ngayVao: pat?.ngayVao || '',
+        ngayRa: pat?.ngayRa || '',
+        ngayYl: refTimeForDoc?.dateKey || '',
+        monthKey: refTimeForDoc?.monthKey || '',
+        loai: 'THUOC',
+        maNhom,
+        tenNhom,
+        maHang: maThuoc || '(Không mã)',
+        tenHang: tenThuoc || maThuoc || '(Không tên)',
+        donViTinh: donViTinh || 'Viên',
+        soLuong,
+        donGiaBv: donGiaBv || donGiaBh,
+        donGiaBh: donGiaBh || donGiaBv,
+        thanhTienBv,
+        thanhTienBh,
+        tienBhtt,
+        tienBntt,
+        tienBncct,
+        maBacSi: doctors.join(';'),
+        nguoiThucHien: performers.join(';'),
+        maKhoa,
+        sourceFile,
+      });
       if (doctors.length > 0 && refTimeForDoc) {
-        const donViTinh = String(pickCol(row, ['DON_VI_TINH', 'DVT']) || '').trim();
-        const hamLuong = String(pickCol(row, ['HAM_LUONG']) || '').trim();
-        const dangBaoChe = String(pickCol(row, ['DANG_BAO_CHE']) || '').trim();
         for (const code of doctors) {
           drugRecords.push({
             staffCode: code,
@@ -883,6 +996,42 @@ export function extractAttendanceEventsFromRows(
         }
       }
     } else if (maDichVu || tenDichVu) {
+      const donViTinhDv = String(pickCol(row, ['DON_VI_TINH', 'DVT']) || '').trim() || 'Lần';
+      const pat = maLk && patientByMaLk ? patientByMaLk.get(maLk) : undefined;
+      const rowHoTen = String(pickCol(row, ['HO_TEN', 'TEN_BN', 'TEN_KHACH_HANG']) || '').trim();
+      const rowDiaChi = String(pickCol(row, ['DIA_CHI']) || '').trim();
+      const rowMaBn = String(pickCol(row, ['MA_BN']) || '').trim();
+      const rowMaThe = String(pickCol(row, ['MA_THE_BHYT', 'MA_THE']) || '').trim();
+      const refTimeAny = refTimeForDoc || refTimeForPerf;
+      patientDetails.push({
+        maLk,
+        maBn: pat?.maBn || rowMaBn,
+        hoTen: pat?.hoTen || rowHoTen,
+        diaChi: pat?.diaChi || rowDiaChi,
+        maTheBhyt: pat?.maTheBhyt || rowMaThe,
+        ngayVao: pat?.ngayVao || '',
+        ngayRa: pat?.ngayRa || '',
+        ngayYl: refTimeAny?.dateKey || '',
+        monthKey: refTimeAny?.monthKey || '',
+        loai: 'DVKT',
+        maNhom,
+        tenNhom,
+        maHang: maDichVu || '(Không mã)',
+        tenHang: tenDichVu || maDichVu || '(Không tên)',
+        donViTinh: donViTinhDv,
+        soLuong,
+        donGiaBv,
+        donGiaBh,
+        thanhTienBv,
+        thanhTienBh,
+        tienBhtt,
+        tienBntt,
+        tienBncct,
+        maBacSi: doctors.join(';'),
+        nguoiThucHien: performers.join(';'),
+        maKhoa,
+        sourceFile,
+      });
       // Ghi nhận đúng 1 bản ghi DVKT cho mỗi BS chỉ định và mỗi NV thực hiện (KHÔNG cộng đúp giữa TH_YL & KQ)
       if (doctors.length > 0 && refTimeForDoc) {
         for (const code of doctors) {
@@ -939,7 +1088,105 @@ export function extractAttendanceEventsFromRows(
     if (rowProduced === 0) skippedRows++;
   }
 
-  return { events, dvktRecords, drugRecords, totalRows: rows.length, skippedRows };
+  return { events, dvktRecords, drugRecords, patientDetails, totalRows: rows.length, skippedRows };
+}
+
+function extractXml1PatientsFromRows(
+  rows: Array<Record<string, any>>,
+  sourceFile: string
+): PatientXml1Info[] {
+  const patients: PatientXml1Info[] = [];
+  const seen = new Set<string>();
+  for (const origRow of rows) {
+    if (!origRow || typeof origRow !== 'object') continue;
+    const row: Record<string, any> = {};
+    for (const [k, v] of Object.entries(origRow)) {
+      row[normalizeHeaderKey(k)] = v;
+    }
+    const maLk = String(pickCol(row, ['MA_LK']) || '').trim();
+    const hoTen = String(pickCol(row, ['HO_TEN', 'TEN_BN', 'TEN_KHACH_HANG']) || '').trim();
+    const hasItemCols = Boolean(pickCol(row, ['TEN_DICH_VU', 'MA_DICH_VU', 'TEN_THUOC', 'MA_THUOC']));
+    if (!maLk || !hoTen || hasItemCols || seen.has(maLk)) continue;
+    seen.add(maLk);
+    patients.push({
+      maLk,
+      maBn: String(pickCol(row, ['MA_BN']) || '').trim(),
+      hoTen,
+      ngaySinh: String(pickCol(row, ['NGAY_SINH']) || '').trim(),
+      gioiTinh: String(pickCol(row, ['GIOI_TINH']) || '').trim(),
+      diaChi: String(pickCol(row, ['DIA_CHI']) || '').trim(),
+      maTheBhyt: String(pickCol(row, ['MA_THE_BHYT', 'MA_THE']) || '').trim(),
+      ngayVao: String(pickCol(row, ['NGAY_VAO']) || '').trim(),
+      ngayRa: String(pickCol(row, ['NGAY_RA']) || '').trim(),
+      maKhoa: String(pickCol(row, ['MA_KHOA']) || '').trim(),
+      maBenhChinh: String(pickCol(row, ['MA_BENH_CHINH', 'MA_BENH']) || '').trim(),
+      sourceFile,
+    });
+  }
+  return patients;
+}
+
+export function parseAttendanceXmlText(
+  xmlText: string,
+  sourceFile: string
+): {
+  events: RawAttendanceEvent[];
+  dvktRecords: RawDvktRecord[];
+  drugRecords: RawDrugRecord[];
+  patients: PatientXml1Info[];
+  patientDetails: PatientDetailRevenueRow[];
+  xmlStandard?: XmlStandardVersion;
+  totalRows: number;
+  skippedRows: number;
+} {
+  const parsedDoc = parseXml3176(xmlText, sourceFile);
+  const xml1Rows = parsedDoc.tables.XML1 || [];
+  const xml2Rows = parsedDoc.tables.XML2 || [];
+  const xml3Rows = parsedDoc.tables.XML3 || [];
+
+  if (xml1Rows.length > 0 || xml2Rows.length > 0 || xml3Rows.length > 0) {
+    const patients: PatientXml1Info[] = [];
+    const patientByMaLk = new Map<string, PatientXml1Info>();
+    for (const r of xml1Rows) {
+      const f = r.fields || {};
+      const maLk = String(f.MA_LK || r.maLk || '').trim();
+      if (!maLk || patientByMaLk.has(maLk)) continue;
+      const p: PatientXml1Info = {
+        maLk,
+        maBn: String(f.MA_BN || '').trim(),
+        hoTen: String(f.HO_TEN || r.hoTen || '').trim(),
+        ngaySinh: String(f.NGAY_SINH || '').trim(),
+        gioiTinh: String(f.GIOI_TINH || '').trim(),
+        diaChi: String(f.DIA_CHI || '').trim(),
+        maTheBhyt: String(f.MA_THE_BHYT || f.MA_THE || '').trim(),
+        ngayVao: String(f.NGAY_VAO || '').trim(),
+        ngayRa: String(f.NGAY_RA || '').trim(),
+        maKhoa: String(f.MA_KHOA || '').trim(),
+        maBenhChinh: String(f.MA_BENH_CHINH || f.MA_BENH || '').trim(),
+        sourceFile,
+      };
+      patients.push(p);
+      patientByMaLk.set(maLk, p);
+    }
+
+    const combinedRows: Array<Record<string, any>> = [
+      ...xml3Rows.map(r => ({ ...r.fields, MA_LK: r.fields.MA_LK || r.maLk })),
+      ...xml2Rows.map(r => ({ ...r.fields, MA_LK: r.fields.MA_LK || r.maLk })),
+    ];
+    const extracted = extractAttendanceEventsFromRows(combinedRows, sourceFile, patientByMaLk);
+    return {
+      ...extracted,
+      patients,
+      xmlStandard: parsedDoc.detectedStandard,
+    };
+  }
+
+  const fallbackRows = parseXml3FromXmlText(xmlText);
+  const extracted = extractAttendanceEventsFromRows(fallbackRows, sourceFile);
+  return {
+    ...extracted,
+    patients: [],
+  };
 }
 
 export async function parseAttendanceFile(
@@ -948,6 +1195,9 @@ export async function parseAttendanceFile(
   events: RawAttendanceEvent[];
   dvktRecords: RawDvktRecord[];
   drugRecords: RawDrugRecord[];
+  patients: PatientXml1Info[];
+  patientDetails: PatientDetailRevenueRow[];
+  xmlStandard?: XmlStandardVersion;
   totalRows: number;
   skippedRows: number;
 }> {
@@ -955,23 +1205,36 @@ export async function parseAttendanceFile(
 
   if (lower.endsWith('.xml')) {
     const text = await file.text();
-    const rows = parseXml3FromXmlText(text);
-    return extractAttendanceEventsFromRows(rows, file.name);
+    return parseAttendanceXmlText(text, file.name);
   }
 
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { type: 'array' });
   const allRows: Array<Record<string, any>> = [];
+  const patients: PatientXml1Info[] = [];
 
   for (const sheetName of wb.SheetNames) {
     const ws = wb.Sheets[sheetName];
     const jsonRows = XLSX.utils.sheet_to_json<Record<string, any>>(ws, { raw: false, defval: '' });
     if (jsonRows.length > 0) {
+      const sheetPatients = extractXml1PatientsFromRows(jsonRows, file.name);
+      if (sheetPatients.length > 0) {
+        patients.push(...sheetPatients);
+      }
       allRows.push(...jsonRows);
     }
   }
 
-  return extractAttendanceEventsFromRows(allRows, file.name);
+  const patientByMaLk = new Map<string, PatientXml1Info>();
+  for (const p of patients) {
+    if (p.maLk && !patientByMaLk.has(p.maLk)) patientByMaLk.set(p.maLk, p);
+  }
+
+  const extracted = extractAttendanceEventsFromRows(allRows, file.name, patientByMaLk);
+  return {
+    ...extracted,
+    patients,
+  };
 }
 
 function parseXml3FromXmlText(xmlText: string): Array<Record<string, any>> {
@@ -1557,8 +1820,9 @@ function buildGroupSummariesFromServices(services: DvktServiceItem[]): DvktGroup
         tongSoLuong: 0,
         tongTienBv: 0,
         tongTienBh: 0,
-        tongTienBncct: 0,
         tongTienBhtt: 0,
+        tongTienBntt: 0,
+        tongTienBncct: 0,
         svcKeys: new Set<string>(),
       };
       gMap.set(code, g);
@@ -1569,8 +1833,9 @@ function buildGroupSummariesFromServices(services: DvktServiceItem[]): DvktGroup
     g.tongSoLuong = roundMoney2(g.tongSoLuong + svc.tongSoLuong);
     g.tongTienBv = roundMoney2(g.tongTienBv + svc.tongTienBv);
     g.tongTienBh = roundMoney2(g.tongTienBh + svc.tongTienBh);
-    g.tongTienBncct = roundMoney2(g.tongTienBncct + svc.tongTienBncct);
     g.tongTienBhtt = roundMoney2(g.tongTienBhtt + svc.tongTienBhtt);
+    g.tongTienBntt = roundMoney2(g.tongTienBntt + svc.tongTienBntt);
+    g.tongTienBncct = roundMoney2(g.tongTienBncct + svc.tongTienBncct);
   }
   return Array.from(gMap.values())
     .map(({ svcKeys: _s, ...rest }) => rest)
@@ -1661,8 +1926,9 @@ export function computeDvktReport(
   let totalQuantity = 0;
   let totalTienBv = 0;
   let totalTienBh = 0;
-  let totalTienBncct = 0;
   let totalTienBhtt = 0;
+  let totalTienBntt = 0;
+  let totalTienBncct = 0;
 
   for (const [normKey, recs] of staffBuckets.entries()) {
     const dirInfo = dirByCchn.get(normKey);
@@ -1780,8 +2046,9 @@ export function computeDvktReport(
     totalQuantity = roundMoney2(totalQuantity + stSl);
     totalTienBv = roundMoney2(totalTienBv + stBv);
     totalTienBh = roundMoney2(totalTienBh + stBh);
-    totalTienBncct = roundMoney2(totalTienBncct + stBncct);
     totalTienBhtt = roundMoney2(totalTienBhtt + stBhtt);
+    totalTienBntt = roundMoney2(totalTienBntt + stBntt);
+    totalTienBncct = roundMoney2(totalTienBncct + stBncct);
   }
 
   staffReports.sort((a, b) => {
@@ -1802,8 +2069,9 @@ export function computeDvktReport(
       totalQuantity,
       totalTienBv,
       totalTienBh,
-      totalTienBncct,
       totalTienBhtt,
+      totalTienBntt,
+      totalTienBncct,
     },
   };
 }
@@ -1839,10 +2107,11 @@ function addDvktReportSheet(
     'Tổng SL',
     'Đơn giá BV',
     'Đơn giá BH',
-    'Thành tiền BV (Tổng tiền)',
-    'Thành tiền BH',
-    'BN cùng chi trả (T_BNCCT)',
-    'BH thanh toán (T_BHTT)',
+    'Tổng tiền BV',
+    'Tổng tiền BH',
+    'Tiền BH thanh toán (T_BHTT)',
+    'Tiền BN thanh toán (T_BNTT)',
+    'Tiền BN cùng chi trả (T_BNCCT)',
   ];
 
   ws.mergeCells(1, 1, 1, headers.length);
@@ -1890,8 +2159,9 @@ function addDvktReportSheet(
         svc.donGiaBh,
         svc.tongTienBv,
         svc.tongTienBh,
-        svc.tongTienBncct,
         svc.tongTienBhtt,
+        svc.tongTienBntt,
+        svc.tongTienBncct,
       ];
       vals.forEach((v, i) => {
         const c = row.getCell(i + 1);
@@ -1944,8 +2214,9 @@ function addDvktReportSheet(
     '',
     subCell('N', report.grandTotals.totalTienBv),
     subCell('O', report.grandTotals.totalTienBh),
-    subCell('P', report.grandTotals.totalTienBncct),
-    subCell('Q', report.grandTotals.totalTienBhtt),
+    subCell('P', report.grandTotals.totalTienBhtt),
+    subCell('Q', report.grandTotals.totalTienBntt),
+    subCell('R', report.grandTotals.totalTienBncct),
   ];
 
   gVals.forEach((v, i) => {
@@ -1960,8 +2231,9 @@ function addDvktReportSheet(
       const previewMap: Record<number, number> = {
         13: report.grandTotals.totalTienBv,
         14: report.grandTotals.totalTienBh,
-        15: report.grandTotals.totalTienBncct,
-        16: report.grandTotals.totalTienBhtt,
+        15: report.grandTotals.totalTienBhtt,
+        16: report.grandTotals.totalTienBntt,
+        17: report.grandTotals.totalTienBncct,
       };
       c.numFmt = moneyFmt(previewMap[i] ?? 0);
     } else {
@@ -1976,7 +2248,7 @@ function addDvktReportSheet(
   ws.getCell(fRow, headers.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
   ws.getCell(fRow, headers.length - 4).alignment = { horizontal: 'center' };
 
-  [5, 20, 12, 24, 20, 16, 40, 9, 22, 9, 9, 14, 14, 18, 16, 18, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  [5, 20, 12, 24, 20, 16, 40, 9, 22, 9, 9, 14, 14, 16, 16, 18, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
 }
 
 /**
@@ -2009,10 +2281,11 @@ function addDvktGroupSummarySheet(
     'Số loại DVKT',
     'Số lần',
     'Tổng SL',
-    'Thành tiền BV (Tổng tiền)',
-    'Thành tiền BH',
-    'BN cùng chi trả (T_BNCCT)',
-    'BH thanh toán (T_BHTT)',
+    'Tổng tiền BV',
+    'Tổng tiền BH',
+    'Tiền BH thanh toán (T_BHTT)',
+    'Tiền BN thanh toán (T_BNTT)',
+    'Tiền BN cùng chi trả (T_BNCCT)',
   ];
 
   ws.mergeCells(1, 1, 1, headers.length);
@@ -2058,8 +2331,9 @@ function addDvktGroupSummarySheet(
         grp.tongSoLuong,
         grp.tongTienBv,
         grp.tongTienBh,
-        grp.tongTienBncct,
         grp.tongTienBhtt,
+        grp.tongTienBntt,
+        grp.tongTienBncct,
       ];
       vals.forEach((v, i) => {
         const c = row.getCell(i + 1);
@@ -2109,8 +2383,9 @@ function addDvktGroupSummarySheet(
     subCell('K', report.grandTotals.totalQuantity),
     subCell('L', report.grandTotals.totalTienBv),
     subCell('M', report.grandTotals.totalTienBh),
-    subCell('N', report.grandTotals.totalTienBncct),
-    subCell('O', report.grandTotals.totalTienBhtt),
+    subCell('N', report.grandTotals.totalTienBhtt),
+    subCell('O', report.grandTotals.totalTienBntt),
+    subCell('P', report.grandTotals.totalTienBncct),
   ];
 
   gVals.forEach((v, i) => {
@@ -2125,8 +2400,9 @@ function addDvktGroupSummarySheet(
       const previewMap: Record<number, number> = {
         11: report.grandTotals.totalTienBv,
         12: report.grandTotals.totalTienBh,
-        13: report.grandTotals.totalTienBncct,
-        14: report.grandTotals.totalTienBhtt,
+        13: report.grandTotals.totalTienBhtt,
+        14: report.grandTotals.totalTienBntt,
+        15: report.grandTotals.totalTienBncct,
       };
       c.numFmt = moneyFmt(previewMap[i] ?? 0);
     } else {
@@ -2140,7 +2416,7 @@ function addDvktGroupSummarySheet(
   ws.getCell(fRow, headers.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
   ws.getCell(fRow, headers.length - 4).alignment = { horizontal: 'center' };
 
-  [5, 20, 12, 24, 20, 18, 9, 24, 12, 10, 10, 18, 16, 18, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  [5, 20, 12, 24, 20, 18, 9, 24, 12, 10, 10, 16, 16, 18, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
 }
 
 function buildStaffRevenueSectionFromDvktReport(
@@ -2155,8 +2431,9 @@ function buildStaffRevenueSectionFromDvktReport(
     tienThuoc: 0,
     tongTienBv: 0,
     tongTien: 0,
-    tienBncct: 0,
     tienBhThanhToan: 0,
+    tienBntt: 0,
+    tienBncct: 0,
   };
 
   const rows: StaffRevenueRow[] = dvktRep.staffReports.map(st => {
@@ -2181,8 +2458,9 @@ function buildStaffRevenueSectionFromDvktReport(
     const tienThuoc = 0;
     const tongTienBv = roundMoney2(st.tongTienBv);
     const tongTien = roundMoney2(xetNghiem + cdha + congKham + dvkt + tienThuoc);
-    const tienBncct = roundMoney2(st.tongTienBncct);
     const tienBhThanhToan = roundMoney2(st.tongTienBhtt);
+    const tienBntt = roundMoney2(st.tongTienBntt);
+    const tienBncct = roundMoney2(st.tongTienBncct);
 
     totals.xetNghiem = roundMoney2(totals.xetNghiem + xetNghiem);
     totals.cdha = roundMoney2(totals.cdha + cdha);
@@ -2190,8 +2468,9 @@ function buildStaffRevenueSectionFromDvktReport(
     totals.dvkt = roundMoney2(totals.dvkt + dvkt);
     totals.tongTienBv = roundMoney2(totals.tongTienBv + tongTienBv);
     totals.tongTien = roundMoney2(totals.tongTien + tongTien);
-    totals.tienBncct = roundMoney2(totals.tienBncct + tienBncct);
     totals.tienBhThanhToan = roundMoney2(totals.tienBhThanhToan + tienBhThanhToan);
+    totals.tienBntt = roundMoney2(totals.tienBntt + tienBntt);
+    totals.tienBncct = roundMoney2(totals.tienBncct + tienBncct);
 
     return {
       staffCode: st.staffCode,
@@ -2206,8 +2485,9 @@ function buildStaffRevenueSectionFromDvktReport(
       tienThuoc,
       tongTienBv,
       tongTien,
-      tienBncct,
       tienBhThanhToan,
+      tienBntt,
+      tienBncct,
     };
   });
 
@@ -2290,8 +2570,9 @@ export function computeStaffRevenueReport(
           existing.tongTien = roundMoney2(
             existing.xetNghiem + existing.cdha + existing.congKham + existing.dvkt + existing.tienThuoc
           );
-          existing.tienBncct = roundMoney2(existing.tienBncct + doc.tongTienBncct);
           existing.tienBhThanhToan = roundMoney2(existing.tienBhThanhToan + doc.tongTienBhtt);
+          existing.tienBntt = roundMoney2(existing.tienBntt + doc.tongTienBntt);
+          existing.tienBncct = roundMoney2(existing.tienBncct + doc.tongTienBncct);
           if (!existing.staffName && doc.staffName) existing.staffName = doc.staffName;
           if (!existing.chucDanh && doc.chucDanh) existing.chucDanh = doc.chucDanh;
           if (!existing.maNv && doc.maNv) existing.maNv = doc.maNv;
@@ -2309,8 +2590,9 @@ export function computeStaffRevenueReport(
             tienThuoc: roundMoney2(doc.tongTienBh),
             tongTienBv: roundMoney2(doc.tongTienBv),
             tongTien: roundMoney2(doc.tongTienBh),
-            tienBncct: roundMoney2(doc.tongTienBncct),
             tienBhThanhToan: roundMoney2(doc.tongTienBhtt),
+            tienBntt: roundMoney2(doc.tongTienBntt),
+            tienBncct: roundMoney2(doc.tongTienBncct),
           };
           chiDinh.rows.push(newRow);
           rowByCchn.set(key, newRow);
@@ -2325,8 +2607,9 @@ export function computeStaffRevenueReport(
         tienThuoc: 0,
         tongTienBv: 0,
         tongTien: 0,
-        tienBncct: 0,
         tienBhThanhToan: 0,
+        tienBntt: 0,
+        tienBncct: 0,
       };
       for (const r of chiDinh.rows) {
         recomputedTotals.xetNghiem = roundMoney2(recomputedTotals.xetNghiem + r.xetNghiem);
@@ -2336,8 +2619,9 @@ export function computeStaffRevenueReport(
         recomputedTotals.tienThuoc = roundMoney2(recomputedTotals.tienThuoc + r.tienThuoc);
         recomputedTotals.tongTienBv = roundMoney2(recomputedTotals.tongTienBv + r.tongTienBv);
         recomputedTotals.tongTien = roundMoney2(recomputedTotals.tongTien + r.tongTien);
-        recomputedTotals.tienBncct = roundMoney2(recomputedTotals.tienBncct + r.tienBncct);
         recomputedTotals.tienBhThanhToan = roundMoney2(recomputedTotals.tienBhThanhToan + r.tienBhThanhToan);
+        recomputedTotals.tienBntt = roundMoney2(recomputedTotals.tienBntt + r.tienBntt);
+        recomputedTotals.tienBncct = roundMoney2(recomputedTotals.tienBncct + r.tienBncct);
       }
       chiDinh.totals = recomputedTotals;
       chiDinh.rows.sort((a, b) => {
@@ -2373,11 +2657,12 @@ function addStaffRevenueSummarySheet(
   });
 
   const showDrugCol = revenueReport.hasDrugRevenue;
-  const colCount = showDrugCol ? 13 : 12;
-  const bvColIdx = showDrugCol ? 9 : 8;      // 0-based index (J=9 hoặc I=8)
-  const totalColIdx = showDrugCol ? 10 : 9;  // 0-based index (K=10 hoặc J=9)
-  const bncctColIdx = showDrugCol ? 11 : 10; // 0-based index (L=11 hoặc K=10)
-  const bhttColIdx = showDrugCol ? 12 : 11;  // 0-based index (M=12 hoặc L=11)
+  const colCount = showDrugCol ? 14 : 13;
+  const bvColIdx = showDrugCol ? 9 : 8;       // J=9 hoặc I=8
+  const totalColIdx = showDrugCol ? 10 : 9;   // K=10 hoặc J=9
+  const bhttColIdx = showDrugCol ? 11 : 10;   // L=11 hoặc K=10
+  const bnttColIdx = showDrugCol ? 12 : 11;   // M=12 hoặc L=11
+  const bncctColIdx = showDrugCol ? 13 : 12;  // N=13 hoặc M=12
   const sumEndLetter = showDrugCol ? 'I' : 'H';
   const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
 
@@ -2422,10 +2707,11 @@ function addStaffRevenueSummarySheet(
       'Công khám',
       'Dịch vụ kỹ thuật',
       ...(showDrugCol ? ['Tiền thuốc (XML2)'] : []),
-      'Thành tiền BV (Tổng tiền)',
-      'Thành tiền BH',
-      'BN cùng chi trả (T_BNCCT)',
-      'BH thanh toán (T_BHTT)',
+      'Tổng tiền BV',
+      'Tổng tiền BH',
+      'Tiền BH thanh toán (T_BHTT)',
+      'Tiền BN thanh toán (T_BNTT)',
+      'Tiền BN cùng chi trả (T_BNCCT)',
     ];
     const hRow = ws.getRow(rowIdx++);
     hRow.height = 26;
@@ -2456,8 +2742,9 @@ function addStaffRevenueSummarySheet(
         ...(showDrugCol ? [st.tienThuoc] : []),
         st.tongTienBv,
         { formula: `SUM(E${r.number}:${sumEndLetter}${r.number})`, result: st.tongTien },
-        st.tienBncct,
         st.tienBhThanhToan,
+        st.tienBntt,
+        st.tienBncct,
       ];
       vals.forEach((v, i) => {
         const c = r.getCell(i + 1);
@@ -2465,7 +2752,7 @@ function addStaffRevenueSummarySheet(
         c.font = {
           name: 'Times New Roman',
           size: 10,
-          bold: i === 2 || i === bvColIdx || i === totalColIdx || i === bncctColIdx || i === bhttColIdx,
+          bold: i === 2 || i === bvColIdx || i === totalColIdx || i === bhttColIdx || i === bnttColIdx || i === bncctColIdx,
           color:
             i === bhttColIdx
               ? { argb: '065F46' }
@@ -2473,11 +2760,13 @@ function addStaffRevenueSummarySheet(
                 ? { argb: '1D4ED8' }
                 : i === bvColIdx
                   ? { argb: '334155' }
-                  : i === bncctColIdx
-                    ? { argb: '9A3412' }
-                    : showDrugCol && i === 8 && st.tienThuoc > 0
-                      ? { argb: 'B45309' }
-                      : undefined,
+                  : i === bnttColIdx
+                    ? { argb: '9F1239' }
+                    : i === bncctColIdx
+                      ? { argb: '9A3412' }
+                      : showDrugCol && i === 8 && st.tienThuoc > 0
+                        ? { argb: 'B45309' }
+                        : undefined,
         };
         c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
         c.border = thinBorder;
@@ -2518,14 +2807,16 @@ function addStaffRevenueSummarySheet(
             sumCell('I', section.totals.tienThuoc),
             sumCell('J', section.totals.tongTienBv),
             sumCell('K', section.totals.tongTien),
-            sumCell('L', section.totals.tienBncct),
-            sumCell('M', section.totals.tienBhThanhToan),
+            sumCell('L', section.totals.tienBhThanhToan),
+            sumCell('M', section.totals.tienBntt),
+            sumCell('N', section.totals.tienBncct),
           ]
         : [
             sumCell('I', section.totals.tongTienBv),
             sumCell('J', section.totals.tongTien),
-            sumCell('K', section.totals.tienBncct),
-            sumCell('L', section.totals.tienBhThanhToan),
+            sumCell('K', section.totals.tienBhThanhToan),
+            sumCell('L', section.totals.tienBntt),
+            sumCell('M', section.totals.tienBncct),
           ]),
     ];
 
@@ -2548,8 +2839,9 @@ function addStaffRevenueSummarySheet(
               section.totals.tienThuoc,
               section.totals.tongTienBv,
               section.totals.tongTien,
-              section.totals.tienBncct,
               section.totals.tienBhThanhToan,
+              section.totals.tienBntt,
+              section.totals.tienBncct,
             ]
           : [
               section.totals.xetNghiem,
@@ -2558,8 +2850,9 @@ function addStaffRevenueSummarySheet(
               section.totals.dvkt,
               section.totals.tongTienBv,
               section.totals.tongTien,
-              section.totals.tienBncct,
               section.totals.tienBhThanhToan,
+              section.totals.tienBntt,
+              section.totals.tienBncct,
             ];
         c.numFmt = moneyFmt(previews[i - 4]);
       }
@@ -2606,8 +2899,8 @@ function addStaffRevenueSummarySheet(
   ws.getCell(fRow, colCount - 3).alignment = { horizontal: 'center' };
 
   (showDrugCol
-    ? [6, 20, 26, 20, 16, 20, 15, 17, 17, 18, 18, 18, 18]
-    : [6, 20, 26, 20, 16, 20, 16, 18, 18, 18, 18, 18]
+    ? [6, 20, 26, 20, 16, 20, 15, 17, 17, 17, 17, 18, 17, 18]
+    : [6, 20, 26, 20, 16, 20, 16, 18, 17, 17, 18, 17, 18]
   ).forEach((w, i) => (ws.getColumn(i + 1).width = w));
 }
 
@@ -2625,6 +2918,7 @@ export function buildChamCongWorkbook(params: {
   events: RawAttendanceEvent[];
   dvktRecords?: RawDvktRecord[];
   drugRecords?: RawDrugRecord[];
+  patientDetails?: PatientDetailRevenueRow[];
   staffDirectory: StaffDirectoryItem[];
   monthKey: string; // YYYY-MM
   officeCfg: OfficeHoursConfig;
@@ -2635,6 +2929,7 @@ export function buildChamCongWorkbook(params: {
     events,
     dvktRecords = [],
     drugRecords = [],
+    patientDetails = [],
     staffDirectory,
     monthKey,
     officeCfg,
@@ -3269,13 +3564,26 @@ export function buildChamCongWorkbook(params: {
       realTime,
       thinBorder
     );
+
+    addDvktTypeSummarySheet(
+      wb,
+      '12_TongHop_Theo_DVKT',
+      `TỔNG HỢP SỐ LƯỢNG & DOANH THU TỪNG LOẠI DVKT — THÁNG ${mmPad}/${yearNum}`,
+      patientDetails,
+      dvktRecords,
+      monthKey || undefined,
+      undefined,
+      '0F766E',
+      realTime,
+      thinBorder
+    );
   }
 
   if (exportMode !== 'ATTENDANCE_ONLY' && drugRecords.length > 0) {
     const effectiveDrugMonth = resolveEffectiveDrugMonth(drugRecords, monthKey || undefined);
     const drugPeriodNote = effectiveDrugMonth ? `Tháng ${mmPad}/${yearNum}` : 'Toàn bộ file Thuốc đã nạp';
     const drugRep = computeDrugReport(drugRecords, staffDirectory, effectiveDrugMonth);
-    const baseIdx = dvktRecords.length > 0 ? 12 : 8;
+    const baseIdx = dvktRecords.length > 0 ? 13 : 8;
     addDrugDetailSheet(
       wb,
       `${baseIdx}_ChiTiet_Thuoc_TheoBS`,
@@ -3322,7 +3630,7 @@ export function buildChamCongWorkbook(params: {
     const revenueReport = computeStaffRevenueReport(dvktRecords, staffDirectory, monthKey || undefined, {
       drugRecords,
     });
-    const revIdx = dvktRecords.length > 0 && drugRecords.length > 0 ? 16 : 12;
+    const revIdx = dvktRecords.length > 0 && drugRecords.length > 0 ? 17 : dvktRecords.length > 0 ? 13 : 12;
     addStaffRevenueSummarySheet(
       wb,
       `${revIdx}_TongHop_DoanhThu_NV`,
@@ -3347,6 +3655,7 @@ export async function exportChamCongWorkbook(params: {
   events: RawAttendanceEvent[];
   dvktRecords?: RawDvktRecord[];
   drugRecords?: RawDrugRecord[];
+  patientDetails?: PatientDetailRevenueRow[];
   staffDirectory: StaffDirectoryItem[];
   monthKey: string; // YYYY-MM
   officeCfg: OfficeHoursConfig;
@@ -3374,6 +3683,7 @@ export async function exportChamCongWorkbook(params: {
 export function buildDvktReportWorkbook(params: {
   dvktRecords: RawDvktRecord[];
   drugRecords?: RawDrugRecord[];
+  patientDetails?: PatientDetailRevenueRow[];
   staffDirectory: StaffDirectoryItem[];
   monthKey: string;
   roleFilter?: ChamCongRole | 'ALL';
@@ -3384,6 +3694,7 @@ export function buildDvktReportWorkbook(params: {
   const {
     dvktRecords,
     drugRecords = [],
+    patientDetails = [],
     staffDirectory,
     monthKey,
     roleFilter = 'ALL',
@@ -3492,6 +3803,21 @@ export function buildDvktReportWorkbook(params: {
       dvktBs,
       'BS chỉ định',
       '0369A1',
+      realTime,
+      thinBorder
+    );
+  }
+
+  if (dvktRecords.length > 0 || patientDetails.some(d => d.loai === 'DVKT')) {
+    addDvktTypeSummarySheet(
+      wb,
+      `${nextIdx++}_TongHop_Theo_DVKT`,
+      `TỔNG HỢP SỐ LƯỢNG & DOANH THU TỪNG LOẠI DVKT — THÁNG ${mmPad}/${yearNum}`,
+      patientDetails,
+      dvktRecords,
+      monthKey || undefined,
+      filterOpts,
+      '0F766E',
       realTime,
       thinBorder
     );
@@ -3663,6 +3989,7 @@ export async function exportStaffRevenueWorkbook(params: {
 export async function exportDvktReportWorkbook(params: {
   dvktRecords: RawDvktRecord[];
   drugRecords?: RawDrugRecord[];
+  patientDetails?: PatientDetailRevenueRow[];
   staffDirectory: StaffDirectoryItem[];
   monthKey: string;
   roleFilter?: ChamCongRole | 'ALL';
@@ -3753,8 +4080,9 @@ export function computeDrugReport(
   let totalQuantity = 0;
   let totalTienBv = 0;
   let totalTienBh = 0;
-  let totalTienBncct = 0;
   let totalTienBhtt = 0;
+  let totalTienBntt = 0;
+  let totalTienBncct = 0;
 
   for (const [normKey, rawRecs] of docBuckets.entries()) {
     const dirInfo = dirByCchn.get(normKey);
@@ -3886,8 +4214,9 @@ export function computeDrugReport(
     totalQuantity = roundMoney2(totalQuantity + docSl);
     totalTienBv = roundMoney2(totalTienBv + docBv);
     totalTienBh = roundMoney2(totalTienBh + docBh);
-    totalTienBncct = roundMoney2(totalTienBncct + docBncct);
     totalTienBhtt = roundMoney2(totalTienBhtt + docBhtt);
+    totalTienBntt = roundMoney2(totalTienBntt + docBntt);
+    totalTienBncct = roundMoney2(totalTienBncct + docBncct);
   }
 
   doctorReports.sort((a, b) => {
@@ -3908,8 +4237,9 @@ export function computeDrugReport(
       totalQuantity,
       totalTienBv,
       totalTienBh,
-      totalTienBncct,
       totalTienBhtt,
+      totalTienBntt,
+      totalTienBncct,
     },
   };
 }
@@ -3944,10 +4274,11 @@ function addDrugDetailSheet(
     'Số lượt kê',
     'Tổng SL',
     'Đơn giá',
-    'Thành tiền BV (Tổng tiền)',
-    'Thành tiền BH',
-    'BN cùng chi trả (T_BNCCT)',
-    'BH thanh toán (T_BHTT)',
+    'Tổng tiền BV',
+    'Tổng tiền BH',
+    'Tiền BH thanh toán (T_BHTT)',
+    'Tiền BN thanh toán (T_BNTT)',
+    'Tiền BN cùng chi trả (T_BNCCT)',
   ];
 
   ws.mergeCells(1, 1, 1, headers.length);
@@ -3996,13 +4327,14 @@ function addDrugDetailSheet(
         d.donGia,
         d.tongTienBv,
         d.tongTienBh,
-        d.tongTienBncct,
         d.tongTienBhtt,
+        d.tongTienBntt,
+        d.tongTienBncct,
       ];
       vals.forEach((v, i) => {
         const c = row.getCell(i + 1);
         c.value = v;
-        c.font = { name: 'Times New Roman', size: 10, bold: i === 1 || i === 3 || i === 14 || i === 15 || i === 17 };
+        c.font = { name: 'Times New Roman', size: 10, bold: i === 1 || i === 3 || i === 14 || i === 15 || i === 16 };
         c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBgHex } };
         c.border = thinBorder;
         if ([1, 3, 4, 6, 8, 10].includes(i)) {
@@ -4041,8 +4373,9 @@ function addDrugDetailSheet(
     '',
     subCell('O', report.grandTotals.totalTienBv),
     subCell('P', report.grandTotals.totalTienBh),
-    subCell('Q', report.grandTotals.totalTienBncct),
-    subCell('R', report.grandTotals.totalTienBhtt),
+    subCell('Q', report.grandTotals.totalTienBhtt),
+    subCell('R', report.grandTotals.totalTienBntt),
+    subCell('S', report.grandTotals.totalTienBncct),
   ];
 
   gVals.forEach((v, i) => {
@@ -4057,8 +4390,9 @@ function addDrugDetailSheet(
       const previewMap: Record<number, number> = {
         14: report.grandTotals.totalTienBv,
         15: report.grandTotals.totalTienBh,
-        16: report.grandTotals.totalTienBncct,
-        17: report.grandTotals.totalTienBhtt,
+        16: report.grandTotals.totalTienBhtt,
+        17: report.grandTotals.totalTienBntt,
+        18: report.grandTotals.totalTienBncct,
       };
       c.numFmt = moneyFmt(previewMap[i] ?? 0);
     } else {
@@ -4072,7 +4406,7 @@ function addDrugDetailSheet(
   ws.getCell(fRow, headers.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
   ws.getCell(fRow, headers.length - 4).alignment = { horizontal: 'center' };
 
-  [5, 20, 12, 24, 18, 14, 34, 9, 20, 9, 22, 10, 10, 13, 18, 16, 18, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  [5, 20, 12, 24, 18, 14, 34, 9, 20, 9, 22, 10, 10, 13, 16, 16, 18, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
 }
 
 function addDoctorDrugSummarySheet(
@@ -4098,10 +4432,11 @@ function addDoctorDrugSummarySheet(
     'Chức danh',
     'Số hồ sơ (Đơn)',
     'Số loại thuốc',
-    'Thành tiền BV (Tổng tiền)',
-    'Thành tiền BH',
-    'BN cùng chi trả (T_BNCCT)',
-    'BH thanh toán (T_BHTT)',
+    'Tổng tiền BV',
+    'Tổng tiền BH',
+    'Tiền BH thanh toán (T_BHTT)',
+    'Tiền BN thanh toán (T_BNTT)',
+    'Tiền BN cùng chi trả (T_BNCCT)',
   ];
 
   ws.mergeCells(1, 1, 1, headers.length);
@@ -4140,8 +4475,9 @@ function addDoctorDrugSummarySheet(
       docRep.tongSoLoaiThuoc,
       docRep.tongTienBv,
       docRep.tongTienBh,
-      docRep.tongTienBncct,
       docRep.tongTienBhtt,
+      docRep.tongTienBntt,
+      docRep.tongTienBncct,
     ];
     vals.forEach((v, i) => {
       const c = r.getCell(i + 1);
@@ -4149,8 +4485,8 @@ function addDoctorDrugSummarySheet(
       c.font = {
         name: 'Times New Roman',
         size: 10,
-        bold: i === 3 || i === 7 || i === 8 || i === 10,
-        color: i === 10 ? { argb: '065F46' } : i === 7 || i === 8 ? { argb: 'B45309' } : undefined,
+        bold: i === 3 || i === 7 || i === 8 || i === 9,
+        color: i === 9 ? { argb: '065F46' } : i === 7 || i === 8 ? { argb: 'B45309' } : undefined,
       };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
       c.border = thinBorder;
@@ -4186,8 +4522,9 @@ function addDoctorDrugSummarySheet(
     '', '', '', '', '', '',
     subCell('H', report.grandTotals.totalTienBv),
     subCell('I', report.grandTotals.totalTienBh),
-    subCell('J', report.grandTotals.totalTienBncct),
-    subCell('K', report.grandTotals.totalTienBhtt),
+    subCell('J', report.grandTotals.totalTienBhtt),
+    subCell('K', report.grandTotals.totalTienBntt),
+    subCell('L', report.grandTotals.totalTienBncct),
   ];
 
   gVals.forEach((v, i) => {
@@ -4202,8 +4539,9 @@ function addDoctorDrugSummarySheet(
       const previewMap: Record<number, number> = {
         7: report.grandTotals.totalTienBv,
         8: report.grandTotals.totalTienBh,
-        9: report.grandTotals.totalTienBncct,
-        10: report.grandTotals.totalTienBhtt,
+        9: report.grandTotals.totalTienBhtt,
+        10: report.grandTotals.totalTienBntt,
+        11: report.grandTotals.totalTienBncct,
       };
       c.numFmt = moneyFmt(previewMap[i] ?? 0);
     }
@@ -4215,7 +4553,7 @@ function addDoctorDrugSummarySheet(
   ws.getCell(fRow, headers.length - 3).font = { name: 'Times New Roman', size: 10, italic: true };
   ws.getCell(fRow, headers.length - 3).alignment = { horizontal: 'center' };
 
-  [6, 22, 12, 26, 20, 14, 14, 20, 18, 20, 20].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  [6, 22, 12, 26, 20, 14, 14, 18, 18, 20, 18, 20].forEach((w, i) => (ws.getColumn(i + 1).width = w));
 }
 
 function addDrugOrderLogSheet(
@@ -4253,10 +4591,11 @@ function addDrugOrderLogSheet(
     'ĐVT',
     'Số lượng',
     'Đơn giá',
-    'Thành tiền BV (Tổng tiền)',
-    'Thành tiền BH',
-    'BN cùng chi trả (T_BNCCT)',
-    'BH thanh toán (T_BHTT)',
+    'Tổng tiền BV',
+    'Tổng tiền BH',
+    'Tiền BH thanh toán (T_BHTT)',
+    'Tiền BN thanh toán (T_BNTT)',
+    'Tiền BN cùng chi trả (T_BNCCT)',
   ];
 
   ws.mergeCells(1, 1, 1, headers.length);
@@ -4289,8 +4628,9 @@ function addDrugOrderLogSheet(
   let totalSl = 0;
   let totalBv = 0;
   let totalBh = 0;
-  let totalBncct = 0;
   let totalBhtt = 0;
+  let totalBntt = 0;
+  let totalBncct = 0;
   const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
 
   sorted.forEach((rec, idx) => {
@@ -4312,8 +4652,9 @@ function addDrugOrderLogSheet(
       rec.donGia,
       rec.thanhTienBv,
       rec.thanhTienBh,
-      rec.tienBncct,
       rec.tienBhtt,
+      rec.tienBntt,
+      rec.tienBncct,
     ];
     vals.forEach((v, i) => {
       const c = row.getCell(i + 1);
@@ -4332,8 +4673,9 @@ function addDrugOrderLogSheet(
     totalSl = roundMoney2(totalSl + rec.soLuong);
     totalBv = roundMoney2(totalBv + rec.thanhTienBv);
     totalBh = roundMoney2(totalBh + rec.thanhTienBh);
-    totalBncct = roundMoney2(totalBncct + rec.tienBncct);
     totalBhtt = roundMoney2(totalBhtt + rec.tienBhtt);
+    totalBntt = roundMoney2(totalBntt + rec.tienBntt);
+    totalBncct = roundMoney2(totalBncct + rec.tienBncct);
   });
 
   const lastDataRow = rowIdx - 1;
@@ -4359,8 +4701,9 @@ function addDrugOrderLogSheet(
     '',
     subCell('M', totalBv),
     subCell('N', totalBh),
-    subCell('O', totalBncct),
-    subCell('P', totalBhtt),
+    subCell('O', totalBhtt),
+    subCell('P', totalBntt),
+    subCell('Q', totalBncct),
   ];
 
   gVals.forEach((v, i) => {
@@ -4372,7 +4715,7 @@ function addDrugOrderLogSheet(
     if (i === 0) c.alignment = { horizontal: 'center', vertical: 'middle' };
     else if (i >= 12) {
       c.alignment = { horizontal: 'right', vertical: 'middle' };
-      const previewMap: Record<number, number> = { 12: totalBv, 13: totalBh, 14: totalBncct, 15: totalBhtt };
+      const previewMap: Record<number, number> = { 12: totalBv, 13: totalBh, 14: totalBhtt, 15: totalBntt, 16: totalBncct };
       c.numFmt = moneyFmt(previewMap[i] ?? 0);
     } else {
       c.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -4385,7 +4728,7 @@ function addDrugOrderLogSheet(
   ws.getCell(fRow, headers.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
   ws.getCell(fRow, headers.length - 4).alignment = { horizontal: 'center' };
 
-  [6, 12, 8, 20, 24, 24, 8, 14, 34, 9, 10, 13, 18, 16, 18, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  [6, 12, 8, 20, 24, 24, 8, 14, 34, 9, 10, 13, 16, 16, 18, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
 }
 
 function addDrugTypeSummarySheet(
@@ -4414,10 +4757,11 @@ function addDrugTypeSummarySheet(
     'Số lượt kê',
     'Tổng số lượng',
     'Đơn giá',
-    'Thành tiền BV (Tổng tiền)',
-    'Thành tiền BH',
-    'BN cùng chi trả (T_BNCCT)',
-    'BH thanh toán (T_BHTT)',
+    'Tổng tiền BV',
+    'Tổng tiền BH',
+    'Tiền BH thanh toán (T_BHTT)',
+    'Tiền BN thanh toán (T_BNTT)',
+    'Tiền BN cùng chi trả (T_BNCCT)',
   ];
 
   ws.mergeCells(1, 1, 1, headers.length);
@@ -4451,8 +4795,9 @@ function addDrugTypeSummarySheet(
     donGia: number;
     tongTienBv: number;
     tongTienBh: number;
-    tienBncct: number;
     tienBhtt: number;
+    tienBntt: number;
+    tienBncct: number;
   }
 
   const aggMap = new Map<string, DrugTypeAgg>();
@@ -4464,8 +4809,9 @@ function addDrugTypeSummarySheet(
       existing.tongSoLuong = roundMoney2(existing.tongSoLuong + rec.soLuong);
       existing.tongTienBv = roundMoney2(existing.tongTienBv + rec.thanhTienBv);
       existing.tongTienBh = roundMoney2(existing.tongTienBh + rec.thanhTienBh);
-      existing.tienBncct = roundMoney2(existing.tienBncct + rec.tienBncct);
       existing.tienBhtt = roundMoney2(existing.tienBhtt + rec.tienBhtt);
+      existing.tienBntt = roundMoney2(existing.tienBntt + rec.tienBntt);
+      existing.tienBncct = roundMoney2(existing.tienBncct + rec.tienBncct);
       if (!existing.donViTinh && rec.donViTinh) existing.donViTinh = rec.donViTinh;
       if (!existing.hamLuong && rec.hamLuong) existing.hamLuong = rec.hamLuong;
       if (existing.donGia === 0 && rec.donGia > 0) existing.donGia = rec.donGia;
@@ -4482,8 +4828,9 @@ function addDrugTypeSummarySheet(
         donGia: rec.donGia,
         tongTienBv: roundMoney2(rec.thanhTienBv),
         tongTienBh: roundMoney2(rec.thanhTienBh),
-        tienBncct: roundMoney2(rec.tienBncct),
         tienBhtt: roundMoney2(rec.tienBhtt),
+        tienBntt: roundMoney2(rec.tienBntt),
+        tienBncct: roundMoney2(rec.tienBncct),
       });
     }
   }
@@ -4498,8 +4845,9 @@ function addDrugTypeSummarySheet(
   let totalSl = 0;
   let totalBv = 0;
   let totalBh = 0;
-  let totalBncct = 0;
   let totalBhtt = 0;
+  let totalBntt = 0;
+  let totalBncct = 0;
   const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
 
   items.forEach((it, idx) => {
@@ -4519,8 +4867,9 @@ function addDrugTypeSummarySheet(
       it.donGia,
       it.tongTienBv,
       it.tongTienBh,
-      it.tienBncct,
       it.tienBhtt,
+      it.tienBntt,
+      it.tienBncct,
     ];
     vals.forEach((v, i) => {
       const c = row.getCell(i + 1);
@@ -4528,8 +4877,8 @@ function addDrugTypeSummarySheet(
       c.font = {
         name: 'Times New Roman',
         size: 10,
-        bold: i === 4 || i === 10 || i === 11 || i === 13,
-        color: i === 13 ? { argb: '065F46' } : i === 11 ? { argb: '1D4ED8' } : undefined,
+        bold: i === 4 || i === 10 || i === 11 || i === 12,
+        color: i === 12 ? { argb: '065F46' } : i === 11 ? { argb: '1D4ED8' } : undefined,
       };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
       c.border = thinBorder;
@@ -4546,8 +4895,9 @@ function addDrugTypeSummarySheet(
     totalSl = roundMoney2(totalSl + it.tongSoLuong);
     totalBv = roundMoney2(totalBv + it.tongTienBv);
     totalBh = roundMoney2(totalBh + it.tongTienBh);
-    totalBncct = roundMoney2(totalBncct + it.tienBncct);
     totalBhtt = roundMoney2(totalBhtt + it.tienBhtt);
+    totalBntt = roundMoney2(totalBntt + it.tienBntt);
+    totalBncct = roundMoney2(totalBncct + it.tienBncct);
   });
 
   const lastDataRow = rowIdx - 1;
@@ -4574,8 +4924,9 @@ function addDrugTypeSummarySheet(
     '',
     subCell('K', totalBv),
     subCell('L', totalBh),
-    subCell('M', totalBncct),
-    subCell('N', totalBhtt),
+    subCell('M', totalBhtt),
+    subCell('N', totalBntt),
+    subCell('O', totalBncct),
   ];
 
   gVals.forEach((v, i) => {
@@ -4588,7 +4939,7 @@ function addDrugTypeSummarySheet(
       c.alignment = { horizontal: 'center', vertical: 'middle' };
     } else if (i >= 7) {
       c.alignment = { horizontal: 'right', vertical: 'middle' };
-      const previewMap: Record<number, number> = { 7: totalCount, 8: totalSl, 10: totalBv, 11: totalBh, 12: totalBncct, 13: totalBhtt };
+      const previewMap: Record<number, number> = { 7: totalCount, 8: totalSl, 10: totalBv, 11: totalBh, 12: totalBhtt, 13: totalBntt, 14: totalBncct };
       if (i in previewMap) c.numFmt = moneyFmt(previewMap[i]);
     }
   });
@@ -4599,7 +4950,7 @@ function addDrugTypeSummarySheet(
   ws.getCell(fRow, headers.length - 3).font = { name: 'Times New Roman', size: 10, italic: true };
   ws.getCell(fRow, headers.length - 3).alignment = { horizontal: 'center' };
 
-  [6, 10, 14, 16, 36, 12, 16, 12, 14, 14, 18, 16, 18, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  [6, 10, 14, 16, 36, 12, 16, 12, 14, 14, 16, 16, 18, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
 }
 
 function addDrugDailyTypeSummarySheet(
@@ -4629,10 +4980,11 @@ function addDrugDailyTypeSummarySheet(
     'Số lượt kê',
     'Tổng số lượng',
     'Đơn giá',
-    'Thành tiền BV (Tổng tiền)',
-    'Thành tiền BH',
-    'BN cùng chi trả (T_BNCCT)',
-    'BH thanh toán (T_BHTT)',
+    'Tổng tiền BV',
+    'Tổng tiền BH',
+    'Tiền BH thanh toán (T_BHTT)',
+    'Tiền BN thanh toán (T_BNTT)',
+    'Tiền BN cùng chi trả (T_BNCCT)',
   ];
 
   ws.mergeCells(1, 1, 1, headers.length);
@@ -4668,8 +5020,9 @@ function addDrugDailyTypeSummarySheet(
     donGia: number;
     tongTienBv: number;
     tongTienBh: number;
-    tienBncct: number;
     tienBhtt: number;
+    tienBntt: number;
+    tienBncct: number;
   }
 
   const aggMap = new Map<string, DailyDrugAgg>();
@@ -4681,8 +5034,9 @@ function addDrugDailyTypeSummarySheet(
       existing.tongSoLuong = roundMoney2(existing.tongSoLuong + rec.soLuong);
       existing.tongTienBv = roundMoney2(existing.tongTienBv + rec.thanhTienBv);
       existing.tongTienBh = roundMoney2(existing.tongTienBh + rec.thanhTienBh);
-      existing.tienBncct = roundMoney2(existing.tienBncct + rec.tienBncct);
       existing.tienBhtt = roundMoney2(existing.tienBhtt + rec.tienBhtt);
+      existing.tienBntt = roundMoney2(existing.tienBntt + rec.tienBntt);
+      existing.tienBncct = roundMoney2(existing.tienBncct + rec.tienBncct);
       if (!existing.donViTinh && rec.donViTinh) existing.donViTinh = rec.donViTinh;
       if (existing.donGia === 0 && rec.donGia > 0) existing.donGia = rec.donGia;
     } else {
@@ -4703,8 +5057,9 @@ function addDrugDailyTypeSummarySheet(
         donGia: rec.donGia,
         tongTienBv: roundMoney2(rec.thanhTienBv),
         tongTienBh: roundMoney2(rec.thanhTienBh),
-        tienBncct: roundMoney2(rec.tienBncct),
         tienBhtt: roundMoney2(rec.tienBhtt),
+        tienBntt: roundMoney2(rec.tienBntt),
+        tienBncct: roundMoney2(rec.tienBncct),
       });
     }
   }
@@ -4720,8 +5075,9 @@ function addDrugDailyTypeSummarySheet(
   let totalSl = 0;
   let totalBv = 0;
   let totalBh = 0;
-  let totalBncct = 0;
   let totalBhtt = 0;
+  let totalBntt = 0;
+  let totalBncct = 0;
   const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
 
   items.forEach((it, idx) => {
@@ -4742,8 +5098,9 @@ function addDrugDailyTypeSummarySheet(
       it.donGia,
       it.tongTienBv,
       it.tongTienBh,
-      it.tienBncct,
       it.tienBhtt,
+      it.tienBntt,
+      it.tienBncct,
     ];
     vals.forEach((v, i) => {
       const c = row.getCell(i + 1);
@@ -4751,8 +5108,8 @@ function addDrugDailyTypeSummarySheet(
       c.font = {
         name: 'Times New Roman',
         size: 10,
-        bold: i === 1 || i === 6 || i === 11 || i === 12 || i === 14,
-        color: i === 14 ? { argb: '065F46' } : i === 12 ? { argb: '1D4ED8' } : undefined,
+        bold: i === 1 || i === 6 || i === 11 || i === 12 || i === 13,
+        color: i === 13 ? { argb: '065F46' } : i === 12 ? { argb: '1D4ED8' } : undefined,
       };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
       c.border = thinBorder;
@@ -4769,8 +5126,9 @@ function addDrugDailyTypeSummarySheet(
     totalSl = roundMoney2(totalSl + it.tongSoLuong);
     totalBv = roundMoney2(totalBv + it.tongTienBv);
     totalBh = roundMoney2(totalBh + it.tongTienBh);
-    totalBncct = roundMoney2(totalBncct + it.tienBncct);
     totalBhtt = roundMoney2(totalBhtt + it.tienBhtt);
+    totalBntt = roundMoney2(totalBntt + it.tienBntt);
+    totalBncct = roundMoney2(totalBncct + it.tienBncct);
   });
 
   const lastDataRow = rowIdx - 1;
@@ -4797,8 +5155,9 @@ function addDrugDailyTypeSummarySheet(
     '',
     subCell('L', totalBv),
     subCell('M', totalBh),
-    subCell('N', totalBncct),
-    subCell('O', totalBhtt),
+    subCell('N', totalBhtt),
+    subCell('O', totalBntt),
+    subCell('P', totalBncct),
   ];
 
   gVals.forEach((v, i) => {
@@ -4811,7 +5170,7 @@ function addDrugDailyTypeSummarySheet(
       c.alignment = { horizontal: 'center', vertical: 'middle' };
     } else if (i >= 8) {
       c.alignment = { horizontal: 'right', vertical: 'middle' };
-      const previewMap: Record<number, number> = { 8: totalCount, 9: totalSl, 11: totalBv, 12: totalBh, 13: totalBncct, 14: totalBhtt };
+      const previewMap: Record<number, number> = { 8: totalCount, 9: totalSl, 11: totalBv, 12: totalBh, 13: totalBhtt, 14: totalBntt, 15: totalBncct };
       if (i in previewMap) c.numFmt = moneyFmt(previewMap[i]);
     }
   });
@@ -4822,7 +5181,7 @@ function addDrugDailyTypeSummarySheet(
   ws.getCell(fRow, headers.length - 3).font = { name: 'Times New Roman', size: 10, italic: true };
   ws.getCell(fRow, headers.length - 3).alignment = { horizontal: 'center' };
 
-  [6, 13, 7, 10, 14, 16, 36, 12, 12, 14, 14, 18, 16, 18, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  [6, 13, 7, 10, 14, 16, 36, 12, 12, 14, 14, 16, 16, 18, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
 }
 
 function addDoctorDailyDrugSummarySheet(
@@ -4861,10 +5220,11 @@ function addDoctorDailyDrugSummarySheet(
     'Số lượt kê',
     'Tổng số lượng',
     'Đơn giá',
-    'Thành tiền BV (Tổng tiền)',
-    'Thành tiền BH',
-    'BN cùng chi trả (T_BNCCT)',
-    'BH thanh toán (T_BHTT)',
+    'Tổng tiền BV',
+    'Tổng tiền BH',
+    'Tiền BH thanh toán (T_BHTT)',
+    'Tiền BN thanh toán (T_BNTT)',
+    'Tiền BN cùng chi trả (T_BNCCT)',
   ];
 
   ws.mergeCells(1, 1, 1, headers.length);
@@ -4902,8 +5262,9 @@ function addDoctorDailyDrugSummarySheet(
     donGia: number;
     tongTienBv: number;
     tongTienBh: number;
-    tienBncct: number;
     tienBhtt: number;
+    tienBntt: number;
+    tienBncct: number;
   }
 
   const aggMap = new Map<string, DoctorDailyDrugAgg>();
@@ -4920,8 +5281,9 @@ function addDoctorDailyDrugSummarySheet(
       existing.tongSoLuong = roundMoney2(existing.tongSoLuong + rec.soLuong);
       existing.tongTienBv = roundMoney2(existing.tongTienBv + rec.thanhTienBv);
       existing.tongTienBh = roundMoney2(existing.tongTienBh + rec.thanhTienBh);
-      existing.tienBncct = roundMoney2(existing.tienBncct + rec.tienBncct);
       existing.tienBhtt = roundMoney2(existing.tienBhtt + rec.tienBhtt);
+      existing.tienBntt = roundMoney2(existing.tienBntt + rec.tienBntt);
+      existing.tienBncct = roundMoney2(existing.tienBncct + rec.tienBncct);
       if (!existing.donViTinh && rec.donViTinh) existing.donViTinh = rec.donViTinh;
       if (existing.donGia === 0 && rec.donGia > 0) existing.donGia = rec.donGia;
     } else {
@@ -4944,8 +5306,9 @@ function addDoctorDailyDrugSummarySheet(
         donGia: rec.donGia,
         tongTienBv: roundMoney2(rec.thanhTienBv),
         tongTienBh: roundMoney2(rec.thanhTienBh),
-        tienBncct: roundMoney2(rec.tienBncct),
         tienBhtt: roundMoney2(rec.tienBhtt),
+        tienBntt: roundMoney2(rec.tienBntt),
+        tienBncct: roundMoney2(rec.tienBncct),
       });
     }
   }
@@ -4963,8 +5326,9 @@ function addDoctorDailyDrugSummarySheet(
   let totalSl = 0;
   let totalBv = 0;
   let totalBh = 0;
-  let totalBncct = 0;
   let totalBhtt = 0;
+  let totalBntt = 0;
+  let totalBncct = 0;
   const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
 
   items.forEach((it, idx) => {
@@ -4987,8 +5351,9 @@ function addDoctorDailyDrugSummarySheet(
       it.donGia,
       it.tongTienBv,
       it.tongTienBh,
-      it.tienBncct,
       it.tienBhtt,
+      it.tienBntt,
+      it.tienBncct,
     ];
     vals.forEach((v, i) => {
       const c = row.getCell(i + 1);
@@ -4996,8 +5361,8 @@ function addDoctorDailyDrugSummarySheet(
       c.font = {
         name: 'Times New Roman',
         size: 10,
-        bold: i === 1 || i === 5 || i === 13 || i === 14 || i === 16,
-        color: i === 16 ? { argb: '065F46' } : i === 14 ? { argb: '1D4ED8' } : undefined,
+        bold: i === 1 || i === 5 || i === 13 || i === 14 || i === 15,
+        color: i === 15 ? { argb: '065F46' } : i === 14 ? { argb: '1D4ED8' } : undefined,
       };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
       c.border = thinBorder;
@@ -5014,8 +5379,9 @@ function addDoctorDailyDrugSummarySheet(
     totalSl = roundMoney2(totalSl + it.tongSoLuong);
     totalBv = roundMoney2(totalBv + it.tongTienBv);
     totalBh = roundMoney2(totalBh + it.tongTienBh);
-    totalBncct = roundMoney2(totalBncct + it.tienBncct);
     totalBhtt = roundMoney2(totalBhtt + it.tienBhtt);
+    totalBntt = roundMoney2(totalBntt + it.tienBntt);
+    totalBncct = roundMoney2(totalBncct + it.tienBncct);
   });
 
   const lastDataRow = rowIdx - 1;
@@ -5042,8 +5408,9 @@ function addDoctorDailyDrugSummarySheet(
     '',
     subCell('N', totalBv),
     subCell('O', totalBh),
-    subCell('P', totalBncct),
-    subCell('Q', totalBhtt),
+    subCell('P', totalBhtt),
+    subCell('Q', totalBntt),
+    subCell('R', totalBncct),
   ];
 
   gVals.forEach((v, i) => {
@@ -5056,7 +5423,7 @@ function addDoctorDailyDrugSummarySheet(
       c.alignment = { horizontal: 'center', vertical: 'middle' };
     } else if (i >= 10) {
       c.alignment = { horizontal: 'right', vertical: 'middle' };
-      const previewMap: Record<number, number> = { 10: totalCount, 11: totalSl, 13: totalBv, 14: totalBh, 15: totalBncct, 16: totalBhtt };
+      const previewMap: Record<number, number> = { 10: totalCount, 11: totalSl, 13: totalBv, 14: totalBh, 15: totalBhtt, 16: totalBntt, 17: totalBncct };
       if (i in previewMap) c.numFmt = moneyFmt(previewMap[i]);
     }
   });
@@ -5067,7 +5434,7 @@ function addDoctorDailyDrugSummarySheet(
   ws.getCell(fRow, headers.length - 3).font = { name: 'Times New Roman', size: 10, italic: true };
   ws.getCell(fRow, headers.length - 3).alignment = { horizontal: 'center' };
 
-  [6, 13, 6, 20, 12, 24, 9, 15, 34, 11, 11, 14, 13, 18, 16, 18, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  [6, 13, 6, 20, 12, 24, 9, 15, 34, 11, 11, 14, 13, 16, 16, 18, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
 }
 
 export function buildDrugReportWorkbook(params: {
@@ -5207,6 +5574,741 @@ export async function exportDrugReportWorkbook(params: {
   searchQuery?: string;
 }): Promise<void> {
   const { wb, fileName } = buildDrugReportWorkbook(params);
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Sheet riêng: Tổng hợp số lượng & doanh thu theo từng loại DVKT (Mã DVKT, Tên DVKT, Đơn giá BV/BH & đủ 5 cột tiền; không cộng đúp BS & NV)
+ */
+function addDvktTypeSummarySheet(
+  wb: ExcelJS.Workbook,
+  sheetName: string,
+  title: string,
+  patientDetails: PatientDetailRevenueRow[],
+  dvktRecordsFallback: RawDvktRecord[],
+  monthKey: string | undefined,
+  filterOpts: { groupCodes?: string[]; staffCode?: string; searchQuery?: string } | undefined,
+  headerColorHex: string,
+  realTime: ReturnType<typeof formatRealDateTime>,
+  thinBorder: Partial<ExcelJS.Borders>
+): void {
+  const ws = wb.addWorksheet(sheetName, {
+    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    views: [{ state: 'frozen', ySplit: 3 }],
+  });
+
+  const headers = [
+    'STT',
+    'Mã nhóm',
+    'Tên nhóm DVKT',
+    'Mã DVKT',
+    'Tên dịch vụ kỹ thuật',
+    'Số lần thực hiện',
+    'Tổng số lượng',
+    'Đơn giá BV',
+    'Đơn giá BH',
+    'Tổng tiền BV',
+    'Tổng tiền BH',
+    'Tiền BH thanh toán (T_BHTT)',
+    'Tiền BN thanh toán (T_BNTT)',
+    'Tiền BN cùng chi trả (T_BNCCT)',
+  ];
+
+  ws.mergeCells(1, 1, 1, headers.length);
+  ws.getCell(1, 1).value = title;
+  ws.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: headerColorHex } };
+  ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 24;
+  ws.getRow(2).height = 8;
+
+  const hRow = ws.getRow(3);
+  hRow.height = 26;
+  headers.forEach((h, i) => {
+    const c = hRow.getCell(i + 1);
+    c.value = h;
+    c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = thinBorder;
+  });
+
+  const groupSet =
+    filterOpts?.groupCodes && filterOpts.groupCodes.length > 0
+      ? new Set(filterOpts.groupCodes.map(c => normalizeDvktGroupCode(c)))
+      : null;
+  const staffNorm = filterOpts?.staffCode ? normalizeCchnKey(filterOpts.staffCode) : '';
+  const searchQ = (filterOpts?.searchQuery || '').trim().toLowerCase();
+
+  interface DvktTypeSource {
+    maNhom: string;
+    tenNhom: string;
+    maDichVu: string;
+    tenDichVu: string;
+    soLuong: number;
+    donGiaBv: number;
+    donGiaBh: number;
+    thanhTienBv: number;
+    thanhTienBh: number;
+    tienBhtt: number;
+    tienBntt: number;
+    tienBncct: number;
+  }
+
+  let sourceItems: DvktTypeSource[] = [];
+  const rawDvktDetails = patientDetails.filter(d => d.loai === 'DVKT');
+  if (rawDvktDetails.length > 0) {
+    sourceItems = rawDvktDetails
+      .filter(d => {
+        if (monthKey && monthKey !== 'ALL' && d.monthKey && d.monthKey !== monthKey) return false;
+        const normG = normalizeDvktGroupCode(d.maNhom);
+        if (groupSet && !groupSet.has(normG)) return false;
+        if (staffNorm) {
+          const codes = [...splitStaffCodes(d.maBacSi), ...splitStaffCodes(d.nguoiThucHien)].map(normalizeCchnKey);
+          if (!codes.includes(staffNorm)) return false;
+        }
+        if (searchQ) {
+          const hay = `${d.maHang} ${d.tenHang} ${d.maNhom} ${d.tenNhom} ${d.maBacSi} ${d.nguoiThucHien}`.toLowerCase();
+          if (!hay.includes(searchQ)) return false;
+        }
+        return true;
+      })
+      .map(d => ({
+        maNhom: normalizeDvktGroupCode(d.maNhom),
+        tenNhom: d.tenNhom || getDvktGroupName(d.maNhom),
+        maDichVu: d.maHang,
+        tenDichVu: d.tenHang,
+        soLuong: d.soLuong,
+        donGiaBv: d.donGiaBv,
+        donGiaBh: d.donGiaBh,
+        thanhTienBv: d.thanhTienBv,
+        thanhTienBh: d.thanhTienBh,
+        tienBhtt: d.tienBhtt,
+        tienBntt: d.tienBntt,
+        tienBncct: d.tienBncct,
+      }));
+  } else {
+    const hasNv = dvktRecordsFallback.some(r => r.role === 'NV_THUC_HIEN');
+    const chosenRole: ChamCongRole = hasNv ? 'NV_THUC_HIEN' : 'BS_CHI_DINH';
+    sourceItems = dvktRecordsFallback
+      .filter(r => {
+        if (r.role !== chosenRole) return false;
+        if (monthKey && monthKey !== 'ALL' && r.monthKey !== monthKey) return false;
+        const normG = normalizeDvktGroupCode(r.maNhom);
+        if (groupSet && !groupSet.has(normG)) return false;
+        if (staffNorm && normalizeCchnKey(r.staffCode) !== staffNorm) return false;
+        if (searchQ) {
+          const hay = `${r.maDichVu} ${r.tenDichVu} ${r.maNhom} ${r.tenNhom} ${r.staffCode}`.toLowerCase();
+          if (!hay.includes(searchQ)) return false;
+        }
+        return true;
+      })
+      .map(r => ({
+        maNhom: normalizeDvktGroupCode(r.maNhom),
+        tenNhom: r.tenNhom || getDvktGroupName(r.maNhom),
+        maDichVu: r.maDichVu,
+        tenDichVu: r.tenDichVu,
+        soLuong: r.soLuong,
+        donGiaBv: r.donGiaBv,
+        donGiaBh: r.donGiaBh,
+        thanhTienBv: r.thanhTienBv,
+        thanhTienBh: r.thanhTienBh,
+        tienBhtt: r.tienBhtt,
+        tienBntt: r.tienBntt,
+        tienBncct: r.tienBncct,
+      }));
+  }
+
+  interface DvktTypeAgg {
+    maNhom: string;
+    tenNhom: string;
+    maDichVu: string;
+    tenDichVu: string;
+    soLan: number;
+    tongSoLuong: number;
+    donGiaBv: number;
+    donGiaBh: number;
+    tongTienBv: number;
+    tongTienBh: number;
+    tienBhtt: number;
+    tienBntt: number;
+    tienBncct: number;
+  }
+
+  const aggMap = new Map<string, DvktTypeAgg>();
+  for (const r of sourceItems) {
+    const key = `${r.maNhom}|${r.maDichVu.toUpperCase()}|${r.tenDichVu.toLowerCase()}|${r.donGiaBv}|${r.donGiaBh}`;
+    const existing = aggMap.get(key);
+    if (existing) {
+      existing.soLan += 1;
+      existing.tongSoLuong = roundMoney2(existing.tongSoLuong + r.soLuong);
+      existing.tongTienBv = roundMoney2(existing.tongTienBv + r.thanhTienBv);
+      existing.tongTienBh = roundMoney2(existing.tongTienBh + r.thanhTienBh);
+      existing.tienBhtt = roundMoney2(existing.tienBhtt + r.tienBhtt);
+      existing.tienBntt = roundMoney2(existing.tienBntt + r.tienBntt);
+      existing.tienBncct = roundMoney2(existing.tienBncct + r.tienBncct);
+    } else {
+      aggMap.set(key, {
+        maNhom: r.maNhom,
+        tenNhom: r.tenNhom,
+        maDichVu: r.maDichVu,
+        tenDichVu: r.tenDichVu,
+        soLan: 1,
+        tongSoLuong: roundMoney2(r.soLuong),
+        donGiaBv: r.donGiaBv,
+        donGiaBh: r.donGiaBh,
+        tongTienBv: roundMoney2(r.thanhTienBv),
+        tongTienBh: roundMoney2(r.thanhTienBh),
+        tienBhtt: roundMoney2(r.tienBhtt),
+        tienBntt: roundMoney2(r.tienBntt),
+        tienBncct: roundMoney2(r.tienBncct),
+      });
+    }
+  }
+
+  const items = Array.from(aggMap.values()).sort((a, b) => {
+    if (b.tongTienBv !== a.tongTienBv) return b.tongTienBv - a.tongTienBv;
+    if (b.soLan !== a.soLan) return b.soLan - a.soLan;
+    return a.tenDichVu.localeCompare(b.tenDichVu, 'vi');
+  });
+
+  let rowIdx = 4;
+  let totalLan = 0;
+  let totalSl = 0;
+  let totalBv = 0;
+  let totalBh = 0;
+  let totalBhtt = 0;
+  let totalBntt = 0;
+  let totalBncct = 0;
+  const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
+
+  items.forEach((it, idx) => {
+    const row = ws.getRow(rowIdx++);
+    row.height = Math.max(20, 10 + Math.ceil((it.tenDichVu.length || 1) / 40) * 13);
+    const bgHex = idx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
+    const vals: Array<ExcelJS.CellValue> = [
+      idx + 1,
+      it.maNhom,
+      it.tenNhom,
+      it.maDichVu,
+      it.tenDichVu,
+      it.soLan,
+      it.tongSoLuong,
+      it.donGiaBv,
+      it.donGiaBh,
+      it.tongTienBv,
+      it.tongTienBh,
+      it.tienBhtt,
+      it.tienBntt,
+      it.tienBncct,
+    ];
+    vals.forEach((v, i) => {
+      const c = row.getCell(i + 1);
+      c.value = v;
+      c.font = {
+        name: 'Times New Roman',
+        size: 10,
+        bold: i === 4 || i === 9 || i === 10 || i === 11,
+        color: i === 11 ? { argb: '065F46' } : i === 10 ? { argb: '1D4ED8' } : undefined,
+      };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
+      c.border = thinBorder;
+      if (i === 0 || i === 1 || i === 5 || i === 6) {
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+      } else if (i >= 7) {
+        c.alignment = { horizontal: 'right', vertical: 'middle' };
+        c.numFmt = moneyFmt(Number(v));
+      } else {
+        c.alignment = { horizontal: 'left', vertical: 'middle', wrapText: i === 4 };
+      }
+    });
+    totalLan += it.soLan;
+    totalSl = roundMoney2(totalSl + it.tongSoLuong);
+    totalBv = roundMoney2(totalBv + it.tongTienBv);
+    totalBh = roundMoney2(totalBh + it.tongTienBh);
+    totalBhtt = roundMoney2(totalBhtt + it.tienBhtt);
+    totalBntt = roundMoney2(totalBntt + it.tienBntt);
+    totalBncct = roundMoney2(totalBncct + it.tienBncct);
+  });
+
+  const lastDataRow = rowIdx - 1;
+  if (lastDataRow >= 4) {
+    ws.autoFilter = {
+      from: { row: 3, column: 1 },
+      to: { row: lastDataRow, column: headers.length },
+    };
+  }
+
+  const grandRow = ws.getRow(rowIdx++);
+  grandRow.height = 25;
+  ws.mergeCells(grandRow.number, 1, grandRow.number, 5);
+
+  const hasData = lastDataRow >= 4;
+  const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
+    hasData ? { formula: `SUBTOTAL(9,${colLetter}4:${colLetter}${lastDataRow})`, result: fallbackVal } : fallbackVal;
+
+  const gVals: Array<ExcelJS.CellValue> = [
+    `TỔNG CỘNG (${items.length} loại DVKT)`,
+    '', '', '', '',
+    subCell('F', totalLan),
+    subCell('G', totalSl),
+    '', '',
+    subCell('J', totalBv),
+    subCell('K', totalBh),
+    subCell('L', totalBhtt),
+    subCell('M', totalBntt),
+    subCell('N', totalBncct),
+  ];
+
+  gVals.forEach((v, i) => {
+    const c = grandRow.getCell(i + 1);
+    if (i === 0 || i >= 5) c.value = v;
+    c.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+    c.border = thinBorder;
+    if (i === 0 || i === 5 || i === 6) {
+      c.alignment = { horizontal: 'center', vertical: 'middle' };
+    } else if (i >= 9) {
+      c.alignment = { horizontal: 'right', vertical: 'middle' };
+      const previewMap: Record<number, number> = { 9: totalBv, 10: totalBh, 11: totalBhtt, 12: totalBntt, 13: totalBncct };
+      c.numFmt = moneyFmt(previewMap[i] ?? 0);
+    }
+  });
+
+  const fRow = rowIdx + 1;
+  ws.mergeCells(fRow, headers.length - 4, fRow, headers.length);
+  ws.getCell(fRow, headers.length - 4).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
+  ws.getCell(fRow, headers.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
+  ws.getCell(fRow, headers.length - 4).alignment = { horizontal: 'center' };
+
+  [6, 9, 22, 16, 42, 12, 12, 14, 14, 16, 16, 18, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+}
+
+function formatXmlDateVn(raw: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [y, m, d] = s.split('-');
+    return `${d}/${m}/${y}`;
+  }
+  const digits = s.replace(/\D/g, '');
+  if (digits.length >= 8 && (digits.startsWith('19') || digits.startsWith('20'))) {
+    const base = `${digits.slice(6, 8)}/${digits.slice(4, 6)}/${digits.slice(0, 4)}`;
+    if (digits.length >= 12) return `${base} ${digits.slice(8, 10)}:${digits.slice(10, 12)}`;
+    return base;
+  }
+  return s;
+}
+
+/**
+ * Tạo Workbook Excel Báo cáo Doanh thu Chi tiết Bệnh nhân (2 sheets):
+ * 1. 1_ChiTiet_DoanhThu_BN     — Tên khách hàng, Địa chỉ, Tên hàng (DVKT & Thuốc), ĐVT, Số lượng, Đơn giá + đủ 5 cột tiền
+ * 2. 2_TongHop_Theo_BenhNhan   — Tổng hợp 1 hàng / hồ sơ bệnh nhân (MA_LK) với đủ 5 cột tiền
+ */
+export function buildPatientDetailRevenueWorkbook(params: {
+  patientDetails: PatientDetailRevenueRow[];
+  patients?: PatientXml1Info[];
+  monthKey?: string;
+}): { wb: ExcelJS.Workbook; fileName: string; sheetNames: string[] } {
+  const { patientDetails, patients = [], monthKey = '' } = params;
+  const now = new Date();
+  const realTime = formatRealDateTime(now);
+
+  const enriched = enrichPatientDetails(patientDetails, patients).filter(d => {
+    if (monthKey && monthKey !== 'ALL' && d.monthKey && d.monthKey !== monthKey) return false;
+    return true;
+  });
+
+  const sorted = [...enriched].sort((a, b) => {
+    if (a.maLk !== b.maLk) return a.maLk.localeCompare(b.maLk);
+    if (a.loai !== b.loai) return a.loai === 'DVKT' ? -1 : 1;
+    if (a.ngayYl !== b.ngayYl) return a.ngayYl.localeCompare(b.ngayYl);
+    return a.tenHang.localeCompare(b.tenHang, 'vi');
+  });
+
+  const periodLabel =
+    monthKey && monthKey !== 'ALL'
+      ? `THÁNG ${monthKey.split('-')[1]}/${monthKey.split('-')[0]}`
+      : 'TẤT CẢ THÁNG';
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Doanh Thu Chi Tiet Benh Nhan XML 3176/3556';
+  wb.created = now;
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'CBD5E1' } },
+    left: { style: 'thin', color: { argb: 'CBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
+    right: { style: 'thin', color: { argb: 'CBD5E1' } },
+  };
+  const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
+
+  // SHEET 1: CHI TIẾT DOANH THU BỆNH NHÂN (TỪNG DỊCH VỤ & THUỐC)
+  const ws1 = wb.addWorksheet('1_ChiTiet_DoanhThu_BN', {
+    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    views: [{ state: 'frozen', ySplit: 3 }],
+  });
+
+  const headers1 = [
+    'STT',
+    'Mã LK',
+    'Tên khách hàng',
+    'Địa chỉ',
+    'Ngày YL',
+    'Loại',
+    'Mã hàng',
+    'Tên hàng',
+    'ĐVT',
+    'Số lượng',
+    'Đơn giá',
+    'Tổng tiền BV',
+    'Tổng tiền BH',
+    'Tiền BH thanh toán (T_BHTT)',
+    'Tiền BN thanh toán (T_BNTT)',
+    'Tiền BN cùng chi trả (T_BNCCT)',
+  ];
+
+  ws1.mergeCells(1, 1, 1, headers1.length);
+  ws1.getCell(1, 1).value = `BẢNG KÊ DOANH THU CHI TIẾT BỆNH NHÂN (DVKT & THUỐC) — ${periodLabel}`;
+  ws1.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: '0F766E' } };
+  ws1.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws1.getRow(1).height = 24;
+  ws1.getRow(2).height = 8;
+
+  const hRow1 = ws1.getRow(3);
+  hRow1.height = 26;
+  headers1.forEach((h, i) => {
+    const c = hRow1.getCell(i + 1);
+    c.value = h;
+    c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '0F766E' } };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = thinBorder;
+  });
+
+  let rowIdx1 = 4;
+  let sumSl1 = 0;
+  let sumBv1 = 0;
+  let sumBh1 = 0;
+  let sumBhtt1 = 0;
+  let sumBntt1 = 0;
+  let sumBncct1 = 0;
+
+  sorted.forEach((item, idx) => {
+    const r = ws1.getRow(rowIdx1++);
+    r.height = Math.max(20, 10 + Math.ceil(Math.max(item.tenHang.length / 40, item.diaChi.length / 36, 1)) * 13);
+    const bgHex = idx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
+    const donGiaDisplay = item.donGiaBv || item.donGiaBh;
+    const vals: Array<ExcelJS.CellValue> = [
+      idx + 1,
+      item.maLk,
+      item.hoTen,
+      item.diaChi,
+      formatXmlDateVn(item.ngayYl),
+      item.loai === 'THUOC' ? 'Thuốc' : 'DVKT',
+      item.maHang,
+      item.tenHang,
+      item.donViTinh || (item.loai === 'THUOC' ? 'Viên' : 'Lần'),
+      item.soLuong,
+      donGiaDisplay,
+      item.thanhTienBv,
+      item.thanhTienBh,
+      item.tienBhtt,
+      item.tienBntt,
+      item.tienBncct,
+    ];
+    vals.forEach((v, i) => {
+      const c = r.getCell(i + 1);
+      c.value = v;
+      c.font = {
+        name: 'Times New Roman',
+        size: 10,
+        bold: i === 2 || i === 11 || i === 12 || i === 13,
+        color: i === 13 ? { argb: '065F46' } : i === 12 ? { argb: '1D4ED8' } : undefined,
+      };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
+      c.border = thinBorder;
+      if ([0, 4, 5, 8].includes(i)) {
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+      } else if (i >= 9) {
+        c.alignment = { horizontal: 'right', vertical: 'middle' };
+        c.numFmt = moneyFmt(Number(v));
+      } else {
+        c.alignment = { horizontal: 'left', vertical: 'middle', wrapText: i === 3 || i === 7 };
+      }
+    });
+    sumSl1 = roundMoney2(sumSl1 + item.soLuong);
+    sumBv1 = roundMoney2(sumBv1 + item.thanhTienBv);
+    sumBh1 = roundMoney2(sumBh1 + item.thanhTienBh);
+    sumBhtt1 = roundMoney2(sumBhtt1 + item.tienBhtt);
+    sumBntt1 = roundMoney2(sumBntt1 + item.tienBntt);
+    sumBncct1 = roundMoney2(sumBncct1 + item.tienBncct);
+  });
+
+  const lastDataRow1 = rowIdx1 - 1;
+  if (lastDataRow1 >= 4) {
+    ws1.autoFilter = {
+      from: { row: 3, column: 1 },
+      to: { row: lastDataRow1, column: headers1.length },
+    };
+  }
+
+  const grandRow1 = ws1.getRow(rowIdx1++);
+  grandRow1.height = 25;
+  ws1.mergeCells(grandRow1.number, 1, grandRow1.number, 9);
+  const hasData1 = lastDataRow1 >= 4;
+  const subCell1 = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
+    hasData1 ? { formula: `SUBTOTAL(9,${colLetter}4:${colLetter}${lastDataRow1})`, result: fallbackVal } : fallbackVal;
+
+  const gVals1: Array<ExcelJS.CellValue> = [
+    `TỔNG CỘNG (${sorted.length} mục chi tiết)`,
+    '', '', '', '', '', '', '', '',
+    subCell1('J', sumSl1),
+    '',
+    subCell1('L', sumBv1),
+    subCell1('M', sumBh1),
+    subCell1('N', sumBhtt1),
+    subCell1('O', sumBntt1),
+    subCell1('P', sumBncct1),
+  ];
+
+  gVals1.forEach((v, i) => {
+    const c = grandRow1.getCell(i + 1);
+    if (i === 0 || i >= 9) c.value = v;
+    c.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '0F766E' } };
+    c.border = thinBorder;
+    if (i === 0) {
+      c.alignment = { horizontal: 'center', vertical: 'middle' };
+    } else if (i >= 9) {
+      c.alignment = { horizontal: 'right', vertical: 'middle' };
+      const previewMap: Record<number, number> = { 9: sumSl1, 11: sumBv1, 12: sumBh1, 13: sumBhtt1, 14: sumBntt1, 15: sumBncct1 };
+      if (i in previewMap) c.numFmt = moneyFmt(previewMap[i]);
+    }
+  });
+
+  const fRow1 = rowIdx1 + 1;
+  ws1.mergeCells(fRow1, headers1.length - 4, fRow1, headers1.length);
+  ws1.getCell(fRow1, headers1.length - 4).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
+  ws1.getCell(fRow1, headers1.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
+  ws1.getCell(fRow1, headers1.length - 4).alignment = { horizontal: 'center' };
+
+  [6, 18, 26, 36, 12, 9, 15, 42, 9, 10, 13, 16, 16, 18, 16, 18].forEach((w, i) => (ws1.getColumn(i + 1).width = w));
+
+  // SHEET 2: TỔNG HỢP THEO TỪNG BỆNH NHÂN (1 HÀNG / HỒ SƠ MA_LK)
+  const ws2 = wb.addWorksheet('2_TongHop_Theo_BenhNhan', {
+    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    views: [{ state: 'frozen', ySplit: 3 }],
+  });
+
+  const headers2 = [
+    'STT',
+    'Mã LK',
+    'Mã BN',
+    'Tên khách hàng',
+    'Địa chỉ',
+    'Mã thẻ BHYT',
+    'Ngày vào',
+    'Số mục (DVKT+Thuốc)',
+    'Tổng tiền BV',
+    'Tổng tiền BH',
+    'Tiền BH thanh toán (T_BHTT)',
+    'Tiền BN thanh toán (T_BNTT)',
+    'Tiền BN cùng chi trả (T_BNCCT)',
+  ];
+
+  ws2.mergeCells(1, 1, 1, headers2.length);
+  ws2.getCell(1, 1).value = `TỔNG HỢP DOANH THU THEO TỪNG BỆNH NHÂN — ${periodLabel}`;
+  ws2.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: '1E40AF' } };
+  ws2.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws2.getRow(1).height = 24;
+  ws2.getRow(2).height = 8;
+
+  const hRow2 = ws2.getRow(3);
+  hRow2.height = 26;
+  headers2.forEach((h, i) => {
+    const c = hRow2.getCell(i + 1);
+    c.value = h;
+    c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '1E40AF' } };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = thinBorder;
+  });
+
+  interface PatientVisitAgg {
+    maLk: string;
+    maBn: string;
+    hoTen: string;
+    diaChi: string;
+    maTheBhyt: string;
+    ngayVao: string;
+    soMuc: number;
+    tongTienBv: number;
+    tongTienBh: number;
+    tienBhtt: number;
+    tienBntt: number;
+    tienBncct: number;
+  }
+
+  const visitMap = new Map<string, PatientVisitAgg>();
+  for (const it of sorted) {
+    const key = it.maLk || `${it.hoTen}|${it.ngayYl}`;
+    const existing = visitMap.get(key);
+    if (existing) {
+      existing.soMuc += 1;
+      existing.tongTienBv = roundMoney2(existing.tongTienBv + it.thanhTienBv);
+      existing.tongTienBh = roundMoney2(existing.tongTienBh + it.thanhTienBh);
+      existing.tienBhtt = roundMoney2(existing.tienBhtt + it.tienBhtt);
+      existing.tienBntt = roundMoney2(existing.tienBntt + it.tienBntt);
+      existing.tienBncct = roundMoney2(existing.tienBncct + it.tienBncct);
+    } else {
+      visitMap.set(key, {
+        maLk: it.maLk,
+        maBn: it.maBn,
+        hoTen: it.hoTen,
+        diaChi: it.diaChi,
+        maTheBhyt: it.maTheBhyt,
+        ngayVao: formatXmlDateVn(it.ngayVao || it.ngayYl),
+        soMuc: 1,
+        tongTienBv: roundMoney2(it.thanhTienBv),
+        tongTienBh: roundMoney2(it.thanhTienBh),
+        tienBhtt: roundMoney2(it.tienBhtt),
+        tienBntt: roundMoney2(it.tienBntt),
+        tienBncct: roundMoney2(it.tienBncct),
+      });
+    }
+  }
+
+  const visits = Array.from(visitMap.values()).sort((a, b) => b.tongTienBv - a.tongTienBv);
+  let rowIdx2 = 4;
+  let sumMuc2 = 0;
+  let sumBv2 = 0;
+  let sumBh2 = 0;
+  let sumBhtt2 = 0;
+  let sumBntt2 = 0;
+  let sumBncct2 = 0;
+
+  visits.forEach((vItem, idx) => {
+    const r = ws2.getRow(rowIdx2++);
+    r.height = Math.max(20, 10 + Math.ceil((vItem.diaChi.length || 1) / 36) * 13);
+    const bgHex = idx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
+    const vals: Array<ExcelJS.CellValue> = [
+      idx + 1,
+      vItem.maLk,
+      vItem.maBn,
+      vItem.hoTen,
+      vItem.diaChi,
+      vItem.maTheBhyt,
+      vItem.ngayVao,
+      vItem.soMuc,
+      vItem.tongTienBv,
+      vItem.tongTienBh,
+      vItem.tienBhtt,
+      vItem.tienBntt,
+      vItem.tienBncct,
+    ];
+    vals.forEach((v, i) => {
+      const c = r.getCell(i + 1);
+      c.value = v;
+      c.font = {
+        name: 'Times New Roman',
+        size: 10,
+        bold: i === 3 || i === 8 || i === 9 || i === 10,
+        color: i === 10 ? { argb: '065F46' } : i === 9 ? { argb: '1D4ED8' } : undefined,
+      };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
+      c.border = thinBorder;
+      if ([0, 2, 5, 6, 7].includes(i)) {
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+      } else if (i >= 8) {
+        c.alignment = { horizontal: 'right', vertical: 'middle' };
+        c.numFmt = moneyFmt(Number(v));
+      } else {
+        c.alignment = { horizontal: 'left', vertical: 'middle', wrapText: i === 4 };
+      }
+    });
+    sumMuc2 += vItem.soMuc;
+    sumBv2 = roundMoney2(sumBv2 + vItem.tongTienBv);
+    sumBh2 = roundMoney2(sumBh2 + vItem.tongTienBh);
+    sumBhtt2 = roundMoney2(sumBhtt2 + vItem.tienBhtt);
+    sumBntt2 = roundMoney2(sumBntt2 + vItem.tienBntt);
+    sumBncct2 = roundMoney2(sumBncct2 + vItem.tienBncct);
+  });
+
+  const lastDataRow2 = rowIdx2 - 1;
+  if (lastDataRow2 >= 4) {
+    ws2.autoFilter = {
+      from: { row: 3, column: 1 },
+      to: { row: lastDataRow2, column: headers2.length },
+    };
+  }
+
+  const grandRow2 = ws2.getRow(rowIdx2++);
+  grandRow2.height = 25;
+  ws2.mergeCells(grandRow2.number, 1, grandRow2.number, 7);
+  const hasData2 = lastDataRow2 >= 4;
+  const subCell2 = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
+    hasData2 ? { formula: `SUBTOTAL(9,${colLetter}4:${colLetter}${lastDataRow2})`, result: fallbackVal } : fallbackVal;
+
+  const gVals2: Array<ExcelJS.CellValue> = [
+    `TỔNG CỘNG (${visits.length} hồ sơ bệnh nhân)`,
+    '', '', '', '', '', '',
+    subCell2('H', sumMuc2),
+    subCell2('I', sumBv2),
+    subCell2('J', sumBh2),
+    subCell2('K', sumBhtt2),
+    subCell2('L', sumBntt2),
+    subCell2('M', sumBncct2),
+  ];
+
+  gVals2.forEach((v, i) => {
+    const c = grandRow2.getCell(i + 1);
+    if (i === 0 || i >= 7) c.value = v;
+    c.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '1E40AF' } };
+    c.border = thinBorder;
+    if (i === 0 || i === 7) {
+      c.alignment = { horizontal: 'center', vertical: 'middle' };
+    } else if (i >= 8) {
+      c.alignment = { horizontal: 'right', vertical: 'middle' };
+      const previewMap: Record<number, number> = { 8: sumBv2, 9: sumBh2, 10: sumBhtt2, 11: sumBntt2, 12: sumBncct2 };
+      c.numFmt = moneyFmt(previewMap[i] ?? 0);
+    }
+  });
+
+  const fRow2 = rowIdx2 + 1;
+  ws2.mergeCells(fRow2, headers2.length - 4, fRow2, headers2.length);
+  ws2.getCell(fRow2, headers2.length - 4).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
+  ws2.getCell(fRow2, headers2.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
+  ws2.getCell(fRow2, headers2.length - 4).alignment = { horizontal: 'center' };
+
+  [6, 18, 14, 26, 36, 18, 16, 14, 16, 16, 18, 16, 18].forEach((w, i) => (ws2.getColumn(i + 1).width = w));
+
+  const fileTag =
+    monthKey && monthKey !== 'ALL'
+      ? `T${monthKey.split('-')[1]}_${monthKey.split('-')[0]}`
+      : 'TatCa';
+  const fileName = `DoanhThu_ChiTiet_BenhNhan_${fileTag}_xuat_${realTime.fileStamp}.xlsx`;
+  const sheetNames = wb.worksheets.map(s => s.name);
+  return { wb, fileName, sheetNames };
+}
+
+export async function exportPatientDetailRevenueWorkbook(params: {
+  patientDetails: PatientDetailRevenueRow[];
+  patients?: PatientXml1Info[];
+  monthKey?: string;
+}): Promise<void> {
+  const { wb, fileName } = buildPatientDetailRevenueWorkbook(params);
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
