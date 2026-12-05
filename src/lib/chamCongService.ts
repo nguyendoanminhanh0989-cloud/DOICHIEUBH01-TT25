@@ -2919,6 +2919,7 @@ export function buildChamCongWorkbook(params: {
   dvktRecords?: RawDvktRecord[];
   drugRecords?: RawDrugRecord[];
   patientDetails?: PatientDetailRevenueRow[];
+  patients?: PatientXml1Info[];
   staffDirectory: StaffDirectoryItem[];
   monthKey: string; // YYYY-MM
   officeCfg: OfficeHoursConfig;
@@ -2930,6 +2931,7 @@ export function buildChamCongWorkbook(params: {
     dvktRecords = [],
     drugRecords = [],
     patientDetails = [],
+    patients = [],
     staffDirectory,
     monthKey,
     officeCfg,
@@ -3626,11 +3628,45 @@ export function buildChamCongWorkbook(params: {
     );
   }
 
+  if (exportMode !== 'ATTENDANCE_ONLY' && patientDetails.length > 0) {
+    const hasMonthMatch = Boolean(monthKey && monthKey !== 'ALL' && patientDetails.some(d => d.monthKey === monthKey));
+    const periodNote = hasMonthMatch ? `THÁNG ${mmPad}/${yearNum}` : 'TẤT CẢ THÁNG';
+    const enrichedDetails = enrichPatientDetails(patientDetails, patients).filter(d =>
+      hasMonthMatch ? d.monthKey === monthKey : true
+    );
+    const sortedDetails = sortPatientDetails(enrichedDetails);
+
+    addPatientDetailRevenueSheet(
+      wb,
+      `${wb.worksheets.length + 1}_ChiTiet_DoanhThu_BN`,
+      `BẢNG KÊ DOANH THU CHI TIẾT BỆNH NHÂN (DVKT & THUỐC) — ${periodNote}`,
+      sortedDetails,
+      realTime,
+      thinBorder
+    );
+    addPatientVisitSummarySheet(
+      wb,
+      `${wb.worksheets.length + 1}_TongHop_Theo_BenhNhan`,
+      `TỔNG HỢP DOANH THU THEO TỪNG BỆNH NHÂN — ${periodNote}`,
+      sortedDetails,
+      realTime,
+      thinBorder
+    );
+    addCombinedDvktDrugSummarySheet(
+      wb,
+      `${wb.worksheets.length + 1}_TongHop_DVKT_Thuoc`,
+      `TỔNG HỢP SỐ LƯỢNG DVKT & THUỐC (MÃ, TÊN, ĐVT, SỐ LƯỢNG, TIỀN) — ${periodNote}`,
+      sortedDetails,
+      realTime,
+      thinBorder
+    );
+  }
+
   if (exportMode !== 'ATTENDANCE_ONLY' && (dvktRecords.length > 0 || drugRecords.length > 0)) {
     const revenueReport = computeStaffRevenueReport(dvktRecords, staffDirectory, monthKey || undefined, {
       drugRecords,
     });
-    const revIdx = dvktRecords.length > 0 && drugRecords.length > 0 ? 17 : dvktRecords.length > 0 ? 13 : 12;
+    const revIdx = wb.worksheets.length + 1;
     addStaffRevenueSummarySheet(
       wb,
       `${revIdx}_TongHop_DoanhThu_NV`,
@@ -3656,6 +3692,7 @@ export async function exportChamCongWorkbook(params: {
   dvktRecords?: RawDvktRecord[];
   drugRecords?: RawDrugRecord[];
   patientDetails?: PatientDetailRevenueRow[];
+  patients?: PatientXml1Info[];
   staffDirectory: StaffDirectoryItem[];
   monthKey: string; // YYYY-MM
   officeCfg: OfficeHoursConfig;
@@ -5910,51 +5947,25 @@ function formatXmlDateVn(raw: string): string {
   return s;
 }
 
-/**
- * Tạo Workbook Excel Báo cáo Doanh thu Chi tiết Bệnh nhân (2 sheets):
- * 1. 1_ChiTiet_DoanhThu_BN     — Tên khách hàng, Địa chỉ, Tên hàng (DVKT & Thuốc), ĐVT, Số lượng, Đơn giá + đủ 5 cột tiền
- * 2. 2_TongHop_Theo_BenhNhan   — Tổng hợp 1 hàng / hồ sơ bệnh nhân (MA_LK) với đủ 5 cột tiền
- */
-export function buildPatientDetailRevenueWorkbook(params: {
-  patientDetails: PatientDetailRevenueRow[];
-  patients?: PatientXml1Info[];
-  monthKey?: string;
-}): { wb: ExcelJS.Workbook; fileName: string; sheetNames: string[] } {
-  const { patientDetails, patients = [], monthKey = '' } = params;
-  const now = new Date();
-  const realTime = formatRealDateTime(now);
-
-  const enriched = enrichPatientDetails(patientDetails, patients).filter(d => {
-    if (monthKey && monthKey !== 'ALL' && d.monthKey && d.monthKey !== monthKey) return false;
-    return true;
-  });
-
-  const sorted = [...enriched].sort((a, b) => {
+function sortPatientDetails(details: PatientDetailRevenueRow[]): PatientDetailRevenueRow[] {
+  return [...details].sort((a, b) => {
     if (a.maLk !== b.maLk) return a.maLk.localeCompare(b.maLk);
     if (a.loai !== b.loai) return a.loai === 'DVKT' ? -1 : 1;
     if (a.ngayYl !== b.ngayYl) return a.ngayYl.localeCompare(b.ngayYl);
     return a.tenHang.localeCompare(b.tenHang, 'vi');
   });
+}
 
-  const periodLabel =
-    monthKey && monthKey !== 'ALL'
-      ? `THÁNG ${monthKey.split('-')[1]}/${monthKey.split('-')[0]}`
-      : 'TẤT CẢ THÁNG';
-
-  const wb = new ExcelJS.Workbook();
-  wb.creator = 'Doanh Thu Chi Tiet Benh Nhan XML 3176/3556';
-  wb.created = now;
-
-  const thinBorder: Partial<ExcelJS.Borders> = {
-    top: { style: 'thin', color: { argb: 'CBD5E1' } },
-    left: { style: 'thin', color: { argb: 'CBD5E1' } },
-    bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
-    right: { style: 'thin', color: { argb: 'CBD5E1' } },
-  };
+function addPatientDetailRevenueSheet(
+  wb: ExcelJS.Workbook,
+  sheetName: string,
+  title: string,
+  sorted: PatientDetailRevenueRow[],
+  realTime: ReturnType<typeof formatRealDateTime>,
+  thinBorder: Partial<ExcelJS.Borders>
+): void {
   const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
-
-  // SHEET 1: CHI TIẾT DOANH THU BỆNH NHÂN (TỪNG DỊCH VỤ & THUỐC)
-  const ws1 = wb.addWorksheet('1_ChiTiet_DoanhThu_BN', {
+  const ws1 = wb.addWorksheet(sheetName, {
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
     views: [{ state: 'frozen', ySplit: 3 }],
   });
@@ -5979,7 +5990,7 @@ export function buildPatientDetailRevenueWorkbook(params: {
   ];
 
   ws1.mergeCells(1, 1, 1, headers1.length);
-  ws1.getCell(1, 1).value = `BẢNG KÊ DOANH THU CHI TIẾT BỆNH NHÂN (DVKT & THUỐC) — ${periodLabel}`;
+  ws1.getCell(1, 1).value = title;
   ws1.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: '0F766E' } };
   ws1.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
   ws1.getRow(1).height = 24;
@@ -6104,9 +6115,18 @@ export function buildPatientDetailRevenueWorkbook(params: {
   ws1.getCell(fRow1, headers1.length - 4).alignment = { horizontal: 'center' };
 
   [6, 18, 26, 36, 12, 9, 15, 42, 9, 10, 13, 16, 16, 18, 16, 18].forEach((w, i) => (ws1.getColumn(i + 1).width = w));
+}
 
-  // SHEET 2: TỔNG HỢP THEO TỪNG BỆNH NHÂN (1 HÀNG / HỒ SƠ MA_LK)
-  const ws2 = wb.addWorksheet('2_TongHop_Theo_BenhNhan', {
+function addPatientVisitSummarySheet(
+  wb: ExcelJS.Workbook,
+  sheetName: string,
+  title: string,
+  sorted: PatientDetailRevenueRow[],
+  realTime: ReturnType<typeof formatRealDateTime>,
+  thinBorder: Partial<ExcelJS.Borders>
+): void {
+  const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
+  const ws2 = wb.addWorksheet(sheetName, {
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
     views: [{ state: 'frozen', ySplit: 3 }],
   });
@@ -6128,7 +6148,7 @@ export function buildPatientDetailRevenueWorkbook(params: {
   ];
 
   ws2.mergeCells(1, 1, 1, headers2.length);
-  ws2.getCell(1, 1).value = `TỔNG HỢP DOANH THU THEO TỪNG BỆNH NHÂN — ${periodLabel}`;
+  ws2.getCell(1, 1).value = title;
   ws2.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: '1E40AF' } };
   ws2.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
   ws2.getRow(1).height = 24;
@@ -6293,6 +6313,274 @@ export function buildPatientDetailRevenueWorkbook(params: {
   ws2.getCell(fRow2, headers2.length - 4).alignment = { horizontal: 'center' };
 
   [6, 18, 14, 26, 36, 18, 16, 14, 16, 16, 18, 16, 18].forEach((w, i) => (ws2.getColumn(i + 1).width = w));
+}
+
+function addCombinedDvktDrugSummarySheet(
+  wb: ExcelJS.Workbook,
+  sheetName: string,
+  title: string,
+  sorted: PatientDetailRevenueRow[],
+  realTime: ReturnType<typeof formatRealDateTime>,
+  thinBorder: Partial<ExcelJS.Borders>
+): void {
+  const moneyFmt = (val: number) => (Number.isInteger(val) ? '#,##0' : '#,##0.0#');
+  const ws3 = wb.addWorksheet(sheetName, {
+    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    views: [{ state: 'frozen', ySplit: 3 }],
+  });
+
+  const headers3 = [
+    'STT',
+    'Loại',
+    'Mã (DVKT / Thuốc)',
+    'Tên (DVKT / Thuốc)',
+    'Đơn vị tính',
+    'Số lượng',
+    'Đơn giá',
+    'Tổng tiền BV',
+    'Tổng tiền BH',
+    'Tiền BH thanh toán (T_BHTT)',
+    'Tiền BN thanh toán (T_BNTT)',
+    'Tiền BN cùng chi trả (T_BNCCT)',
+  ];
+
+  ws3.mergeCells(1, 1, 1, headers3.length);
+  ws3.getCell(1, 1).value = title;
+  ws3.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: '0369A1' } };
+  ws3.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws3.getRow(1).height = 24;
+  ws3.getRow(2).height = 8;
+
+  const hRow3 = ws3.getRow(3);
+  hRow3.height = 26;
+  headers3.forEach((h, i) => {
+    const c = hRow3.getCell(i + 1);
+    c.value = h;
+    c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '0369A1' } };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = thinBorder;
+  });
+
+  interface CombinedItemAgg {
+    loai: 'DVKT' | 'THUOC';
+    maHang: string;
+    tenHang: string;
+    donViTinh: string;
+    soLuong: number;
+    donGia: number;
+    tongTienBv: number;
+    tongTienBh: number;
+    tienBhtt: number;
+    tienBntt: number;
+    tienBncct: number;
+  }
+
+  const aggMap = new Map<string, CombinedItemAgg>();
+  for (const it of sorted) {
+    const dvt = it.donViTinh || (it.loai === 'THUOC' ? 'Viên' : 'Lần');
+    const donGia = it.donGiaBv || it.donGiaBh;
+    const key = `${it.loai}|${it.maHang.toUpperCase()}|${it.tenHang.toLowerCase()}|${dvt.toLowerCase()}|${donGia}`;
+    const existing = aggMap.get(key);
+    if (existing) {
+      existing.soLuong = roundMoney2(existing.soLuong + it.soLuong);
+      existing.tongTienBv = roundMoney2(existing.tongTienBv + it.thanhTienBv);
+      existing.tongTienBh = roundMoney2(existing.tongTienBh + it.thanhTienBh);
+      existing.tienBhtt = roundMoney2(existing.tienBhtt + it.tienBhtt);
+      existing.tienBntt = roundMoney2(existing.tienBntt + it.tienBntt);
+      existing.tienBncct = roundMoney2(existing.tienBncct + it.tienBncct);
+    } else {
+      aggMap.set(key, {
+        loai: it.loai,
+        maHang: it.maHang,
+        tenHang: it.tenHang,
+        donViTinh: dvt,
+        soLuong: roundMoney2(it.soLuong),
+        donGia,
+        tongTienBv: roundMoney2(it.thanhTienBv),
+        tongTienBh: roundMoney2(it.thanhTienBh),
+        tienBhtt: roundMoney2(it.tienBhtt),
+        tienBntt: roundMoney2(it.tienBntt),
+        tienBncct: roundMoney2(it.tienBncct),
+      });
+    }
+  }
+
+  const items = Array.from(aggMap.values()).sort((a, b) => {
+    if (a.loai !== b.loai) return a.loai === 'DVKT' ? -1 : 1;
+    if (b.tongTienBv !== a.tongTienBv) return b.tongTienBv - a.tongTienBv;
+    return a.tenHang.localeCompare(b.tenHang, 'vi');
+  });
+
+  let rowIdx3 = 4;
+  let sumSl3 = 0;
+  let sumBv3 = 0;
+  let sumBh3 = 0;
+  let sumBhtt3 = 0;
+  let sumBntt3 = 0;
+  let sumBncct3 = 0;
+
+  items.forEach((it, idx) => {
+    const r = ws3.getRow(rowIdx3++);
+    r.height = Math.max(20, 10 + Math.ceil((it.tenHang.length || 1) / 42) * 13);
+    const bgHex = idx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
+    const vals: Array<ExcelJS.CellValue> = [
+      idx + 1,
+      it.loai === 'THUOC' ? 'Thuốc' : 'DVKT',
+      it.maHang,
+      it.tenHang,
+      it.donViTinh,
+      it.soLuong,
+      it.donGia,
+      it.tongTienBv,
+      it.tongTienBh,
+      it.tienBhtt,
+      it.tienBntt,
+      it.tienBncct,
+    ];
+    vals.forEach((v, i) => {
+      const c = r.getCell(i + 1);
+      c.value = v;
+      c.font = {
+        name: 'Times New Roman',
+        size: 10,
+        bold: i === 3 || i === 7 || i === 8 || i === 9,
+        color: i === 9 ? { argb: '065F46' } : i === 8 ? { argb: '1D4ED8' } : undefined,
+      };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
+      c.border = thinBorder;
+      if ([0, 1, 4].includes(i)) {
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+      } else if (i >= 5) {
+        c.alignment = { horizontal: 'right', vertical: 'middle' };
+        c.numFmt = moneyFmt(Number(v));
+      } else {
+        c.alignment = { horizontal: 'left', vertical: 'middle', wrapText: i === 3 };
+      }
+    });
+    sumSl3 = roundMoney2(sumSl3 + it.soLuong);
+    sumBv3 = roundMoney2(sumBv3 + it.tongTienBv);
+    sumBh3 = roundMoney2(sumBh3 + it.tongTienBh);
+    sumBhtt3 = roundMoney2(sumBhtt3 + it.tienBhtt);
+    sumBntt3 = roundMoney2(sumBntt3 + it.tienBntt);
+    sumBncct3 = roundMoney2(sumBncct3 + it.tienBncct);
+  });
+
+  const lastDataRow3 = rowIdx3 - 1;
+  if (lastDataRow3 >= 4) {
+    ws3.autoFilter = {
+      from: { row: 3, column: 1 },
+      to: { row: lastDataRow3, column: headers3.length },
+    };
+  }
+
+  const grandRow3 = ws3.getRow(rowIdx3++);
+  grandRow3.height = 25;
+  ws3.mergeCells(grandRow3.number, 1, grandRow3.number, 5);
+  const hasData3 = lastDataRow3 >= 4;
+  const subCell3 = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
+    hasData3 ? { formula: `SUBTOTAL(9,${colLetter}4:${colLetter}${lastDataRow3})`, result: fallbackVal } : fallbackVal;
+
+  const gVals3: Array<ExcelJS.CellValue> = [
+    `TỔNG CỘNG (${items.length} danh mục DVKT & Thuốc)`,
+    '', '', '', '',
+    subCell3('F', sumSl3),
+    '',
+    subCell3('H', sumBv3),
+    subCell3('I', sumBh3),
+    subCell3('J', sumBhtt3),
+    subCell3('K', sumBntt3),
+    subCell3('L', sumBncct3),
+  ];
+
+  gVals3.forEach((v, i) => {
+    const c = grandRow3.getCell(i + 1);
+    if (i === 0 || i >= 5) c.value = v;
+    c.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '0369A1' } };
+    c.border = thinBorder;
+    if (i === 0) {
+      c.alignment = { horizontal: 'center', vertical: 'middle' };
+    } else if (i >= 5) {
+      c.alignment = { horizontal: 'right', vertical: 'middle' };
+      const previewMap: Record<number, number> = { 5: sumSl3, 7: sumBv3, 8: sumBh3, 9: sumBhtt3, 10: sumBntt3, 11: sumBncct3 };
+      if (i in previewMap) c.numFmt = moneyFmt(previewMap[i]);
+    }
+  });
+
+  const fRow3 = rowIdx3 + 1;
+  ws3.mergeCells(fRow3, headers3.length - 4, fRow3, headers3.length);
+  ws3.getCell(fRow3, headers3.length - 4).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
+  ws3.getCell(fRow3, headers3.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
+  ws3.getCell(fRow3, headers3.length - 4).alignment = { horizontal: 'center' };
+
+  [6, 10, 16, 44, 12, 12, 14, 16, 16, 18, 16, 18].forEach((w, i) => (ws3.getColumn(i + 1).width = w));
+}
+
+/**
+ * Tạo Workbook Excel Báo cáo Doanh thu Chi tiết Bệnh nhân (3 sheets):
+ * 1. 1_ChiTiet_DoanhThu_BN     — Tên khách hàng, Địa chỉ, Tên hàng (DVKT & Thuốc), ĐVT, Số lượng, Đơn giá + đủ 5 cột tiền
+ * 2. 2_TongHop_Theo_BenhNhan   — Tổng hợp 1 hàng / hồ sơ bệnh nhân (MA_LK) với đủ 5 cột tiền
+ * 3. 3_TongHop_DVKT_Thuoc      — Tổng hợp số lượng DVKT & số lượng Thuốc (STT, Mã, Tên, ĐVT, Số lượng, Đơn giá + đủ 5 cột tiền)
+ */
+export function buildPatientDetailRevenueWorkbook(params: {
+  patientDetails: PatientDetailRevenueRow[];
+  patients?: PatientXml1Info[];
+  monthKey?: string;
+}): { wb: ExcelJS.Workbook; fileName: string; sheetNames: string[] } {
+  const { patientDetails, patients = [], monthKey = '' } = params;
+  const now = new Date();
+  const realTime = formatRealDateTime(now);
+
+  const enriched = enrichPatientDetails(patientDetails, patients).filter(d => {
+    if (monthKey && monthKey !== 'ALL' && d.monthKey && d.monthKey !== monthKey) return false;
+    return true;
+  });
+
+  const sorted = sortPatientDetails(enriched);
+
+  const periodLabel =
+    monthKey && monthKey !== 'ALL'
+      ? `THÁNG ${monthKey.split('-')[1]}/${monthKey.split('-')[0]}`
+      : 'TẤT CẢ THÁNG';
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Doanh Thu Chi Tiet Benh Nhan XML 3176/3556';
+  wb.created = now;
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'CBD5E1' } },
+    left: { style: 'thin', color: { argb: 'CBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
+    right: { style: 'thin', color: { argb: 'CBD5E1' } },
+  };
+
+  addPatientDetailRevenueSheet(
+    wb,
+    '1_ChiTiet_DoanhThu_BN',
+    `BẢNG KÊ DOANH THU CHI TIẾT BỆNH NHÂN (DVKT & THUỐC) — ${periodLabel}`,
+    sorted,
+    realTime,
+    thinBorder
+  );
+
+  addPatientVisitSummarySheet(
+    wb,
+    '2_TongHop_Theo_BenhNhan',
+    `TỔNG HỢP DOANH THU THEO TỪNG BỆNH NHÂN — ${periodLabel}`,
+    sorted,
+    realTime,
+    thinBorder
+  );
+
+  addCombinedDvktDrugSummarySheet(
+    wb,
+    '3_TongHop_DVKT_Thuoc',
+    `TỔNG HỢP SỐ LƯỢNG DVKT & THUỐC (MÃ, TÊN, ĐVT, SỐ LƯỢNG, TIỀN) — ${periodLabel}`,
+    sorted,
+    realTime,
+    thinBorder
+  );
 
   const fileTag =
     monthKey && monthKey !== 'ALL'

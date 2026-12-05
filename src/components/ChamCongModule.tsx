@@ -618,6 +618,7 @@ export default function ChamCongModule() {
         dvktRecords,
         drugRecords,
         patientDetails,
+        patients,
         staffDirectory,
         monthKey: activeMonth,
         officeCfg,
@@ -917,7 +918,7 @@ export default function ChamCongModule() {
               type="button"
               onClick={handleExportAll}
               disabled={events.length === 0 || exportingKind !== null}
-              title="1. Tải file Excel toàn bộ (gồm Chấm công nhân viên + KPI DVKT + Doanh thu NV + Thuốc nếu có)"
+              title="1. Tải file Excel toàn bộ (gồm Chấm công nhân viên + KPI DVKT + Thuốc + Doanh thu chi tiết BN + Tổng hợp DVKT & Thuốc + Doanh thu NV)"
               className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
               <Download className="w-3.5 h-3.5" />
@@ -963,7 +964,7 @@ export default function ChamCongModule() {
               type="button"
               onClick={handleExportPatientDetails}
               disabled={patientDetails.length === 0 || exportingKind !== null}
-              title="5. Tải riêng file Excel Doanh thu chi tiết Bệnh nhân (Tên khách hàng, Địa chỉ, Tên hàng DVKT/Thuốc, ĐVT, SL, Đơn giá + đủ 5 cột tiền & Sheet tổng hợp theo từng bệnh nhân)"
+              title="5. Tải riêng file Excel Doanh thu chi tiết Bệnh nhân (3 sheets: Chi tiết BN, Tổng hợp theo BN, Tổng hợp số lượng DVKT & Thuốc với ĐVT & đủ 5 cột tiền)"
               className="px-3 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
               <Download className="w-3.5 h-3.5" />
