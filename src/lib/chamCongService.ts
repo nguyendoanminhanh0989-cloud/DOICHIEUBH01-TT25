@@ -150,6 +150,22 @@ export interface PatientXml1Info {
   ngayRa: string;
   maKhoa: string;
   maBenhChinh: string;
+  chanDoanVao: string;
+  chanDoanRv: string;
+  sourceFile: string;
+}
+
+export interface Xml4ClsRecord {
+  maLk: string;
+  maDichVu: string;
+  maChiSo: string;
+  tenChiSo: string;
+  giaTri: string;
+  donViDo: string;
+  moTa: string;
+  ketLuan: string;
+  ngayKq: string;
+  maBsDocKq: string;
   sourceFile: string;
 }
 
@@ -157,11 +173,21 @@ export interface PatientDetailRevenueRow {
   maLk: string;
   maBn: string;
   hoTen: string;
+  ngaySinh?: string;
+  gioiTinh?: string;
   diaChi: string;
   maTheBhyt: string;
   ngayVao: string;
   ngayRa: string;
+  maBenhChinh?: string;
+  chanDoanVao?: string;
+  chanDoanRv?: string;
   ngayYl: string;         // YYYY-MM-DD
+  ngayThYlRaw?: string;   // Chuỗi NGAY_TH_YL gốc từ XML3
+  ngayKqRaw?: string;     // Chuỗi NGAY_KQ gốc từ XML3
+  ppVoCam?: string;       // PP_VO_CAM (nhóm 8, 18)
+  maPttt?: string;        // MA_PTTT (loại phẫu thuật/thủ thuật)
+  maPtttQt?: string;      // MA_PTTT_QT
   monthKey: string;       // YYYY-MM
   loai: 'DVKT' | 'THUOC'; // XML3 hoặc XML2
   maNhom: string;
@@ -800,10 +826,15 @@ export function enrichPatientDetails(
       ...d,
       maBn: d.maBn || p.maBn,
       hoTen: d.hoTen || p.hoTen,
+      ngaySinh: d.ngaySinh || p.ngaySinh,
+      gioiTinh: d.gioiTinh || p.gioiTinh,
       diaChi: d.diaChi || p.diaChi,
       maTheBhyt: d.maTheBhyt || p.maTheBhyt,
       ngayVao: d.ngayVao || p.ngayVao,
       ngayRa: d.ngayRa || p.ngayRa,
+      maBenhChinh: d.maBenhChinh || p.maBenhChinh,
+      chanDoanVao: d.chanDoanVao || p.chanDoanVao,
+      chanDoanRv: d.chanDoanRv || p.chanDoanRv,
     };
   });
 }
@@ -939,15 +970,27 @@ export function extractAttendanceEventsFromRows(
       const rowDiaChi = String(pickCol(row, ['DIA_CHI']) || '').trim();
       const rowMaBn = String(pickCol(row, ['MA_BN']) || '').trim();
       const rowMaThe = String(pickCol(row, ['MA_THE_BHYT', 'MA_THE']) || '').trim();
+      const rowNgaySinh = String(pickCol(row, ['NGAY_SINH']) || '').trim();
+      const rowGioiTinh = String(pickCol(row, ['GIOI_TINH']) || '').trim();
+      const rowMaBenh = String(pickCol(row, ['MA_BENH_CHINH', 'MA_BENH']) || '').trim();
+      const rowCdVao = String(pickCol(row, ['CHAN_DOAN_VAO']) || '').trim();
+      const rowCdRv = String(pickCol(row, ['CHAN_DOAN_RV']) || '').trim();
       patientDetails.push({
         maLk,
         maBn: pat?.maBn || rowMaBn,
         hoTen: pat?.hoTen || rowHoTen,
+        ngaySinh: pat?.ngaySinh || rowNgaySinh,
+        gioiTinh: pat?.gioiTinh || rowGioiTinh,
         diaChi: pat?.diaChi || rowDiaChi,
         maTheBhyt: pat?.maTheBhyt || rowMaThe,
         ngayVao: pat?.ngayVao || '',
         ngayRa: pat?.ngayRa || '',
+        maBenhChinh: pat?.maBenhChinh || rowMaBenh,
+        chanDoanVao: pat?.chanDoanVao || rowCdVao,
+        chanDoanRv: pat?.chanDoanRv || rowCdRv,
         ngayYl: refTimeForDoc?.dateKey || '',
+        ngayThYlRaw: String(pickCol(row, ['NGAY_TH_YL', 'NGAYGIO_TH_YL', 'THOI_GIAN_TH']) || '').trim(),
+        ngayKqRaw: String(pickCol(row, ['NGAY_KQ', 'NGAYGIO_KQ', 'THOI_GIAN_KQ']) || '').trim(),
         monthKey: refTimeForDoc?.monthKey || '',
         loai: 'THUOC',
         maNhom,
@@ -1002,16 +1045,31 @@ export function extractAttendanceEventsFromRows(
       const rowDiaChi = String(pickCol(row, ['DIA_CHI']) || '').trim();
       const rowMaBn = String(pickCol(row, ['MA_BN']) || '').trim();
       const rowMaThe = String(pickCol(row, ['MA_THE_BHYT', 'MA_THE']) || '').trim();
+      const rowNgaySinh = String(pickCol(row, ['NGAY_SINH']) || '').trim();
+      const rowGioiTinh = String(pickCol(row, ['GIOI_TINH']) || '').trim();
+      const rowMaBenh = String(pickCol(row, ['MA_BENH_CHINH', 'MA_BENH']) || '').trim();
+      const rowCdVao = String(pickCol(row, ['CHAN_DOAN_VAO']) || '').trim();
+      const rowCdRv = String(pickCol(row, ['CHAN_DOAN_RV']) || '').trim();
       const refTimeAny = refTimeForDoc || refTimeForPerf;
       patientDetails.push({
         maLk,
         maBn: pat?.maBn || rowMaBn,
         hoTen: pat?.hoTen || rowHoTen,
+        ngaySinh: pat?.ngaySinh || rowNgaySinh,
+        gioiTinh: pat?.gioiTinh || rowGioiTinh,
         diaChi: pat?.diaChi || rowDiaChi,
         maTheBhyt: pat?.maTheBhyt || rowMaThe,
         ngayVao: pat?.ngayVao || '',
         ngayRa: pat?.ngayRa || '',
+        maBenhChinh: pat?.maBenhChinh || rowMaBenh,
+        chanDoanVao: pat?.chanDoanVao || rowCdVao,
+        chanDoanRv: pat?.chanDoanRv || rowCdRv,
         ngayYl: refTimeAny?.dateKey || '',
+        ngayThYlRaw: String(pickCol(row, ['NGAY_TH_YL', 'NGAYGIO_TH_YL', 'THOI_GIAN_TH']) || '').trim(),
+        ngayKqRaw: String(pickCol(row, ['NGAY_KQ', 'NGAYGIO_KQ', 'THOI_GIAN_KQ']) || '').trim(),
+        ppVoCam: String(pickCol(row, ['PP_VO_CAM']) || '').trim(),
+        maPttt: String(pickCol(row, ['MA_PTTT']) || '').trim(),
+        maPtttQt: String(pickCol(row, ['MA_PTTT_QT']) || '').trim(),
         monthKey: refTimeAny?.monthKey || '',
         loai: 'DVKT',
         maNhom,
@@ -1120,10 +1178,52 @@ function extractXml1PatientsFromRows(
       ngayRa: String(pickCol(row, ['NGAY_RA']) || '').trim(),
       maKhoa: String(pickCol(row, ['MA_KHOA']) || '').trim(),
       maBenhChinh: String(pickCol(row, ['MA_BENH_CHINH', 'MA_BENH']) || '').trim(),
+      chanDoanVao: String(pickCol(row, ['CHAN_DOAN_VAO']) || '').trim(),
+      chanDoanRv: String(pickCol(row, ['CHAN_DOAN_RV']) || '').trim(),
       sourceFile,
     });
   }
   return patients;
+}
+
+function extractXml4FromRows(
+  rows: Array<Record<string, any>>,
+  sourceFile: string
+): Xml4ClsRecord[] {
+  const out: Xml4ClsRecord[] = [];
+  for (const origRow of rows) {
+    if (!origRow || typeof origRow !== 'object') continue;
+    const row: Record<string, any> = {};
+    for (const [k, v] of Object.entries(origRow)) {
+      row[normalizeHeaderKey(k)] = v;
+    }
+    const maLk = String(pickCol(row, ['MA_LK']) || '').trim();
+    const maDichVu = String(pickCol(row, ['MA_DICH_VU']) || '').trim();
+    const maChiSo = String(pickCol(row, ['MA_CHI_SO']) || '').trim();
+    const tenChiSo = String(pickCol(row, ['TEN_CHI_SO']) || '').trim();
+    const giaTri = String(pickCol(row, ['GIA_TRI']) || '').trim();
+    const donViDo = String(pickCol(row, ['DON_VI_DO']) || '').trim();
+    const moTa = String(pickCol(row, ['MO_TA']) || '').trim();
+    const ketLuan = String(pickCol(row, ['KET_LUAN']) || '').trim();
+    const maBsDocKq = String(pickCol(row, ['MA_BS_DOC_KQ', 'MA_BS_DOC']) || '').trim();
+    const ngayKq = String(pickCol(row, ['NGAY_KQ']) || '').trim();
+    const hasXml4Signature = Boolean(maChiSo || tenChiSo || ketLuan || maBsDocKq || (moTa && !pickCol(row, ['TEN_DICH_VU'])));
+    if (!maLk || !hasXml4Signature) continue;
+    out.push({
+      maLk,
+      maDichVu,
+      maChiSo,
+      tenChiSo,
+      giaTri,
+      donViDo,
+      moTa,
+      ketLuan,
+      ngayKq,
+      maBsDocKq,
+      sourceFile,
+    });
+  }
+  return out;
 }
 
 export function parseAttendanceXmlText(
@@ -1135,6 +1235,7 @@ export function parseAttendanceXmlText(
   drugRecords: RawDrugRecord[];
   patients: PatientXml1Info[];
   patientDetails: PatientDetailRevenueRow[];
+  xml4Records: Xml4ClsRecord[];
   xmlStandard?: XmlStandardVersion;
   totalRows: number;
   skippedRows: number;
@@ -1143,8 +1244,26 @@ export function parseAttendanceXmlText(
   const xml1Rows = parsedDoc.tables.XML1 || [];
   const xml2Rows = parsedDoc.tables.XML2 || [];
   const xml3Rows = parsedDoc.tables.XML3 || [];
+  const xml4Rows = parsedDoc.tables.XML4 || [];
 
-  if (xml1Rows.length > 0 || xml2Rows.length > 0 || xml3Rows.length > 0) {
+  const xml4Records: Xml4ClsRecord[] = xml4Rows.map(r => {
+    const f = r.fields || {};
+    return {
+      maLk: String(f.MA_LK || r.maLk || '').trim(),
+      maDichVu: String(f.MA_DICH_VU || '').trim(),
+      maChiSo: String(f.MA_CHI_SO || '').trim(),
+      tenChiSo: String(f.TEN_CHI_SO || '').trim(),
+      giaTri: String(f.GIA_TRI || '').trim(),
+      donViDo: String(f.DON_VI_DO || '').trim(),
+      moTa: String(f.MO_TA || '').trim(),
+      ketLuan: String(f.KET_LUAN || '').trim(),
+      ngayKq: String(f.NGAY_KQ || '').trim(),
+      maBsDocKq: String(f.MA_BS_DOC_KQ || '').trim(),
+      sourceFile,
+    };
+  });
+
+  if (xml1Rows.length > 0 || xml2Rows.length > 0 || xml3Rows.length > 0 || xml4Rows.length > 0) {
     const patients: PatientXml1Info[] = [];
     const patientByMaLk = new Map<string, PatientXml1Info>();
     for (const r of xml1Rows) {
@@ -1163,6 +1282,8 @@ export function parseAttendanceXmlText(
         ngayRa: String(f.NGAY_RA || '').trim(),
         maKhoa: String(f.MA_KHOA || '').trim(),
         maBenhChinh: String(f.MA_BENH_CHINH || f.MA_BENH || '').trim(),
+        chanDoanVao: String(f.CHAN_DOAN_VAO || '').trim(),
+        chanDoanRv: String(f.CHAN_DOAN_RV || '').trim(),
         sourceFile,
       };
       patients.push(p);
@@ -1177,6 +1298,7 @@ export function parseAttendanceXmlText(
     return {
       ...extracted,
       patients,
+      xml4Records,
       xmlStandard: parsedDoc.detectedStandard,
     };
   }
@@ -1186,6 +1308,7 @@ export function parseAttendanceXmlText(
   return {
     ...extracted,
     patients: [],
+    xml4Records: [],
   };
 }
 
@@ -1197,6 +1320,7 @@ export async function parseAttendanceFile(
   drugRecords: RawDrugRecord[];
   patients: PatientXml1Info[];
   patientDetails: PatientDetailRevenueRow[];
+  xml4Records: Xml4ClsRecord[];
   xmlStandard?: XmlStandardVersion;
   totalRows: number;
   skippedRows: number;
@@ -1212,6 +1336,7 @@ export async function parseAttendanceFile(
   const wb = XLSX.read(buf, { type: 'array' });
   const allRows: Array<Record<string, any>> = [];
   const patients: PatientXml1Info[] = [];
+  const xml4Records: Xml4ClsRecord[] = [];
 
   for (const sheetName of wb.SheetNames) {
     const ws = wb.Sheets[sheetName];
@@ -1220,6 +1345,10 @@ export async function parseAttendanceFile(
       const sheetPatients = extractXml1PatientsFromRows(jsonRows, file.name);
       if (sheetPatients.length > 0) {
         patients.push(...sheetPatients);
+      }
+      const sheetXml4 = extractXml4FromRows(jsonRows, file.name);
+      if (sheetXml4.length > 0) {
+        xml4Records.push(...sheetXml4);
       }
       allRows.push(...jsonRows);
     }
@@ -1234,6 +1363,7 @@ export async function parseAttendanceFile(
   return {
     ...extracted,
     patients,
+    xml4Records,
   };
 }
 
@@ -6597,6 +6727,518 @@ export async function exportPatientDetailRevenueWorkbook(params: {
   monthKey?: string;
 }): Promise<void> {
   const { wb, fileName } = buildPatientDetailRevenueWorkbook(params);
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function parseFullDateTimeParts(raw: string): {
+  year: number;
+  month: number;
+  day: number;
+  hh: number;
+  mm: number;
+  ss: number;
+  hasSeconds: boolean;
+  ms: number;
+} | null {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+
+  const digits = s.replace(/\D/g, '');
+  if ((digits.length === 12 || digits.length === 14) && (digits.startsWith('19') || digits.startsWith('20'))) {
+    const year = Number(digits.slice(0, 4));
+    const month = Number(digits.slice(4, 6));
+    const day = Number(digits.slice(6, 8));
+    const hh = Number(digits.slice(8, 10));
+    const mm = Number(digits.slice(10, 12));
+    const ss = digits.length === 14 ? Number(digits.slice(12, 14)) : 0;
+    const ms = new Date(year, month - 1, day, hh, mm, ss).getTime();
+    if (!Number.isFinite(ms)) return null;
+    return { year, month, day, hh, mm, ss, hasSeconds: digits.length === 14, ms };
+  }
+
+  const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    const year = Number(dmy[3]);
+    const hh = Number(dmy[4]);
+    const mm = Number(dmy[5]);
+    const ss = dmy[6] ? Number(dmy[6]) : 0;
+    const ms = new Date(year, month - 1, day, hh, mm, ss).getTime();
+    if (!Number.isFinite(ms)) return null;
+    return { year, month, day, hh, mm, ss, hasSeconds: Boolean(dmy[6]), ms };
+  }
+
+  const ymd = s.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (ymd) {
+    const year = Number(ymd[1]);
+    const month = Number(ymd[2]);
+    const day = Number(ymd[3]);
+    const hh = Number(ymd[4]);
+    const mm = Number(ymd[5]);
+    const ss = ymd[6] ? Number(ymd[6]) : 0;
+    const ms = new Date(year, month - 1, day, hh, mm, ss).getTime();
+    if (!Number.isFinite(ms)) return null;
+    return { year, month, day, hh, mm, ss, hasSeconds: Boolean(ymd[6]), ms };
+  }
+
+  return null;
+}
+
+function formatDateTimeFullVn(raw: string): string {
+  const parsed = parseFullDateTimeParts(raw);
+  if (!parsed) return formatXmlDateVn(raw);
+  const p = (n: number) => String(n).padStart(2, '0');
+  const base = `${p(parsed.day)}/${p(parsed.month)}/${parsed.year} ${p(parsed.hh)}:${p(parsed.mm)}`;
+  return parsed.hasSeconds ? `${base}:${p(parsed.ss)}` : base;
+}
+
+function formatDurationMinutes(thRaw: string, kqRaw: string): string {
+  const th = parseFullDateTimeParts(thRaw);
+  const kq = parseFullDateTimeParts(kqRaw);
+  if (!th || !kq) return '';
+  const diffMs = kq.ms - th.ms;
+  if (diffMs < 0) return '';
+  const diffSec = Math.round(diffMs / 1000);
+  if (diffSec === 0) return '0 phút';
+  if (diffSec < 60) return `${diffSec} giây`;
+  const diffMin = Math.round(diffMs / 60000);
+  if (diffMin < 60) return `${diffMin} phút`;
+  const h = Math.floor(diffMin / 60);
+  const m = diffMin % 60;
+  return m === 0 ? `${h} giờ` : `${h}g${String(m).padStart(2, '0')}p`;
+}
+
+function formatGenderVn(raw?: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const lower = s.toLowerCase();
+  if (s === '1' || lower === 'nam' || lower === 'm') return 'Nam';
+  if (s === '2' || lower === 'nu' || lower === 'nữ' || lower === 'f') return 'Nữ';
+  return s;
+}
+
+function computeAgeFromDob(ngaySinh?: string, refDate?: string): number | string {
+  const s = String(ngaySinh || '').trim();
+  if (!s) return '';
+  let birthYear = 0;
+  const digits = s.replace(/\D/g, '');
+  if (digits.length >= 4 && (digits.startsWith('19') || digits.startsWith('20'))) {
+    birthYear = Number(digits.slice(0, 4));
+  } else {
+    const m4 = s.match(/(\d{4})/);
+    if (m4) birthYear = Number(m4[1]);
+  }
+  if (!birthYear || birthYear < 1900 || birthYear > 2100) return s;
+
+  let refYear = new Date().getFullYear();
+  if (refDate) {
+    const refMatch = refDate.match(/(19\d{2}|20\d{2})/);
+    if (refMatch) refYear = Number(refMatch[1]);
+  }
+  const age = refYear - birthYear;
+  return age >= 0 && age <= 130 ? age : s;
+}
+
+function formatPpVoCam(raw?: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const map: Record<string, string> = {
+    '1': 'Gây mê',
+    '2': 'Gây tê',
+    '3': 'Gây tê tủy sống',
+    '4': 'Gây tê ngoài màng cứng',
+    '5': 'Khác',
+  };
+  return map[s] || s;
+}
+
+function formatDiagnosisText(maBenhChinh?: string, chanDoan?: string): string {
+  const code = String(maBenhChinh || '').trim();
+  const text = String(chanDoan || '').trim();
+  if (code && text) {
+    if (text.toUpperCase().startsWith(code.toUpperCase())) return text;
+    return `${code} - ${text}`;
+  }
+  return code || text;
+}
+
+function resolveStaffNames(rawCodes: string, dirByCchn: Map<string, StaffDirectoryItem>): string {
+  const codes = splitStaffCodes(rawCodes);
+  if (codes.length === 0) return '';
+  const names = codes.map(c => {
+    const item = dirByCchn.get(normalizeCchnKey(c));
+    return item?.tenNhanVien || c;
+  });
+  return Array.from(new Set(names.filter(Boolean))).join(', ');
+}
+
+function sanitizeSheetNameUnique(raw: string, used: Set<string>): string {
+  let clean = raw.replace(/[\\/?*[\]:]/g, '_').slice(0, 31);
+  if (!used.has(clean)) {
+    used.add(clean);
+    return clean;
+  }
+  let n = 2;
+  while (true) {
+    const suffix = `_${n}`;
+    const cand = `${clean.slice(0, 31 - suffix.length)}${suffix}`;
+    if (!used.has(cand)) {
+      used.add(cand);
+      return cand;
+    }
+    n++;
+  }
+}
+
+const DVKT_GROUP_SHEET_NAMES: Record<string, string> = {
+  '1': 'Nhom1_XetNghiem',
+  '2': 'Nhom2_CDHA',
+  '3': 'Nhom3_TDCN',
+  '8_13_18': 'Nhom8_13_18_ThuThuat',
+  '13': 'Nhom13_CongKham',
+  '18': 'Nhom18_ThuThuat',
+  '8': 'Nhom8_PhauThuat',
+};
+
+const DVKT_GROUP_HEADER_COLORS: Record<string, string> = {
+  '1': '0369A1',
+  '2': '6D28D9',
+  '3': 'B45309',
+  '8_13_18': '0D9488',
+  '13': '0F766E',
+  '18': '0D9488',
+  '8': 'BE123C',
+};
+
+/**
+ * Tạo Workbook Excel Chi tiết từng nhóm DVKT (mỗi nhóm 1 sheet):
+ * - Nhóm Thủ thuật (gộp Nhóm 8, 13, 18): mẫu Sổ Thủ thuật/Phẫu thuật + đầy đủ BS chỉ định, Kết quả XML4, BS đọc KQ, Thời gian TH/KQ & chênh lệch
+ * - Các nhóm khác (1, 2, 3...): Họ và tên, Giới tính, Tuổi, Địa chỉ, Số BHYT, Chẩn đoán (ICD chính), Nơi gửi, BS chỉ định (YL), Tên DVKT, Kết quả (XML4), Người thực hiện, BS đọc kết quả, Thời gian TH, Thời gian KQ, Thời gian (KQ - TH)
+ */
+export function buildDvktGroupDetailWorkbook(params: {
+  patientDetails: PatientDetailRevenueRow[];
+  patients?: PatientXml1Info[];
+  xml4Records?: Xml4ClsRecord[];
+  staffDirectory: StaffDirectoryItem[];
+  monthKey?: string;
+}): { wb: ExcelJS.Workbook; fileName: string; sheetNames: string[] } {
+  const { patientDetails, patients = [], xml4Records = [], staffDirectory, monthKey = '' } = params;
+  const now = new Date();
+  const realTime = formatRealDateTime(now);
+
+  const dirByCchn = new Map<string, StaffDirectoryItem>();
+  for (const item of staffDirectory) {
+    const key = normalizeCchnKey(item.cchn);
+    if (key && !dirByCchn.has(key)) dirByCchn.set(key, item);
+  }
+
+  const xml4Map = new Map<string, Xml4ClsRecord[]>();
+  for (const rec of xml4Records) {
+    const k = `${String(rec.maLk || '').trim()}|${String(rec.maDichVu || '').trim().toUpperCase()}`;
+    const arr = xml4Map.get(k);
+    if (arr) arr.push(rec);
+    else xml4Map.set(k, [rec]);
+  }
+
+  const enrichedAll = enrichPatientDetails(patientDetails, patients).filter(d => d.loai === 'DVKT');
+  const hasMonthMatch = Boolean(monthKey && monthKey !== 'ALL' && enrichedAll.some(d => d.monthKey === monthKey));
+  const filtered = enrichedAll.filter(d => (hasMonthMatch ? d.monthKey === monthKey : true));
+
+  const groupBuckets = new Map<string, PatientDetailRevenueRow[]>();
+  for (const d of filtered) {
+    const rawCode = normalizeDvktGroupCode(d.maNhom) || 'Khac';
+    const bucketKey = rawCode === '8' || rawCode === '13' || rawCode === '18' ? '8_13_18' : rawCode;
+    const arr = groupBuckets.get(bucketKey);
+    if (arr) arr.push(d);
+    else groupBuckets.set(bucketKey, [d]);
+  }
+
+  const primaryOrder = ['1', '2', '3', '8_13_18'];
+  const sortedGroupCodes = Array.from(groupBuckets.keys()).sort((a, b) => {
+    const ia = primaryOrder.indexOf(a);
+    const ib = primaryOrder.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b, undefined, { numeric: true });
+  });
+
+  const periodLabel = hasMonthMatch
+    ? `THÁNG ${monthKey.split('-')[1]}/${monthKey.split('-')[0]}`
+    : 'TẤT CẢ THÁNG';
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Chi Tiet Nhom DVKT XML 3176/3556';
+  wb.created = now;
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'CBD5E1' } },
+    left: { style: 'thin', color: { argb: 'CBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
+    right: { style: 'thin', color: { argb: 'CBD5E1' } },
+  };
+  const usedSheetNames = new Set<string>();
+
+  for (const code of sortedGroupCodes) {
+    const rows = [...(groupBuckets.get(code) || [])].sort((a, b) => {
+      const thA = a.ngayThYlRaw || a.ngayYl || '';
+      const thB = b.ngayThYlRaw || b.ngayYl || '';
+      if (thA !== thB) return thA.localeCompare(thB);
+      return a.hoTen.localeCompare(b.hoTen, 'vi');
+    });
+
+    const groupName =
+      code === '8_13_18'
+        ? 'Thủ thuật (Nhóm 8, 13, 18)'
+        : code === 'Khac'
+          ? 'Chưa phân nhóm'
+          : getDvktGroupName(code);
+    const defaultSheetBase =
+      DVKT_GROUP_SHEET_NAMES[code] ||
+      `Nhom${code}_${stripDiacriticsUpper(groupName).replace(/\s+/g, '_')}`;
+    const sheetName = sanitizeSheetNameUnique(defaultSheetBase, usedSheetNames);
+    const headerColorHex = DVKT_GROUP_HEADER_COLORS[code] || '334155';
+
+    const ws = wb.addWorksheet(sheetName, {
+      pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+      views: [{ state: 'frozen', ySplit: 3 }],
+    });
+
+    const isPtttGroup = code === '8_13_18' || code === '8' || code === '13' || code === '18';
+
+    const resolveRowDetails = (d: PatientDetailRevenueRow) => {
+      const gender = formatGenderVn(d.gioiTinh);
+      const age = computeAgeFromDob(d.ngaySinh, d.ngayVao || d.ngayYl);
+      const diagBefore = formatDiagnosisText(d.maBenhChinh, d.chanDoanVao || d.chanDoanRv);
+      const diagAfter = formatDiagnosisText(d.maBenhChinh, d.chanDoanRv || d.chanDoanVao);
+
+      const x4Key = `${String(d.maLk || '').trim()}|${String(d.maHang || '').trim().toUpperCase()}`;
+      const x4List = xml4Map.get(x4Key) || [];
+      const ketLuanParts = Array.from(new Set(x4List.map(x => x.ketLuan).filter(Boolean)));
+      let resultXml4 = ketLuanParts.join('; ');
+      if (!resultXml4 && x4List.length > 0) {
+        const altParts = x4List
+          .map(x => {
+            if (x.tenChiSo && x.giaTri) return `${x.tenChiSo}: ${x.giaTri}${x.donViDo ? ` ${x.donViDo}` : ''}`;
+            return x.moTa || x.giaTri || '';
+          })
+          .filter(Boolean);
+        resultXml4 = Array.from(new Set(altParts)).join('; ');
+      }
+
+      const bsChiDinhName = resolveStaffNames(d.maBacSi, dirByCchn);
+      const nguoiThucHienName = resolveStaffNames(d.nguoiThucHien, dirByCchn);
+      const xml4ReaderRaw = x4List.map(x => x.maBsDocKq).filter(Boolean).join(';');
+      const bsDocKqName = xml4ReaderRaw ? resolveStaffNames(xml4ReaderRaw, dirByCchn) : nguoiThucHienName;
+
+      const rawTh = d.ngayThYlRaw || '';
+      const xml4KqRaw = x4List.find(x => x.ngayKq)?.ngayKq || '';
+      const rawKq = d.ngayKqRaw || xml4KqRaw || '';
+
+      return {
+        gender,
+        age,
+        diagBefore,
+        diagAfter,
+        resultXml4,
+        bsChiDinhName,
+        nguoiThucHienName,
+        bsDocKqName,
+        thTimeStr: formatDateTimeFullVn(rawTh),
+        kqTimeStr: formatDateTimeFullVn(rawKq),
+        durationStr: formatDurationMinutes(rawTh, rawKq),
+      };
+    };
+
+    const headers = isPtttGroup
+      ? [
+          'STT',
+          'Họ và tên',
+          'Giới tính',
+          'Tuổi Nam',
+          'Tuổi Nữ',
+          'Địa chỉ',
+          'Số BHYT',
+          'Chẩn đoán trước thủ thuật (ICD chính)',
+          'Chẩn đoán sau thủ thuật',
+          'Bác sĩ chỉ định (YL)',
+          'Yêu cầu (Tên DVKT)',
+          'Phương pháp thủ thuật',
+          'Phương pháp vô cảm',
+          'Kết quả (XML4)',
+          'Loại thủ thuật',
+          'Người thực hiện (BS thủ thuật)',
+          'Bác sĩ đọc kết quả',
+          'Thời gian TH',
+          'Thời gian KQ',
+          'Thời gian (KQ - TH)',
+        ]
+      : [
+          'STT',
+          'Họ và tên',
+          'Giới tính',
+          'Tuổi',
+          'Địa chỉ',
+          'Số BHYT',
+          'Chẩn đoán (ICD chính)',
+          'Nơi gửi (Khoa)',
+          'Bác sĩ chỉ định (YL)',
+          'Tên DVKT',
+          'Kết quả (XML4)',
+          'Người thực hiện',
+          'Bác sĩ đọc kết quả',
+          'Thời gian TH',
+          'Thời gian KQ',
+          'Thời gian (KQ - TH)',
+        ];
+
+    ws.mergeCells(1, 1, 1, headers.length);
+    ws.getCell(1, 1).value =
+      code === '8_13_18'
+        ? `CHI TIẾT ${groupName.toUpperCase()} — ${periodLabel}`
+        : `CHI TIẾT NHÓM ${code}: ${groupName.toUpperCase()} — ${periodLabel}`;
+    ws.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: headerColorHex } };
+    ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getRow(1).height = 24;
+    ws.getRow(2).height = 8;
+
+    const hRow = ws.getRow(3);
+    hRow.height = 28;
+    headers.forEach((h, i) => {
+      const c = hRow.getCell(i + 1);
+      c.value = h;
+      c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+      c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      c.border = thinBorder;
+    });
+
+    let rowIdx = 4;
+    rows.forEach((d, idx) => {
+      const info = resolveRowDetails(d);
+      const r = ws.getRow(rowIdx++);
+      const bgHex = idx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
+      const vals: Array<ExcelJS.CellValue> = isPtttGroup
+        ? [
+            idx + 1,
+            d.hoTen,
+            info.gender,
+            info.gender === 'Nam' ? info.age : '',
+            info.gender === 'Nữ' ? info.age : '',
+            d.diaChi,
+            d.maTheBhyt,
+            info.diagBefore,
+            info.diagAfter,
+            info.bsChiDinhName,
+            d.tenHang,
+            d.tenHang,
+            formatPpVoCam(d.ppVoCam),
+            info.resultXml4,
+            d.maPttt || d.maPtttQt || '',
+            info.nguoiThucHienName,
+            info.bsDocKqName,
+            info.thTimeStr,
+            info.kqTimeStr,
+            info.durationStr,
+          ]
+        : [
+            idx + 1,
+            d.hoTen,
+            info.gender,
+            info.age,
+            d.diaChi,
+            d.maTheBhyt,
+            info.diagBefore,
+            d.maKhoa,
+            info.bsChiDinhName,
+            d.tenHang,
+            info.resultXml4,
+            info.nguoiThucHienName,
+            info.bsDocKqName,
+            info.thTimeStr,
+            info.kqTimeStr,
+            info.durationStr,
+          ];
+
+      const maxLen = Math.max(d.tenHang.length / 32, d.diaChi.length / 30, info.resultXml4.length / 32, 1);
+      r.height = Math.max(22, 10 + Math.ceil(maxLen) * 13);
+
+      const centerCols = isPtttGroup ? [0, 2, 3, 4, 12, 14, 17, 18, 19] : [0, 2, 3, 7, 13, 14, 15];
+      vals.forEach((v, i) => {
+        const c = r.getCell(i + 1);
+        c.value = v;
+        c.font = { name: 'Times New Roman', size: 10, bold: i === 1 };
+        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
+        c.border = thinBorder;
+        c.alignment = {
+          horizontal: centerCols.includes(i) ? 'center' : 'left',
+          vertical: 'middle',
+          wrapText: !centerCols.includes(i),
+        };
+      });
+    });
+
+    const lastDataRow = rowIdx - 1;
+    if (lastDataRow >= 4) {
+      ws.autoFilter = {
+        from: { row: 3, column: 1 },
+        to: { row: lastDataRow, column: headers.length },
+      };
+    }
+
+    const totalRow = ws.getRow(rowIdx++);
+    totalRow.height = 24;
+    ws.mergeCells(totalRow.number, 1, totalRow.number, headers.length);
+    const tc = totalRow.getCell(1);
+    tc.value =
+      code === '8_13_18'
+        ? `Tổng cộng ${groupName}: ${rows.length} lượt dịch vụ`
+        : `Tổng cộng nhóm ${code} (${groupName}): ${rows.length} lượt dịch vụ`;
+    tc.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
+    tc.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+    tc.alignment = { horizontal: 'center', vertical: 'middle' };
+    tc.border = thinBorder;
+
+    const fRow = rowIdx + 1;
+    ws.mergeCells(fRow, headers.length - 4, fRow, headers.length);
+    ws.getCell(fRow, headers.length - 4).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
+    ws.getCell(fRow, headers.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
+    ws.getCell(fRow, headers.length - 4).alignment = { horizontal: 'center' };
+
+    const widths = isPtttGroup
+      ? [6, 24, 9, 9, 9, 32, 18, 28, 28, 22, 34, 34, 16, 30, 14, 24, 22, 18, 18, 14]
+      : [6, 24, 9, 8, 32, 18, 28, 14, 22, 36, 32, 24, 22, 18, 18, 14];
+    widths.forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  }
+
+  const fileTag = hasMonthMatch
+    ? `T${monthKey.split('-')[1]}_${monthKey.split('-')[0]}`
+    : 'TatCa';
+  const fileName = `ChiTiet_Nhom_DVKT_${fileTag}_xuat_${realTime.fileStamp}.xlsx`;
+  const sheetNames = wb.worksheets.map(s => s.name);
+  return { wb, fileName, sheetNames };
+}
+
+export async function exportDvktGroupDetailWorkbook(params: {
+  patientDetails: PatientDetailRevenueRow[];
+  patients?: PatientXml1Info[];
+  xml4Records?: Xml4ClsRecord[];
+  staffDirectory: StaffDirectoryItem[];
+  monthKey?: string;
+}): Promise<void> {
+  const { wb, fileName } = buildDvktGroupDetailWorkbook(params);
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

@@ -31,6 +31,7 @@ import {
   RawDrugRecord,
   PatientXml1Info,
   PatientDetailRevenueRow,
+  Xml4ClsRecord,
   OfficeHoursConfig,
   DEFAULT_OFFICE_HOURS,
   StaffDirectoryItem,
@@ -56,6 +57,7 @@ import {
   exportStaffRevenueWorkbook,
   exportDrugReportWorkbook,
   exportPatientDetailRevenueWorkbook,
+  exportDvktGroupDetailWorkbook,
   formatMinutesAsHours,
   roundHours,
   formatRealDateTime,
@@ -145,6 +147,7 @@ export default function ChamCongModule() {
   const [drugRecords, setDrugRecords] = useState<RawDrugRecord[]>([]);
   const [patients, setPatients] = useState<PatientXml1Info[]>([]);
   const [patientDetails, setPatientDetails] = useState<PatientDetailRevenueRow[]>([]);
+  const [xml4Records, setXml4Records] = useState<Xml4ClsRecord[]>([]);
   const [loadedFiles, setLoadedFiles] = useState<
     Array<{
       name: string;
@@ -157,7 +160,7 @@ export default function ChamCongModule() {
   >([]);
   const [appendMode, setAppendMode] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [exportingKind, setExportingKind] = useState<'all' | 'attendance' | 'kpi' | 'drug' | 'patient' | null>(null);
+  const [exportingKind, setExportingKind] = useState<'all' | 'attendance' | 'kpi' | 'drug' | 'patient' | 'dvkt_groups' | null>(null);
   const [isExportingDvkt, setIsExportingDvkt] = useState<boolean>(false);
   const [isExportingRevenue, setIsExportingRevenue] = useState<boolean>(false);
   const [isExportingDrug, setIsExportingDrug] = useState<boolean>(false);
@@ -208,6 +211,7 @@ export default function ChamCongModule() {
       const incomingDrugs: RawDrugRecord[] = [];
       const incomingPatients: PatientXml1Info[] = [];
       const incomingPatientDetails: PatientDetailRevenueRow[] = [];
+      const incomingXml4: Xml4ClsRecord[] = [];
       const incomingMeta: Array<{
         name: string;
         rows: number;
@@ -225,6 +229,7 @@ export default function ChamCongModule() {
         incomingDrugs.push(...parsed.drugRecords);
         incomingPatients.push(...parsed.patients);
         incomingPatientDetails.push(...parsed.patientDetails);
+        incomingXml4.push(...parsed.xml4Records);
         const fileKind: 'XML3' | 'THUOC' | 'MIXED' =
           parsed.drugRecords.length > 0 && parsed.dvktRecords.length > 0
             ? 'MIXED'
@@ -312,6 +317,7 @@ export default function ChamCongModule() {
       setDrugRecords(nextDrugs);
       setPatients(nextPatients);
       setPatientDetails(nextPatientDetails);
+      setXml4Records(appendMode ? [...xml4Records, ...incomingXml4] : incomingXml4.length > 0 ? incomingXml4 : xml4Records);
       setLoadedFiles(nextFiles);
 
       const months = Array.from(new Set(nextEvents.map(e => e.monthKey))).sort();
@@ -359,6 +365,7 @@ export default function ChamCongModule() {
     setDrugRecords([]);
     setPatients([]);
     setPatientDetails([]);
+    setXml4Records([]);
     setLoadedFiles([]);
     setSelectedMonth('');
     setErrorMsg('');
@@ -687,6 +694,24 @@ export default function ChamCongModule() {
     }
   };
 
+  const handleExportDvktGroupDetails = async () => {
+    if (!patientDetails.some(d => d.loai === 'DVKT')) return;
+    setExportingKind('dvkt_groups');
+    try {
+      await exportDvktGroupDetailWorkbook({
+        patientDetails,
+        patients,
+        xml4Records,
+        staffDirectory,
+        monthKey: activeMonth || 'ALL',
+      });
+    } catch (err: any) {
+      alert(`Lỗi xuất Excel Chi tiết từng nhóm DVKT: ${err?.message || String(err)}`);
+    } finally {
+      setExportingKind(null);
+    }
+  };
+
   const handleExportDvktFiltered = async (overrideStaffCode?: string) => {
     if (dvktRecords.length === 0) return;
     setIsExportingDvkt(true);
@@ -969,6 +994,17 @@ export default function ChamCongModule() {
             >
               <Download className="w-3.5 h-3.5" />
               {exportingKind === 'patient' ? 'Đang xuất...' : '5. Tải Doanh thu chi tiết BN'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportDvktGroupDetails}
+              disabled={!patientDetails.some(d => d.loai === 'DVKT') || exportingKind !== null}
+              title="6. Tải riêng file Excel Chi tiết từng nhóm DVKT (mỗi nhóm 1 sheet: Xét nghiệm, CĐHA, TDCN, Công khám, Thủ thuật/Phẫu thuật... kèm Kết quả XML4, BS chỉ định, Người TH, BS đọc KQ, Thời gian TH/KQ & chênh lệch)"
+              className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              {exportingKind === 'dvkt_groups' ? 'Đang xuất...' : '6. Tải Chi tiết từng nhóm DVKT'}
             </button>
 
             {(events.length > 0 || drugRecords.length > 0 || patientDetails.length > 0) && (
