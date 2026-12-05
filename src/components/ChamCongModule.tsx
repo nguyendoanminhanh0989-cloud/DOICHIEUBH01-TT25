@@ -626,6 +626,7 @@ export default function ChamCongModule() {
         drugRecords,
         patientDetails,
         patients,
+        xml4Records,
         staffDirectory,
         monthKey: activeMonth,
         officeCfg,

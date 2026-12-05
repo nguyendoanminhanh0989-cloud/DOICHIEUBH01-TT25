@@ -3050,6 +3050,7 @@ export function buildChamCongWorkbook(params: {
   drugRecords?: RawDrugRecord[];
   patientDetails?: PatientDetailRevenueRow[];
   patients?: PatientXml1Info[];
+  xml4Records?: Xml4ClsRecord[];
   staffDirectory: StaffDirectoryItem[];
   monthKey: string; // YYYY-MM
   officeCfg: OfficeHoursConfig;
@@ -3062,6 +3063,7 @@ export function buildChamCongWorkbook(params: {
     drugRecords = [],
     patientDetails = [],
     patients = [],
+    xml4Records = [],
     staffDirectory,
     monthKey,
     officeCfg,
@@ -3809,6 +3811,20 @@ export function buildChamCongWorkbook(params: {
     );
   }
 
+  if (exportMode !== 'ATTENDANCE_ONLY' && patientDetails.some(d => d.loai === 'DVKT')) {
+    addDvktGroupDetailSheets({
+      wb,
+      patientDetails,
+      patients,
+      xml4Records,
+      staffDirectory,
+      monthKey,
+      realTime,
+      thinBorder,
+      prefixWithSheetIndex: true,
+    });
+  }
+
   const fileName =
     exportMode === 'ATTENDANCE_ONLY'
       ? `ChamCong_NhanVien_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`
@@ -3823,6 +3839,7 @@ export async function exportChamCongWorkbook(params: {
   drugRecords?: RawDrugRecord[];
   patientDetails?: PatientDetailRevenueRow[];
   patients?: PatientXml1Info[];
+  xml4Records?: Xml4ClsRecord[];
   staffDirectory: StaffDirectoryItem[];
   monthKey: string; // YYYY-MM
   officeCfg: OfficeHoursConfig;
@@ -6927,16 +6944,28 @@ const DVKT_GROUP_HEADER_COLORS: Record<string, string> = {
  * - Nhóm Thủ thuật (gộp Nhóm 8, 13, 18): mẫu Sổ Thủ thuật/Phẫu thuật + đầy đủ BS chỉ định, Kết quả XML4, BS đọc KQ, Thời gian TH/KQ & chênh lệch
  * - Các nhóm khác (1, 2, 3...): Họ và tên, Giới tính, Tuổi, Địa chỉ, Số BHYT, Chẩn đoán (ICD chính), Nơi gửi, BS chỉ định (YL), Tên DVKT, Kết quả (XML4), Người thực hiện, BS đọc kết quả, Thời gian TH, Thời gian KQ, Thời gian (KQ - TH)
  */
-export function buildDvktGroupDetailWorkbook(params: {
+function addDvktGroupDetailSheets(params: {
+  wb: ExcelJS.Workbook;
   patientDetails: PatientDetailRevenueRow[];
   patients?: PatientXml1Info[];
   xml4Records?: Xml4ClsRecord[];
   staffDirectory: StaffDirectoryItem[];
   monthKey?: string;
-}): { wb: ExcelJS.Workbook; fileName: string; sheetNames: string[] } {
-  const { patientDetails, patients = [], xml4Records = [], staffDirectory, monthKey = '' } = params;
-  const now = new Date();
-  const realTime = formatRealDateTime(now);
+  realTime: ReturnType<typeof formatRealDateTime>;
+  thinBorder: Partial<ExcelJS.Borders>;
+  prefixWithSheetIndex?: boolean;
+}): { hasMonthMatch: boolean } {
+  const {
+    wb,
+    patientDetails,
+    patients = [],
+    xml4Records = [],
+    staffDirectory,
+    monthKey = '',
+    realTime,
+    thinBorder,
+    prefixWithSheetIndex = false,
+  } = params;
 
   const dirByCchn = new Map<string, StaffDirectoryItem>();
   for (const item of staffDirectory) {
@@ -6979,17 +7008,7 @@ export function buildDvktGroupDetailWorkbook(params: {
     ? `THÁNG ${monthKey.split('-')[1]}/${monthKey.split('-')[0]}`
     : 'TẤT CẢ THÁNG';
 
-  const wb = new ExcelJS.Workbook();
-  wb.creator = 'Chi Tiet Nhom DVKT XML 3176/3556';
-  wb.created = now;
-
-  const thinBorder: Partial<ExcelJS.Borders> = {
-    top: { style: 'thin', color: { argb: 'CBD5E1' } },
-    left: { style: 'thin', color: { argb: 'CBD5E1' } },
-    bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
-    right: { style: 'thin', color: { argb: 'CBD5E1' } },
-  };
-  const usedSheetNames = new Set<string>();
+  const usedSheetNames = new Set<string>(wb.worksheets.map(s => s.name));
 
   for (const code of sortedGroupCodes) {
     const rows = [...(groupBuckets.get(code) || [])].sort((a, b) => {
@@ -7008,7 +7027,10 @@ export function buildDvktGroupDetailWorkbook(params: {
     const defaultSheetBase =
       DVKT_GROUP_SHEET_NAMES[code] ||
       `Nhom${code}_${stripDiacriticsUpper(groupName).replace(/\s+/g, '_')}`;
-    const sheetName = sanitizeSheetNameUnique(defaultSheetBase, usedSheetNames);
+    const baseName = prefixWithSheetIndex
+      ? `${wb.worksheets.length + 1}_${defaultSheetBase}`
+      : defaultSheetBase;
+    const sheetName = sanitizeSheetNameUnique(baseName, usedSheetNames);
     const headerColorHex = DVKT_GROUP_HEADER_COLORS[code] || '334155';
 
     const ws = wb.addWorksheet(sheetName, {
@@ -7105,10 +7127,7 @@ export function buildDvktGroupDetailWorkbook(params: {
         ];
 
     ws.mergeCells(1, 1, 1, headers.length);
-    ws.getCell(1, 1).value =
-      code === '8_13_18'
-        ? `CHI TIẾT ${groupName.toUpperCase()} — ${periodLabel}`
-        : `CHI TIẾT NHÓM ${code}: ${groupName.toUpperCase()} — ${periodLabel}`;
+    ws.getCell(1, 1).value = `SỔ ${groupName.toUpperCase()} — ${periodLabel}`;
     ws.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: headerColorHex } };
     ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(1).height = 24;
@@ -7222,6 +7241,48 @@ export function buildDvktGroupDetailWorkbook(params: {
       : [6, 24, 9, 8, 32, 18, 28, 14, 22, 36, 32, 24, 22, 18, 18, 14];
     widths.forEach((w, i) => (ws.getColumn(i + 1).width = w));
   }
+
+  return { hasMonthMatch };
+}
+
+/**
+ * Tạo Workbook Excel Chi tiết từng nhóm DVKT (mỗi nhóm 1 sheet):
+ * - Nhóm Thủ thuật (gộp Nhóm 8, 13, 18): mẫu Sổ Thủ thuật/Phẫu thuật + đầy đủ BS chỉ định, Kết quả XML4, BS đọc KQ, Thời gian TH/KQ & chênh lệch
+ * - Các nhóm khác (1, 2, 3...): Họ và tên, Giới tính, Tuổi, Địa chỉ, Số BHYT, Chẩn đoán (ICD chính), Nơi gửi, BS chỉ định (YL), Tên DVKT, Kết quả (XML4), Người thực hiện, BS đọc kết quả, Thời gian TH, Thời gian KQ, Thời gian (KQ - TH)
+ */
+export function buildDvktGroupDetailWorkbook(params: {
+  patientDetails: PatientDetailRevenueRow[];
+  patients?: PatientXml1Info[];
+  xml4Records?: Xml4ClsRecord[];
+  staffDirectory: StaffDirectoryItem[];
+  monthKey?: string;
+}): { wb: ExcelJS.Workbook; fileName: string; sheetNames: string[] } {
+  const { patientDetails, patients = [], xml4Records = [], staffDirectory, monthKey = '' } = params;
+  const now = new Date();
+  const realTime = formatRealDateTime(now);
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Chi Tiet Nhom DVKT XML 3176/3556';
+  wb.created = now;
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'CBD5E1' } },
+    left: { style: 'thin', color: { argb: 'CBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
+    right: { style: 'thin', color: { argb: 'CBD5E1' } },
+  };
+
+  const { hasMonthMatch } = addDvktGroupDetailSheets({
+    wb,
+    patientDetails,
+    patients,
+    xml4Records,
+    staffDirectory,
+    monthKey,
+    realTime,
+    thinBorder,
+    prefixWithSheetIndex: false,
+  });
 
   const fileTag = hasMonthMatch
     ? `T${monthKey.split('-')[1]}_${monthKey.split('-')[0]}`
