@@ -741,6 +741,23 @@ export function parseXml3DateTime(raw: unknown): {
     return buildParsedDate(Number(ymd[1]), Number(ymd[2]), Number(ymd[3]), Number(ymd[4]), Number(ymd[5]));
   }
 
+  if (digits.length === 8 && (digits.startsWith('19') || digits.startsWith('20'))) {
+    const year = Number(digits.slice(0, 4));
+    const month = Number(digits.slice(4, 6));
+    const day = Number(digits.slice(6, 8));
+    return buildParsedDate(year, month, day, 0, 0);
+  }
+
+  const dmyDateOnly = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmyDateOnly) {
+    return buildParsedDate(Number(dmyDateOnly[3]), Number(dmyDateOnly[2]), Number(dmyDateOnly[1]), 0, 0);
+  }
+
+  const ymdDateOnly = s.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
+  if (ymdDateOnly) {
+    return buildParsedDate(Number(ymdDateOnly[1]), Number(ymdDateOnly[2]), Number(ymdDateOnly[3]), 0, 0);
+  }
+
   return null;
 }
 
@@ -792,11 +809,12 @@ function parseMoneyNumber(raw: unknown): number {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
   const s = String(raw ?? '').trim();
   if (!s) return 0;
-  // Hỗ trợ cả định dạng 36500, 36500.5, 36,500.5 hoặc 36.500,5
-  let cleaned = s.replace(/\s+/g, '');
-  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(cleaned)) {
+  // Hỗ trợ cả định dạng 36500, -36500.5, 36,500.5 hoặc 36.500,5 (và bỏ ký hiệu tiền tệ nếu có)
+  let cleaned = s.replace(/\s+/g, '').replace(/[đ₫]/gi, '').replace(/vn[dđ]/gi, '');
+  if (!cleaned || cleaned === '-') return 0;
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(cleaned)) {
     cleaned = cleaned.replace(/\./g, '').replace(',', '.');
-  } else if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(cleaned)) {
+  } else if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(cleaned)) {
     cleaned = cleaned.replace(/,/g, '');
   } else {
     cleaned = cleaned.replace(',', '.');
@@ -807,6 +825,20 @@ function parseMoneyNumber(raw: unknown): number {
 
 function roundMoney2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+/**
+ * Chia đều một giá trị (tiền hoặc số lượng) cho `count` nhân viên sao cho tổng các phần chia
+ * KHỚP 100% giá trị gốc (phần dư làm tròn cộng vào người đầu tiên), tuyệt đối không cộng đúp.
+ */
+function splitValueEvenly(total: number, count: number): number[] {
+  const cleanTotal = roundMoney2(total);
+  if (count <= 1) return [cleanTotal];
+  const base = roundMoney2(Math.trunc((cleanTotal / count) * 100) / 100);
+  const first = roundMoney2(cleanTotal - base * (count - 1));
+  const out = new Array<number>(count).fill(base);
+  out[0] = first;
+  return out;
 }
 
 export function enrichPatientDetails(
@@ -875,10 +907,21 @@ export function extractAttendanceEventsFromRows(
     const tenDichVu = String(pickCol(row, ['TEN_DICH_VU', 'TEN_VAT_TU']) || '').trim();
     const maThuoc = String(pickCol(row, ['MA_THUOC']) || '').trim();
     const tenThuoc = String(pickCol(row, ['TEN_THUOC']) || '').trim();
+
+    // Bỏ qua các dòng Tổng cộng cuối sheet Excel (nếu không có MA_LK và nhãn là Tổng/Total)
+    if (!maLk) {
+      const labelCheck = `${maDichVu} ${tenDichVu} ${maThuoc} ${tenThuoc}`.trim();
+      if (/^(TỔNG(\s+CỘNG)?|CỘNG|TOTAL)\b/i.test(labelCheck)) {
+        skippedRows++;
+        continue;
+      }
+    }
+
     const isDrugRow = Boolean((maThuoc || tenThuoc) && !tenDichVu);
 
-    const soLuongRaw = parseMoneyNumber(pickCol(row, ['SO_LUONG']));
-    const soLuong = isDrugRow ? soLuongRaw : soLuongRaw > 0 ? soLuongRaw : 1;
+    const soLuongCell = pickCol(row, ['SO_LUONG']);
+    const hasSoLuong = String(soLuongCell).trim() !== '';
+    const soLuong = hasSoLuong ? parseMoneyNumber(soLuongCell) : isDrugRow ? 0 : 1;
     const donGiaBv = parseMoneyNumber(pickCol(row, ['DON_GIA_BV', 'DON_GIA']));
     const donGiaBh = parseMoneyNumber(pickCol(row, ['DON_GIA_BH', 'DON_GIA_BV', 'DON_GIA']));
     const ttBvCell = pickCol(row, ['THANH_TIEN_BV', 'THANH_TIEN']);
@@ -1011,32 +1054,40 @@ export function extractAttendanceEventsFromRows(
         maKhoa,
         sourceFile,
       });
-      if (doctors.length > 0 && refTimeForDoc) {
-        for (const code of doctors) {
-          drugRecords.push({
-            staffCode: code,
-            monthKey: refTimeForDoc.monthKey,
-            dateKey: refTimeForDoc.dateKey,
-            timeStr: refTimeForDoc.timeStr,
-            maLk,
-            maKhoa,
-            maNhom,
-            tenNhom,
-            maThuoc: maThuoc || '(Không mã)',
-            tenThuoc: tenThuoc || maThuoc || '(Không tên)',
-            donViTinh,
-            hamLuong,
-            dangBaoChe,
-            soLuong,
-            donGia: donGiaBh || donGiaBv,
-            thanhTienBv,
-            thanhTienBh,
-            tienBhtt,
-            tienBncct,
-            tienBntt,
-            sourceFile,
-          });
-        }
+      // Luôn ghi nhận đủ 100% số lượng & tiền vào drugRecords (kể cả dòng thiếu MA_BAC_SI hoặc thiếu ngày),
+      // và chia đều nếu 1 dòng có nhiều BS để tuyệt đối không cộng đúp tổng tiền.
+      const drugDoctors = doctors.length > 0 ? doctors : ['(Chưa có BS chỉ định)'];
+      const drugTime = refTimeForDoc || refTimeForPerf;
+      const dSlShares = splitValueEvenly(soLuong, drugDoctors.length);
+      const dBvShares = splitValueEvenly(thanhTienBv, drugDoctors.length);
+      const dBhShares = splitValueEvenly(thanhTienBh, drugDoctors.length);
+      const dBhttShares = splitValueEvenly(tienBhtt, drugDoctors.length);
+      const dBncctShares = splitValueEvenly(tienBncct, drugDoctors.length);
+      const dBnttShares = splitValueEvenly(tienBntt, drugDoctors.length);
+      for (let di = 0; di < drugDoctors.length; di++) {
+        drugRecords.push({
+          staffCode: drugDoctors[di],
+          monthKey: drugTime?.monthKey || '',
+          dateKey: drugTime?.dateKey || '',
+          timeStr: drugTime?.timeStr || '',
+          maLk,
+          maKhoa,
+          maNhom,
+          tenNhom,
+          maThuoc: maThuoc || '(Không mã)',
+          tenThuoc: tenThuoc || maThuoc || '(Không tên)',
+          donViTinh,
+          hamLuong,
+          dangBaoChe,
+          soLuong: dSlShares[di],
+          donGia: donGiaBh || donGiaBv,
+          thanhTienBv: dBvShares[di],
+          thanhTienBh: dBhShares[di],
+          tienBhtt: dBhttShares[di],
+          tienBncct: dBncctShares[di],
+          tienBntt: dBnttShares[di],
+          sourceFile,
+        });
       }
     } else if (maDichVu || tenDichVu) {
       const donViTinhDv = String(pickCol(row, ['DON_VI_TINH', 'DVT']) || '').trim() || 'Lần';
@@ -1090,56 +1141,71 @@ export function extractAttendanceEventsFromRows(
         maKhoa,
         sourceFile,
       });
-      // Ghi nhận đúng 1 bản ghi DVKT cho mỗi BS chỉ định và mỗi NV thực hiện (KHÔNG cộng đúp giữa TH_YL & KQ)
-      if (doctors.length > 0 && refTimeForDoc) {
-        for (const code of doctors) {
-          dvktRecords.push({
-            staffCode: code,
-            role: 'BS_CHI_DINH',
-            monthKey: refTimeForDoc.monthKey,
-            dateKey: refTimeForDoc.dateKey,
-            maLk,
-            maKhoa,
-            maNhom,
-            tenNhom,
-            maDichVu: maDichVu || '(Không mã)',
-            tenDichVu: tenDichVu || maDichVu || '(Không tên)',
-            soLuong,
-            donGiaBv,
-            donGiaBh,
-            thanhTienBv,
-            thanhTienBh,
-            tienBhtt,
-            tienBncct,
-            tienBntt,
-            sourceFile,
-          });
-        }
+      // Luôn ghi nhận đủ 100% số lượng & tiền cho cả 2 vai trò BS chỉ định và NV thực hiện:
+      // - Nếu dòng thiếu mã BS hoặc thiếu NV thực hiện -> gán '(Chưa có BS chỉ định)' / '(Chưa có NV thực hiện)' để không bị hụt tiền
+      // - Nếu 1 dòng có nhiều BS hoặc nhiều NV (VD: A;B) -> chia đều tiền & số lượng sao cho tổng = 100% giá trị gốc (không cộng đúp)
+      const docList = doctors.length > 0 ? doctors : ['(Chưa có BS chỉ định)'];
+      const docTime = refTimeForDoc || refTimeForPerf;
+      const docSlShares = splitValueEvenly(soLuong, docList.length);
+      const docBvShares = splitValueEvenly(thanhTienBv, docList.length);
+      const docBhShares = splitValueEvenly(thanhTienBh, docList.length);
+      const docBhttShares = splitValueEvenly(tienBhtt, docList.length);
+      const docBncctShares = splitValueEvenly(tienBncct, docList.length);
+      const docBnttShares = splitValueEvenly(tienBntt, docList.length);
+      for (let di = 0; di < docList.length; di++) {
+        dvktRecords.push({
+          staffCode: docList[di],
+          role: 'BS_CHI_DINH',
+          monthKey: docTime?.monthKey || '',
+          dateKey: docTime?.dateKey || '',
+          maLk,
+          maKhoa,
+          maNhom,
+          tenNhom,
+          maDichVu: maDichVu || '(Không mã)',
+          tenDichVu: tenDichVu || maDichVu || '(Không tên)',
+          soLuong: docSlShares[di],
+          donGiaBv,
+          donGiaBh,
+          thanhTienBv: docBvShares[di],
+          thanhTienBh: docBhShares[di],
+          tienBhtt: docBhttShares[di],
+          tienBncct: docBncctShares[di],
+          tienBntt: docBnttShares[di],
+          sourceFile,
+        });
       }
-      if (performers.length > 0 && refTimeForPerf) {
-        for (const code of performers) {
-          dvktRecords.push({
-            staffCode: code,
-            role: 'NV_THUC_HIEN',
-            monthKey: refTimeForPerf.monthKey,
-            dateKey: refTimeForPerf.dateKey,
-            maLk,
-            maKhoa,
-            maNhom,
-            tenNhom,
-            maDichVu: maDichVu || '(Không mã)',
-            tenDichVu: tenDichVu || maDichVu || '(Không tên)',
-            soLuong,
-            donGiaBv,
-            donGiaBh,
-            thanhTienBv,
-            thanhTienBh,
-            tienBhtt,
-            tienBncct,
-            tienBntt,
-            sourceFile,
-          });
-        }
+
+      const perfList = performers.length > 0 ? performers : ['(Chưa có NV thực hiện)'];
+      const perfTime = refTimeForPerf || refTimeForDoc;
+      const perfSlShares = splitValueEvenly(soLuong, perfList.length);
+      const perfBvShares = splitValueEvenly(thanhTienBv, perfList.length);
+      const perfBhShares = splitValueEvenly(thanhTienBh, perfList.length);
+      const perfBhttShares = splitValueEvenly(tienBhtt, perfList.length);
+      const perfBncctShares = splitValueEvenly(tienBncct, perfList.length);
+      const perfBnttShares = splitValueEvenly(tienBntt, perfList.length);
+      for (let pi = 0; pi < perfList.length; pi++) {
+        dvktRecords.push({
+          staffCode: perfList[pi],
+          role: 'NV_THUC_HIEN',
+          monthKey: perfTime?.monthKey || '',
+          dateKey: perfTime?.dateKey || '',
+          maLk,
+          maKhoa,
+          maNhom,
+          tenNhom,
+          maDichVu: maDichVu || '(Không mã)',
+          tenDichVu: tenDichVu || maDichVu || '(Không tên)',
+          soLuong: perfSlShares[pi],
+          donGiaBv,
+          donGiaBh,
+          thanhTienBv: perfBvShares[pi],
+          thanhTienBh: perfBhShares[pi],
+          tienBhtt: perfBhttShares[pi],
+          tienBncct: perfBncctShares[pi],
+          tienBntt: perfBnttShares[pi],
+          sourceFile,
+        });
       }
     }
 
@@ -1338,10 +1404,45 @@ export async function parseAttendanceFile(
   const patients: PatientXml1Info[] = [];
   const xml4Records: Xml4ClsRecord[] = [];
 
+  const EXACT_NUMERIC_COLS = new Set([
+    'SO_LUONG',
+    'DON_GIA',
+    'DON_GIA_BV',
+    'DON_GIA_BH',
+    'THANH_TIEN',
+    'THANH_TIEN_BV',
+    'THANH_TIEN_BH',
+    'T_BHTT',
+    'T_BNCCT',
+    'T_BNTT',
+    'T_TRANTT',
+    'MUC_HUONG',
+    'TYLE_TT',
+    'TYLE_TT_DV',
+    'TYLE_TT_BH',
+    'T_NGUONKHAC',
+    'T_NGUONKHAC_NSNN',
+    'T_NGUONKHAC_VTNN',
+    'T_NGUONKHAC_VTTN',
+    'T_NGUONKHAC_CL',
+  ]);
+
   for (const sheetName of wb.SheetNames) {
     const ws = wb.Sheets[sheetName];
     const jsonRows = XLSX.utils.sheet_to_json<Record<string, any>>(ws, { raw: false, defval: '' });
     if (jsonRows.length > 0) {
+      // Ghép giá trị số gốc (raw: true) cho các cột tiền/số lượng để tránh bị làm tròn/cắt thập phân theo format hiển thị Excel
+      const rawRows = XLSX.utils.sheet_to_json<Record<string, any>>(ws, { raw: true, defval: '' });
+      for (let i = 0; i < jsonRows.length; i++) {
+        const rawRow = rawRows[i];
+        if (!rawRow) continue;
+        const fmtRow = jsonRows[i];
+        for (const [k, v] of Object.entries(rawRow)) {
+          if (typeof v === 'number' && Number.isFinite(v) && EXACT_NUMERIC_COLS.has(normalizeHeaderKey(k))) {
+            fmtRow[k] = v;
+          }
+        }
+      }
       const sheetPatients = extractXml1PatientsFromRows(jsonRows, file.name);
       if (sheetPatients.length > 0) {
         patients.push(...sheetPatients);
@@ -1995,9 +2096,10 @@ export function computeDvktReport(
     if (key && !dirByCchn.has(key)) dirByCchn.set(key, item);
   }
 
+  const useMonth = monthFilter && monthFilter !== 'ALL' ? monthFilter : '';
   const baseForRoleAndMonth = dvktRecords.filter(r => {
     if (r.role !== role) return false;
-    if (monthFilter && r.monthKey !== monthFilter) return false;
+    if (useMonth && r.monthKey !== useMonth) return false;
     return true;
   });
 
@@ -3052,7 +3154,8 @@ export function buildChamCongWorkbook(params: {
   patients?: PatientXml1Info[];
   xml4Records?: Xml4ClsRecord[];
   staffDirectory: StaffDirectoryItem[];
-  monthKey: string; // YYYY-MM
+  monthKey: string; // YYYY-MM (cho các sheet Chấm công)
+  revenueMonthKey?: string; // 'ALL' hoặc YYYY-MM (cho các sheet DVKT, Thuốc, Doanh thu, Sổ nhóm)
   officeCfg: OfficeHoursConfig;
   includeZeroWorkStaff?: boolean;
   exportMode?: 'ALL' | 'ATTENDANCE_ONLY';
@@ -3066,10 +3169,19 @@ export function buildChamCongWorkbook(params: {
     xml4Records = [],
     staffDirectory,
     monthKey,
+    revenueMonthKey,
     officeCfg,
     includeZeroWorkStaff = false,
     exportMode = 'ALL',
   } = params;
+  const effectiveRevMonth = revenueMonthKey !== undefined ? revenueMonthKey : monthKey;
+  const isRevAllMonths = !effectiveRevMonth || effectiveRevMonth === 'ALL';
+  const [revYearNum, revMonthNum] = !isRevAllMonths
+    ? effectiveRevMonth.split('-').map(Number)
+    : [new Date().getFullYear(), new Date().getMonth() + 1];
+  const revPeriodLabel = isRevAllMonths
+    ? 'TẤT CẢ THÁNG'
+    : `THÁNG ${String(revMonthNum).padStart(2, '0')}/${revYearNum}`;
   const now = new Date();
   const realTime = formatRealDateTime(now);
 
@@ -3650,13 +3762,13 @@ export function buildChamCongWorkbook(params: {
 
   // SHEET 8 - 12: THỐNG KÊ SỐ LƯỢNG, NHÓM DVKT & TỔNG HỢP DOANH THU NV (chỉ xuất khi exportMode === 'ALL')
   if (exportMode !== 'ATTENDANCE_ONLY' && dvktRecords.length > 0) {
-    const dvktNv = computeDvktReport(dvktRecords, staffDirectory, 'NV_THUC_HIEN', monthKey || undefined);
-    const dvktBs = computeDvktReport(dvktRecords, staffDirectory, 'BS_CHI_DINH', monthKey || undefined);
+    const dvktNv = computeDvktReport(dvktRecords, staffDirectory, 'NV_THUC_HIEN', effectiveRevMonth || undefined);
+    const dvktBs = computeDvktReport(dvktRecords, staffDirectory, 'BS_CHI_DINH', effectiveRevMonth || undefined);
 
     addDvktReportSheet(
       wb,
       '8_DVKT_NV_ThucHien',
-      `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT THEO NHÂN VIÊN THỰC HIỆN — THÁNG ${mmPad}/${yearNum}`,
+      `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT THEO NHÂN VIÊN THỰC HIỆN — ${revPeriodLabel}`,
       `Phạm vi: NHÂN VIÊN THỰC HIỆN (NGUOI_THUC_HIEN)  •  Dùng nút lọc ở dòng tiêu đề để lọc BS/NV hoặc Nhóm DVKT  •  Xuất: ${realTime.fullDateTime}`,
       dvktNv,
       '6D28D9',
@@ -3667,7 +3779,7 @@ export function buildChamCongWorkbook(params: {
     addDvktReportSheet(
       wb,
       '9_DVKT_BS_ChiDinh',
-      `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT THEO BÁC SĨ CHỈ ĐỊNH — THÁNG ${mmPad}/${yearNum}`,
+      `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT THEO BÁC SĨ CHỈ ĐỊNH — ${revPeriodLabel}`,
       `Phạm vi: BÁC SĨ CHỈ ĐỊNH (MA_BAC_SI)  •  Dùng nút lọc ở dòng tiêu đề để lọc BS hoặc Nhóm DVKT  •  Xuất: ${realTime.fullDateTime}`,
       dvktBs,
       '1E40AF',
@@ -3678,7 +3790,7 @@ export function buildChamCongWorkbook(params: {
     addDvktGroupSummarySheet(
       wb,
       '10_TongHop_Nhom_NV',
-      `TỔNG HỢP TIỀN THEO NHÓM DVKT (NHÂN VIÊN THỰC HIỆN) — THÁNG ${mmPad}/${yearNum}`,
+      `TỔNG HỢP TIỀN THEO NHÓM DVKT (NHÂN VIÊN THỰC HIỆN) — ${revPeriodLabel}`,
       `Phạm vi: NHÂN VIÊN THỰC HIỆN theo từng nhóm DVKT  •  Hỗ trợ AutoFilter  •  Xuất: ${realTime.fullDateTime}`,
       dvktNv,
       'NV thực hiện',
@@ -3690,7 +3802,7 @@ export function buildChamCongWorkbook(params: {
     addDvktGroupSummarySheet(
       wb,
       '11_TongHop_Nhom_BS',
-      `TỔNG HỢP TIỀN THEO NHÓM DVKT (BÁC SĨ CHỈ ĐỊNH) — THÁNG ${mmPad}/${yearNum}`,
+      `TỔNG HỢP TIỀN THEO NHÓM DVKT (BÁC SĨ CHỈ ĐỊNH) — ${revPeriodLabel}`,
       `Phạm vi: BÁC SĨ CHỈ ĐỊNH theo từng nhóm DVKT  •  Hỗ trợ AutoFilter  •  Xuất: ${realTime.fullDateTime}`,
       dvktBs,
       'BS chỉ định',
@@ -3702,10 +3814,10 @@ export function buildChamCongWorkbook(params: {
     addDvktTypeSummarySheet(
       wb,
       '12_TongHop_Theo_DVKT',
-      `TỔNG HỢP SỐ LƯỢNG & DOANH THU TỪNG LOẠI DVKT — THÁNG ${mmPad}/${yearNum}`,
+      `TỔNG HỢP SỐ LƯỢNG & DOANH THU TỪNG LOẠI DVKT — ${revPeriodLabel}`,
       patientDetails,
       dvktRecords,
-      monthKey || undefined,
+      effectiveRevMonth || undefined,
       undefined,
       '0F766E',
       realTime,
@@ -3714,8 +3826,8 @@ export function buildChamCongWorkbook(params: {
   }
 
   if (exportMode !== 'ATTENDANCE_ONLY' && drugRecords.length > 0) {
-    const effectiveDrugMonth = resolveEffectiveDrugMonth(drugRecords, monthKey || undefined);
-    const drugPeriodNote = effectiveDrugMonth ? `Tháng ${mmPad}/${yearNum}` : 'Toàn bộ file Thuốc đã nạp';
+    const effectiveDrugMonth = resolveEffectiveDrugMonth(drugRecords, effectiveRevMonth || undefined);
+    const drugPeriodNote = effectiveDrugMonth ? revPeriodLabel : 'Toàn bộ file Thuốc đã nạp';
     const drugRep = computeDrugReport(drugRecords, staffDirectory, effectiveDrugMonth);
     const baseIdx = dvktRecords.length > 0 ? 13 : 8;
     addDrugDetailSheet(
@@ -3761,10 +3873,10 @@ export function buildChamCongWorkbook(params: {
   }
 
   if (exportMode !== 'ATTENDANCE_ONLY' && patientDetails.length > 0) {
-    const hasMonthMatch = Boolean(monthKey && monthKey !== 'ALL' && patientDetails.some(d => d.monthKey === monthKey));
-    const periodNote = hasMonthMatch ? `THÁNG ${mmPad}/${yearNum}` : 'TẤT CẢ THÁNG';
+    const hasMonthMatch = Boolean(effectiveRevMonth && effectiveRevMonth !== 'ALL' && patientDetails.some(d => d.monthKey === effectiveRevMonth));
+    const periodNote = hasMonthMatch ? revPeriodLabel : 'TẤT CẢ THÁNG';
     const enrichedDetails = enrichPatientDetails(patientDetails, patients).filter(d =>
-      hasMonthMatch ? d.monthKey === monthKey : true
+      hasMonthMatch ? d.monthKey === effectiveRevMonth : true
     );
     const sortedDetails = sortPatientDetails(enrichedDetails);
 
@@ -3795,14 +3907,14 @@ export function buildChamCongWorkbook(params: {
   }
 
   if (exportMode !== 'ATTENDANCE_ONLY' && (dvktRecords.length > 0 || drugRecords.length > 0)) {
-    const revenueReport = computeStaffRevenueReport(dvktRecords, staffDirectory, monthKey || undefined, {
+    const revenueReport = computeStaffRevenueReport(dvktRecords, staffDirectory, effectiveRevMonth || undefined, {
       drugRecords,
     });
     const revIdx = wb.worksheets.length + 1;
     addStaffRevenueSummarySheet(
       wb,
       `${revIdx}_TongHop_DoanhThu_NV`,
-      `BÁO CÁO TỔNG HỢP DOANH THU TỪNG NHÂN VIÊN — THÁNG ${mmPad}/${yearNum}`,
+      `BÁO CÁO TỔNG HỢP DOANH THU TỪNG NHÂN VIÊN — ${revPeriodLabel}`,
       `Mỗi nhân viên 1 hàng • Nguồn: ${dvktRecords.length > 0 && drugRecords.length > 0 ? 'XML3 DVKT + XML2 Thuốc' : dvktRecords.length > 0 ? 'XML3 DVKT' : 'XML2 Thuốc'} • Chỉ tính tiền • Xuất: ${realTime.fullDateTime}`,
       revenueReport,
       realTime,
@@ -3818,7 +3930,7 @@ export function buildChamCongWorkbook(params: {
       patients,
       xml4Records,
       staffDirectory,
-      monthKey,
+      monthKey: effectiveRevMonth,
       realTime,
       thinBorder,
       prefixWithSheetIndex: true,
@@ -3842,6 +3954,7 @@ export async function exportChamCongWorkbook(params: {
   xml4Records?: Xml4ClsRecord[];
   staffDirectory: StaffDirectoryItem[];
   monthKey: string; // YYYY-MM
+  revenueMonthKey?: string;
   officeCfg: OfficeHoursConfig;
   includeZeroWorkStaff?: boolean;
   exportMode?: 'ALL' | 'ATTENDANCE_ONLY';
@@ -3888,10 +4001,13 @@ export function buildDvktReportWorkbook(params: {
   } = params;
   const now = new Date();
   const realTime = formatRealDateTime(now);
-  const [yearNum, monthNum] = monthKey
+  const isAllMonths = !monthKey || monthKey === 'ALL';
+  const [yearNum, monthNum] = !isAllMonths
     ? monthKey.split('-').map(Number)
     : [now.getFullYear(), now.getMonth() + 1];
   const mmPad = String(monthNum).padStart(2, '0');
+  const periodLabel = isAllMonths ? 'TẤT CẢ THÁNG' : `THÁNG ${mmPad}/${yearNum}`;
+  const fileTag = isAllMonths ? 'TatCa' : `T${mmPad}_${yearNum}`;
 
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Bao Cao DVKT XML3 & Thuoc XML2';
@@ -3941,7 +4057,7 @@ export function buildDvktReportWorkbook(params: {
     addDvktReportSheet(
       wb,
       `${nextIdx++}_DVKT_NV_ThucHien`,
-      `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT — NHÂN VIÊN THỰC HIỆN — THÁNG ${mmPad}/${yearNum}`,
+      `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT — NHÂN VIÊN THỰC HIỆN — ${periodLabel}`,
       `${filterDesc}  •  Thời gian xuất: ${realTime.fullDateTime}`,
       dvktNv,
       '6D28D9',
@@ -3951,7 +4067,7 @@ export function buildDvktReportWorkbook(params: {
     addDvktGroupSummarySheet(
       wb,
       roleFilter === 'ALL' ? `${nextIdx++}_TongHop_Nhom_NV` : `${nextIdx++}_TongHop_TheoNhom`,
-      `TỔNG HỢP TIỀN THEO NHÓM DVKT — NHÂN VIÊN THỰC HIỆN — THÁNG ${mmPad}/${yearNum}`,
+      `TỔNG HỢP TIỀN THEO NHÓM DVKT — NHÂN VIÊN THỰC HIỆN — ${periodLabel}`,
       `${filterDesc}  •  Thời gian xuất: ${realTime.fullDateTime}`,
       dvktNv,
       'NV thực hiện',
@@ -3972,7 +4088,7 @@ export function buildDvktReportWorkbook(params: {
     addDvktReportSheet(
       wb,
       `${nextIdx++}_DVKT_BS_ChiDinh`,
-      `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT — BÁC SĨ CHỈ ĐỊNH — THÁNG ${mmPad}/${yearNum}`,
+      `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT — BÁC SĨ CHỈ ĐỊNH — ${periodLabel}`,
       `${filterDesc}  •  Thời gian xuất: ${realTime.fullDateTime}`,
       dvktBs,
       '1E40AF',
@@ -3982,7 +4098,7 @@ export function buildDvktReportWorkbook(params: {
     addDvktGroupSummarySheet(
       wb,
       roleFilter === 'ALL' ? `${nextIdx++}_TongHop_Nhom_BS` : `${nextIdx++}_TongHop_TheoNhom`,
-      `TỔNG HỢP TIỀN THEO NHÓM DVKT — BÁC SĨ CHỈ ĐỊNH — THÁNG ${mmPad}/${yearNum}`,
+      `TỔNG HỢP TIỀN THEO NHÓM DVKT — BÁC SĨ CHỈ ĐỊNH — ${periodLabel}`,
       `${filterDesc}  •  Thời gian xuất: ${realTime.fullDateTime}`,
       dvktBs,
       'BS chỉ định',
@@ -3996,7 +4112,7 @@ export function buildDvktReportWorkbook(params: {
     addDvktTypeSummarySheet(
       wb,
       `${nextIdx++}_TongHop_Theo_DVKT`,
-      `TỔNG HỢP SỐ LƯỢNG & DOANH THU TỪNG LOẠI DVKT — THÁNG ${mmPad}/${yearNum}`,
+      `TỔNG HỢP SỐ LƯỢNG & DOANH THU TỪNG LOẠI DVKT — ${periodLabel}`,
       patientDetails,
       dvktRecords,
       monthKey || undefined,
@@ -4010,7 +4126,7 @@ export function buildDvktReportWorkbook(params: {
   if (drugRecords.length > 0 && roleFilter !== 'NV_THUC_HIEN') {
     const effectiveDrugMonth = resolveEffectiveDrugMonth(drugRecords, monthKey || undefined);
     const drugPeriodLabel = effectiveDrugMonth
-      ? `THÁNG ${mmPad}/${yearNum}`
+      ? periodLabel
       : 'TOÀN BỘ FILE THUỐC';
     const drugRep = computeDrugReport(drugRecords, staffDirectory, effectiveDrugMonth, filterOpts);
     addDrugDetailSheet(
@@ -4076,7 +4192,7 @@ export function buildDvktReportWorkbook(params: {
     addStaffRevenueSummarySheet(
       wb,
       `${nextIdx++}_TongHop_DoanhThu_NV`,
-      `BÁO CÁO TỔNG HỢP DOANH THU TỪNG NHÂN VIÊN — THÁNG ${mmPad}/${yearNum}`,
+      `BÁO CÁO TỔNG HỢP DOANH THU TỪNG NHÂN VIÊN — ${periodLabel}`,
       `${filterDesc}  •  Nguồn: ${dvktRecords.length > 0 && drugRecords.length > 0 ? 'XML3 DVKT + XML2 Thuốc' : dvktRecords.length > 0 ? 'XML3 DVKT' : 'XML2 Thuốc'}  •  Thời gian xuất: ${realTime.fullDateTime}`,
       revenueReport,
       realTime,
@@ -4086,7 +4202,7 @@ export function buildDvktReportWorkbook(params: {
   }
 
   const prefix = hasCustomFilter ? 'BaoCao_DVKT_Loc' : 'KPI_DVKT_DoanhThu';
-  const fileName = `${prefix}_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
+  const fileName = `${prefix}_${fileTag}_xuat_${realTime.fileStamp}.xlsx`;
   const sheetNames = wb.worksheets.map(s => s.name);
   return { wb, fileName, sheetNames };
 }
@@ -4104,10 +4220,13 @@ export function buildStaffRevenueWorkbook(params: {
   const { dvktRecords, drugRecords = [], staffDirectory, monthKey, roleFilter = 'ALL' } = params;
   const now = new Date();
   const realTime = formatRealDateTime(now);
-  const [yearNum, monthNum] = monthKey
+  const isAllMonths = !monthKey || monthKey === 'ALL';
+  const [yearNum, monthNum] = !isAllMonths
     ? monthKey.split('-').map(Number)
     : [now.getFullYear(), now.getMonth() + 1];
   const mmPad = String(monthNum).padStart(2, '0');
+  const periodLabel = isAllMonths ? 'TẤT CẢ THÁNG' : `THÁNG ${mmPad}/${yearNum}`;
+  const fileTag = isAllMonths ? 'TatCa' : `T${mmPad}_${yearNum}`;
 
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Tong Hop Doanh Thu NV XML3 & XML2';
@@ -4129,7 +4248,7 @@ export function buildStaffRevenueWorkbook(params: {
   addStaffRevenueSummarySheet(
     wb,
     'TongHop_DoanhThu_NV',
-    `BÁO CÁO TỔNG HỢP DOANH THU TỪNG NHÂN VIÊN — THÁNG ${mmPad}/${yearNum}`,
+    `BÁO CÁO TỔNG HỢP DOANH THU TỪNG NHÂN VIÊN — ${periodLabel}`,
     `Mỗi nhân viên 1 hàng • Nguồn: ${dvktRecords.length > 0 && drugRecords.length > 0 ? 'XML3 DVKT + XML2 Thuốc' : dvktRecords.length > 0 ? 'XML3 DVKT' : 'XML2 Thuốc'} • Chỉ tính tiền • Xuất: ${realTime.fullDateTime}`,
     revenueReport,
     realTime,
@@ -4137,7 +4256,7 @@ export function buildStaffRevenueWorkbook(params: {
     roleFilter
   );
 
-  const fileName = `TongHop_DoanhThu_NV_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
+  const fileName = `TongHop_DoanhThu_NV_${fileTag}_xuat_${realTime.fileStamp}.xlsx`;
   const sheetNames = wb.worksheets.map(s => s.name);
   return { wb, fileName, sheetNames };
 }
