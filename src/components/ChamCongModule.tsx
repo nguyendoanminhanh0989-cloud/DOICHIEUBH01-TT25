@@ -1079,7 +1079,7 @@ export default function ChamCongModule() {
               type="button"
               onClick={handleExportPatientDetails}
               disabled={patientDetails.length === 0 || exportingKind !== null}
-              title="5. Tải riêng file Excel Doanh thu chi tiết Bệnh nhân (3 sheets: Chi tiết BN, Tổng hợp theo BN, Tổng hợp số lượng DVKT & Thuốc với ĐVT & đủ 5 cột tiền)"
+              title="5. Tải riêng file Excel Doanh thu chi tiết Bệnh nhân (4 sheets: Chi tiết BN, Tổng hợp theo BN, Tổng hợp DVKT & Thuốc, Tổng hợp chi phí KCB theo nhóm C79a/80a)"
               className="px-3 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
               <Download className="w-3.5 h-3.5" />
