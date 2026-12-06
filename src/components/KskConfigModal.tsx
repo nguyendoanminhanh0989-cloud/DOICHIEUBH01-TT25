@@ -1,8 +1,23 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Save, ShieldCheck, RotateCcw, Eye, EyeOff, KeyRound, ExternalLink } from 'lucide-react';
+import {
+  X,
+  Save,
+  ShieldCheck,
+  RotateCcw,
+  Eye,
+  EyeOff,
+  KeyRound,
+  ExternalLink,
+  PlugZap,
+  Loader2,
+  CheckCircle2,
+  AlertTriangle,
+  XCircle,
+} from 'lucide-react';
 import {
   EmrhubConfig,
+  EmrhubDiagnosticReport,
   EMRHUB_DEFAULT_BASE_URL,
   EMRHUB_DEFAULT_LOGIN_URL,
   EMRHUB_DEFAULT_PUSH_URL,
@@ -12,6 +27,7 @@ import {
   EMRHUB_DEFAULT_TXN_TYPE,
   EMRHUB_DEFAULT_MSG_TYPE,
   EMRHUB_DEFAULT_GUI_CONG_VNEID_MOI,
+  testEmrhubConfig,
 } from '../lib/emrhubService';
 
 export type KskConfig = EmrhubConfig;
@@ -44,8 +60,13 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
     privateKey: '',
   });
   const [showPassword, setShowPassword] = useState(false);
+  const [isTesting, setIsTesting] = useState(false);
+  const [diagReport, setDiagReport] = useState<EmrhubDiagnosticReport | null>(null);
 
   useEffect(() => {
+    if (!isOpen) return;
+    setShowPassword(false);
+    setDiagReport(null);
     const saved = localStorage.getItem('ksk_config');
     if (saved) {
       try {
@@ -84,27 +105,127 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
     }));
   };
 
+  type FieldWarning = { level: 'error' | 'warn'; text: string } | null;
+
+  const fieldWarnings = useMemo(() => {
+    const strip = (s?: string) =>
+      String(s || '')
+        .replace(/-----BEGIN [^-]+-----/g, '')
+        .replace(/-----END [^-]+-----/g, '')
+        .replace(/\s+/g, '');
+
+    const u = (config.username || '').trim();
+    const p = config.password || '';
+    const s = (config.senderId || '').trim();
+    const rawPub = config.publicKey || '';
+    const rawPriv = config.privateKey || '';
+    const pubBody = strip(rawPub);
+    const privBody = strip(rawPriv);
+
+    let username: FieldWarning = null;
+    if (!u) {
+      username = { level: 'error', text: 'Thiếu kskUsername.' };
+    } else if (/\s/.test(u)) {
+      username = { level: 'error', text: 'kskUsername không được chứa khoảng trắng.' };
+    } else if (!u.toLowerCase().endsWith('_api')) {
+      username = { level: 'warn', text: 'Thông thường kskUsername có đuôi "_api" (VD: 8934285069839_api).' };
+    }
+
+    let password: FieldWarning = null;
+    if (!p) {
+      password = { level: 'error', text: 'Thiếu kskPassword.' };
+    } else if (p.trim() !== p) {
+      password = { level: 'warn', text: 'Mật khẩu đang có khoảng trắng thừa ở đầu hoặc cuối.' };
+    }
+
+    let senderId: FieldWarning = null;
+    if (!s) {
+      senderId = { level: 'error', text: 'Thiếu kskSenderId.' };
+    } else if (/\s/.test(s)) {
+      senderId = { level: 'error', text: 'kskSenderId không được chứa khoảng trắng.' };
+    } else if (s.toLowerCase().endsWith('_api')) {
+      senderId = { level: 'warn', text: 'kskSenderId là Username chính, thường KHÔNG có đuôi "_api".' };
+    }
+
+    let publicKey: FieldWarning = null;
+    if (!pubBody) {
+      publicKey = { level: 'error', text: 'Thiếu kskPublicKey.' };
+    } else if (/BEGIN (RSA )?PRIVATE KEY/i.test(rawPub)) {
+      publicKey = { level: 'error', text: 'Đang dán nhầm Private Key vào ô Public Key.' };
+    } else if (!/-----BEGIN PUBLIC KEY-----/i.test(rawPub) || !/-----END PUBLIC KEY-----/i.test(rawPub)) {
+      publicKey = {
+        level: 'warn',
+        text: 'Thiếu khung -----BEGIN PUBLIC KEY----- ... -----END PUBLIC KEY-----.'
+      };
+    }
+
+    let privateKey: FieldWarning = null;
+    if (!privBody) {
+      privateKey = { level: 'error', text: 'Thiếu kskPrivateKey.' };
+    } else if (pubBody && pubBody === privBody) {
+      privateKey = {
+        level: 'error',
+        text: 'Ô kskPrivateKey đang bị dán TRÙNG với kskPublicKey! Cần dán đúng Private Key (chuỗi dài hơn) thì mới ký số đẩy hồ sơ được.'
+      };
+    } else if (/BEGIN PUBLIC KEY/i.test(rawPriv)) {
+      privateKey = {
+        level: 'error',
+        text: 'Chuỗi có tiêu đề PUBLIC KEY, không phải Private Key PKCS#8.'
+      };
+    } else if (/IDAQAB$/i.test(privBody)) {
+      privateKey = {
+        level: 'error',
+        text: 'Chuỗi kết thúc bằng IDAQAB là Public Key, không phải Private Key PKCS#8.'
+      };
+    } else if (/BEGIN RSA PRIVATE KEY/i.test(rawPriv)) {
+      privateKey = {
+        level: 'error',
+        text: 'Định dạng PKCS#1 (BEGIN RSA PRIVATE KEY) chưa hỗ trợ, cần PKCS#8 (BEGIN PRIVATE KEY).'
+      };
+    } else if (!/-----BEGIN PRIVATE KEY-----/i.test(rawPriv) || !/-----END PRIVATE KEY-----/i.test(rawPriv)) {
+      privateKey = {
+        level: 'warn',
+        text: 'Thiếu khung -----BEGIN PRIVATE KEY----- ... -----END PRIVATE KEY-----.'
+      };
+    }
+
+    return { username, password, senderId, publicKey, privateKey };
+  }, [config.username, config.password, config.senderId, config.publicKey, config.privateKey]);
+
+  const buildTrimmedConfig = (): KskConfig => ({
+    ...config,
+    apiUrl: (config.apiUrl || DEFAULT_SYSTEM_FIELDS.apiUrl).trim(),
+    loginUrl: (config.loginUrl || DEFAULT_SYSTEM_FIELDS.loginUrl).trim(),
+    pushUrl: (config.pushUrl || DEFAULT_SYSTEM_FIELDS.pushUrl).trim(),
+    version: (config.version || DEFAULT_SYSTEM_FIELDS.version).trim(),
+    serviceType: (config.serviceType || DEFAULT_SYSTEM_FIELDS.serviceType).trim(),
+    receiverId: (config.receiverId || DEFAULT_SYSTEM_FIELDS.receiverId).trim(),
+    txnType: (config.txnType || DEFAULT_SYSTEM_FIELDS.txnType).trim(),
+    msgType: (config.msgType || DEFAULT_SYSTEM_FIELDS.msgType).trim(),
+    guiCongVneidMoi: (config.guiCongVneidMoi || DEFAULT_SYSTEM_FIELDS.guiCongVneidMoi).trim(),
+    username: (config.username || '').trim(),
+    password: config.password || '',
+    senderId: (config.senderId || '').trim(),
+    publicKey: (config.publicKey || '').trim(),
+    privateKey: (config.privateKey || '').trim(),
+  });
+
   const handleSave = () => {
-    const trimmed: KskConfig = {
-      ...config,
-      apiUrl: (config.apiUrl || DEFAULT_SYSTEM_FIELDS.apiUrl).trim(),
-      loginUrl: (config.loginUrl || DEFAULT_SYSTEM_FIELDS.loginUrl).trim(),
-      pushUrl: (config.pushUrl || DEFAULT_SYSTEM_FIELDS.pushUrl).trim(),
-      version: (config.version || DEFAULT_SYSTEM_FIELDS.version).trim(),
-      serviceType: (config.serviceType || DEFAULT_SYSTEM_FIELDS.serviceType).trim(),
-      receiverId: (config.receiverId || DEFAULT_SYSTEM_FIELDS.receiverId).trim(),
-      txnType: (config.txnType || DEFAULT_SYSTEM_FIELDS.txnType).trim(),
-      msgType: (config.msgType || DEFAULT_SYSTEM_FIELDS.msgType).trim(),
-      guiCongVneidMoi: (config.guiCongVneidMoi || DEFAULT_SYSTEM_FIELDS.guiCongVneidMoi).trim(),
-      username: (config.username || '').trim(),
-      password: config.password || '',
-      senderId: (config.senderId || '').trim(),
-      publicKey: (config.publicKey || '').trim(),
-      privateKey: (config.privateKey || '').trim(),
-    };
+    const trimmed = buildTrimmedConfig();
     localStorage.setItem('ksk_config', JSON.stringify(trimmed));
     onSave(trimmed);
     onClose();
+  };
+
+  const handleTestConnection = async () => {
+    setIsTesting(true);
+    setDiagReport(null);
+    try {
+      const report = await testEmrhubConfig(buildTrimmedConfig());
+      setDiagReport(report);
+    } finally {
+      setIsTesting(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -179,10 +300,27 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                     autoComplete="off"
                     value={config.username}
                     onChange={e => setConfig({ ...config, username: e.target.value })}
-                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className={`w-full px-3 py-2 bg-white rounded-lg text-sm font-mono focus:outline-none focus:ring-2 ${
+                      fieldWarnings.username?.level === 'error'
+                        ? 'border-2 border-rose-400 focus:ring-rose-500'
+                        : fieldWarnings.username?.level === 'warn'
+                        ? 'border-2 border-amber-400 focus:ring-amber-500'
+                        : 'border border-emerald-300 focus:ring-emerald-500'
+                    }`}
                     placeholder="Nhập Username API cổng KSK toàn dân"
                   />
-                  <p className="text-[11px] text-slate-500 mt-1">Nhập Username API của cổng KSK toàn dân</p>
+                  {fieldWarnings.username ? (
+                    <p
+                      className={`text-[11px] font-bold mt-1 flex items-start gap-1 ${
+                        fieldWarnings.username.level === 'error' ? 'text-rose-700' : 'text-amber-700'
+                      }`}
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{fieldWarnings.username.text}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500 mt-1">Nhập Username API của cổng KSK toàn dân</p>
+                  )}
                 </div>
 
                 <div>
@@ -196,19 +334,37 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                       autoComplete="new-password"
                       value={config.password || ''}
                       onChange={e => setConfig({ ...config, password: e.target.value })}
-                      className="w-full pl-3 pr-9 py-2 bg-white border border-emerald-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className={`w-full pl-3 pr-16 py-2 bg-white rounded-lg text-sm font-mono focus:outline-none focus:ring-2 ${
+                        fieldWarnings.password?.level === 'error'
+                          ? 'border-2 border-rose-400 focus:ring-rose-500'
+                          : fieldWarnings.password?.level === 'warn'
+                          ? 'border-2 border-amber-400 focus:ring-amber-500'
+                          : 'border border-emerald-300 focus:ring-emerald-500'
+                      }`}
                       placeholder="Nhập Password API cổng KSK"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(v => !v)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold cursor-pointer"
                       title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
                     >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      <span>{showPassword ? 'Ẩn' : 'Hiện'}</span>
                     </button>
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-1">Nhập Password API của cổng KSK toàn dân</p>
+                  {fieldWarnings.password ? (
+                    <p
+                      className={`text-[11px] font-bold mt-1 flex items-start gap-1 ${
+                        fieldWarnings.password.level === 'error' ? 'text-rose-700' : 'text-amber-700'
+                      }`}
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{fieldWarnings.password.text}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500 mt-1">Nhập Password API của cổng KSK toàn dân</p>
+                  )}
                 </div>
 
                 <div>
@@ -221,10 +377,27 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                     autoComplete="off"
                     value={config.senderId}
                     onChange={e => setConfig({ ...config, senderId: e.target.value })}
-                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className={`w-full px-3 py-2 bg-white rounded-lg text-sm font-mono focus:outline-none focus:ring-2 ${
+                      fieldWarnings.senderId?.level === 'error'
+                        ? 'border-2 border-rose-400 focus:ring-rose-500'
+                        : fieldWarnings.senderId?.level === 'warn'
+                        ? 'border-2 border-amber-400 focus:ring-amber-500'
+                        : 'border border-emerald-300 focus:ring-emerald-500'
+                    }`}
                     placeholder="Nhập Username chính cổng KSK toàn dân"
                   />
-                  <p className="text-[11px] text-slate-500 mt-1">Nhập Username chính của cổng KSK toàn dân</p>
+                  {fieldWarnings.senderId ? (
+                    <p
+                      className={`text-[11px] font-bold mt-1 flex items-start gap-1 ${
+                        fieldWarnings.senderId.level === 'error' ? 'text-rose-700' : 'text-amber-700'
+                      }`}
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{fieldWarnings.senderId.text}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500 mt-1">Nhập Username chính của cổng KSK toàn dân</p>
+                  )}
                 </div>
               </div>
 
@@ -237,14 +410,31 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                   <textarea
                     value={config.publicKey || ''}
                     onChange={e => setConfig({ ...config, publicKey: e.target.value })}
-                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg text-xs font-mono h-28 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className={`w-full px-3 py-2 bg-white rounded-lg text-xs font-mono h-28 focus:outline-none focus:ring-2 ${
+                      fieldWarnings.publicKey?.level === 'error'
+                        ? 'border-2 border-rose-400 focus:ring-rose-500'
+                        : fieldWarnings.publicKey?.level === 'warn'
+                        ? 'border-2 border-amber-400 focus:ring-amber-500'
+                        : 'border border-emerald-300 focus:ring-emerald-500'
+                    }`}
                     placeholder={'-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----'}
                   />
-                  <p className="text-[11px] text-amber-800 font-medium mt-1">
-                    Sao chép Public Key trên <b>https://admin.emrhub.vn/profile</b>. Giữ nguyên{' '}
-                    <code className="bg-amber-100 px-1 rounded">-----BEGIN PUBLIC KEY-----</code> và{' '}
-                    <code className="bg-amber-100 px-1 rounded">-----END PUBLIC KEY-----</code>.
-                  </p>
+                  {fieldWarnings.publicKey ? (
+                    <p
+                      className={`text-[11px] font-bold mt-1 flex items-start gap-1 ${
+                        fieldWarnings.publicKey.level === 'error' ? 'text-rose-700' : 'text-amber-700'
+                      }`}
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{fieldWarnings.publicKey.text}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-amber-800 font-medium mt-1">
+                      Sao chép Public Key trên <b>https://admin.emrhub.vn/profile</b>. Giữ nguyên{' '}
+                      <code className="bg-amber-100 px-1 rounded">-----BEGIN PUBLIC KEY-----</code> và{' '}
+                      <code className="bg-amber-100 px-1 rounded">-----END PUBLIC KEY-----</code>.
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -255,14 +445,31 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                   <textarea
                     value={config.privateKey}
                     onChange={e => setConfig({ ...config, privateKey: e.target.value })}
-                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg text-xs font-mono h-28 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className={`w-full px-3 py-2 bg-white rounded-lg text-xs font-mono h-28 focus:outline-none focus:ring-2 ${
+                      fieldWarnings.privateKey?.level === 'error'
+                        ? 'border-2 border-rose-400 focus:ring-rose-500'
+                        : fieldWarnings.privateKey?.level === 'warn'
+                        ? 'border-2 border-amber-400 focus:ring-amber-500'
+                        : 'border border-emerald-300 focus:ring-emerald-500'
+                    }`}
                     placeholder={'-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----'}
                   />
-                  <p className="text-[11px] text-amber-800 font-medium mt-1">
-                    Sao chép Private Key trên <b>https://admin.emrhub.vn/profile</b>. Giữ nguyên{' '}
-                    <code className="bg-amber-100 px-1 rounded">-----BEGIN PRIVATE KEY-----</code> và{' '}
-                    <code className="bg-amber-100 px-1 rounded">-----END PRIVATE KEY-----</code>.
-                  </p>
+                  {fieldWarnings.privateKey ? (
+                    <p
+                      className={`text-[11px] font-bold mt-1 flex items-start gap-1 ${
+                        fieldWarnings.privateKey.level === 'error' ? 'text-rose-700' : 'text-amber-700'
+                      }`}
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{fieldWarnings.privateKey.text}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-amber-800 font-medium mt-1">
+                      Sao chép Private Key trên <b>https://admin.emrhub.vn/profile</b>. Giữ nguyên{' '}
+                      <code className="bg-amber-100 px-1 rounded">-----BEGIN PRIVATE KEY-----</code> và{' '}
+                      <code className="bg-amber-100 px-1 rounded">-----END PRIVATE KEY-----</code>.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -396,22 +603,100 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                 </div>
               </div>
             </div>
+
+            {/* PHẦN 3: KẾT QUẢ KIỂM TRA KẾT NỐI & RÀ SOÁT LỖI */}
+            {diagReport && (
+              <div
+                className={`rounded-xl border-2 p-4 space-y-2.5 ${
+                  diagReport.hasError
+                    ? 'border-rose-300 bg-rose-50/50'
+                    : diagReport.hasWarning
+                      ? 'border-amber-300 bg-amber-50/50'
+                      : 'border-emerald-300 bg-emerald-50/50'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2">
+                  <div className="flex items-center gap-2">
+                    {diagReport.hasError ? (
+                      <XCircle className="w-4 h-4 text-rose-600" />
+                    ) : diagReport.hasWarning ? (
+                      <AlertTriangle className="w-4 h-4 text-amber-600" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    )}
+                    <span className="text-xs font-extrabold uppercase text-slate-800">
+                      {diagReport.hasError
+                        ? 'Phát hiện lỗi cấu hình / kết nối'
+                        : diagReport.hasWarning
+                          ? 'Kết nối được nhưng có cảnh báo cần lưu ý'
+                          : 'Tất cả 5 bước kiểm tra đều ĐẠT — Sẵn sàng đẩy hồ sơ'}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-mono font-bold text-slate-500">
+                    {diagReport.durationMs} ms
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {diagReport.items.map(item => (
+                    <div
+                      key={item.id}
+                      className="flex items-start gap-2 rounded-lg bg-white/90 border border-slate-200 px-3 py-2 text-xs"
+                    >
+                      {item.status === 'ok' ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      ) : item.status === 'warn' ? (
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-slate-800">{item.label}</div>
+                        <div
+                          className={`mt-0.5 leading-snug ${
+                            item.status === 'error'
+                              ? 'text-rose-700 font-semibold'
+                              : item.status === 'warn'
+                                ? 'text-amber-800 font-medium'
+                                : 'text-slate-600'
+                          }`}
+                        >
+                          {item.detail}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
-          <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-3 mt-auto">
+          <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-3 mt-auto">
             <button
-              onClick={onClose}
-              className="px-5 py-2 text-sm font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-all cursor-pointer"
+              type="button"
+              onClick={handleTestConnection}
+              disabled={isTesting}
+              className="px-4 py-2 text-sm font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-300 rounded-xl transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              title="Kiểm tra nhanh 5 bước: tài khoản, Public/Private Key, khớp cặp khóa và đăng nhập thử lên cổng EMRHUB"
             >
-              Hủy bỏ
+              {isTesting ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlugZap className="w-4 h-4" />}
+              {isTesting ? 'Đang kiểm tra...' : 'Kiểm tra kết nối & Rà soát lỗi'}
             </button>
-            <button
-              onClick={handleSave}
-              className="px-5 py-2 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-all shadow-sm shadow-emerald-200 flex items-center gap-2 cursor-pointer"
-            >
-              <Save className="w-4 h-4" />
-              Lưu cấu hình
-            </button>
+
+            <div className="flex items-center gap-3">
+              <button
+                onClick={onClose}
+                className="px-5 py-2 text-sm font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-all cursor-pointer"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                onClick={handleSave}
+                className="px-5 py-2 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-all shadow-sm shadow-emerald-200 flex items-center gap-2 cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                Lưu cấu hình
+              </button>
+            </div>
           </div>
         </motion.div>
       </div>

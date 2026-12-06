@@ -132,10 +132,27 @@ async function importPrivateKey(pem: string): Promise<CryptoKey> {
   if (/BEGIN RSA PRIVATE KEY/.test(pem)) {
     throw new Error('Private Key định dạng PKCS#1 (BEGIN RSA PRIVATE KEY) chưa được hỗ trợ. Hãy chuyển sang PKCS#8 (BEGIN PRIVATE KEY).');
   }
-  const b64 = pem.replace(/-----BEGIN [^-]+-----/g, '').replace(/-----END [^-]+-----/g, '').replace(/\s+/g, '');
+  const b64 = stripPemBody(pem);
   if (!b64) throw new Error('Chưa cấu hình Private Key để ký số.');
   const der = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
   return crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+}
+
+function stripPemBody(pem: string): string {
+  return String(pem || '')
+    .replace(/-----BEGIN [^-]+-----/g, '')
+    .replace(/-----END [^-]+-----/g, '')
+    .replace(/\s+/g, '');
+}
+
+async function importPublicKey(pem: string): Promise<CryptoKey> {
+  if (/BEGIN (RSA )?PRIVATE KEY/.test(pem)) {
+    throw new Error('Chuỗi này là PRIVATE KEY, không phải Public Key (SPKI).');
+  }
+  const b64 = stripPemBody(pem);
+  if (!b64) throw new Error('Chưa cấu hình Public Key.');
+  const der = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  return crypto.subtle.importKey('spki', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
 }
 
 /** Ký chuỗi compare_data = header_sha.data_sha */
@@ -280,4 +297,257 @@ export async function pushKskXml(
     }
   }
   throw new Error(`Không kết nối được Cổng EMRHUB: ${lastErr?.message || lastErr}`);
+}
+
+export type EmrhubCheckStatus = 'ok' | 'warn' | 'error';
+
+export interface EmrhubDiagnosticItem {
+  id: 'fields' | 'publicKey' | 'privateKey' | 'keyPair' | 'login';
+  label: string;
+  status: EmrhubCheckStatus;
+  detail: string;
+}
+
+export interface EmrhubDiagnosticReport {
+  overallOk: boolean;
+  hasError: boolean;
+  hasWarning: boolean;
+  durationMs: number;
+  items: EmrhubDiagnosticItem[];
+}
+
+/**
+ * Chẩn đoán toàn diện cấu hình & kết nối Cổng EMRHUB (không đẩy hồ sơ thật):
+ * 1. Kiểm tra đủ 5 trường bắt buộc + quy ước Username/SenderId/URL
+ * 2. Kiểm tra định dạng kskPublicKey (SPKI)
+ * 3. Kiểm tra định dạng kskPrivateKey (PKCS#8) & phát hiện dán nhầm/dán trùng Public Key
+ * 4. Ký thử & đối chiếu khớp cặp khóa Private <-> Public (RSASSA-PKCS1-v1_5 SHA-256)
+ * 5. Gọi API đăng nhập thật (POST /api/auth/login) kiểm tra username/password & kết nối mạng
+ */
+export async function testEmrhubConfig(cfg: EmrhubConfig): Promise<EmrhubDiagnosticReport> {
+  const startedAt = Date.now();
+  const items: EmrhubDiagnosticItem[] = [];
+
+  const username = (cfg.username || '').trim();
+  const password = cfg.password || '';
+  const senderId = (cfg.senderId || '').trim();
+  const publicKeyPem = (cfg.publicKey || '').trim();
+  const privateKeyPem = (cfg.privateKey || '').trim();
+  const apiUrl = normalizeBaseUrl(cfg.apiUrl);
+
+  // 1. Kiểm tra các trường cơ bản
+  const missing: string[] = [];
+  if (!username) missing.push('kskUsername');
+  if (!password) missing.push('kskPassword');
+  if (!senderId) missing.push('kskSenderId');
+  if (!privateKeyPem) missing.push('kskPrivateKey');
+
+  if (missing.length > 0) {
+    items.push({
+      id: 'fields',
+      label: '1. Thông tin tài khoản & đường dẫn',
+      status: 'error',
+      detail: `Thiếu trường bắt buộc: ${missing.join(', ')}.`,
+    });
+  } else {
+    const hints: string[] = [];
+    if (!username.toLowerCase().endsWith('_api')) {
+      hints.push('kskUsername thường có hậu tố "_api" (VD: 8934285069839_api)');
+    }
+    if (senderId.toLowerCase().endsWith('_api')) {
+      hints.push('kskSenderId là Username chính (không có "_api")');
+    }
+    if (!publicKeyPem) {
+      hints.push('Chưa nhập kskPublicKey nên không kiểm tra đối chiếu được cặp khóa');
+    }
+    const envLabel = apiUrl.includes('sandbox') ? 'Sandbox' : 'Production (Chính thức)';
+    items.push({
+      id: 'fields',
+      label: '1. Thông tin tài khoản & đường dẫn',
+      status: hints.length > 0 ? 'warn' : 'ok',
+      detail:
+        hints.length > 0
+          ? `Đủ trường chính (${envLabel} • ${apiUrl}). Lưu ý: ${hints.join('; ')}.`
+          : `Hợp lệ (${envLabel} • ${apiUrl} • sender_id: ${senderId}).`,
+    });
+  }
+
+  // 2. Kiểm tra kskPublicKey
+  let parsedPublicKey: CryptoKey | null = null;
+  if (!publicKeyPem) {
+    items.push({
+      id: 'publicKey',
+      label: '2. Khóa công khai (kskPublicKey)',
+      status: 'warn',
+      detail: 'Đang bỏ trống kskPublicKey (cần nhập để kiểm tra khớp cặp với Private Key).',
+    });
+  } else {
+    try {
+      parsedPublicKey = await importPublicKey(publicKeyPem);
+      const hasPemWrap = /-----BEGIN PUBLIC KEY-----/.test(publicKeyPem) && /-----END PUBLIC KEY-----/.test(publicKeyPem);
+      items.push({
+        id: 'publicKey',
+        label: '2. Khóa công khai (kskPublicKey)',
+        status: hasPemWrap ? 'ok' : 'warn',
+        detail: hasPemWrap
+          ? 'Định dạng RSA Public Key (SPKI) hợp lệ.'
+          : 'Giải mã được khóa công khai nhưng thiếu dòng -----BEGIN PUBLIC KEY----- / -----END PUBLIC KEY----- (nên giữ nguyên khung PEM).',
+      });
+    } catch (err: any) {
+      items.push({
+        id: 'publicKey',
+        label: '2. Khóa công khai (kskPublicKey)',
+        status: 'error',
+        detail: `kskPublicKey không hợp lệ: ${err?.message || String(err)}`,
+      });
+    }
+  }
+
+  // 3. Kiểm tra kskPrivateKey
+  let parsedPrivateKey: CryptoKey | null = null;
+  const pubBody = stripPemBody(publicKeyPem);
+  const privBody = stripPemBody(privateKeyPem);
+
+  if (!privateKeyPem) {
+    items.push({
+      id: 'privateKey',
+      label: '3. Khóa bí mật (kskPrivateKey)',
+      status: 'error',
+      detail: 'Chưa nhập kskPrivateKey (PKCS#8) để ký số gói tin gửi EMRHUB.',
+    });
+  } else if (pubBody && privBody && pubBody === privBody) {
+    items.push({
+      id: 'privateKey',
+      label: '3. Khóa bí mật (kskPrivateKey)',
+      status: 'error',
+      detail: 'Ô kskPrivateKey đang bị dán TRÙNG với kskPublicKey! Hãy vào admin.emrhub.vn/profile sao chép đúng Private Key (chuỗi dài hơn, bắt đầu bằng -----BEGIN PRIVATE KEY-----).',
+    });
+  } else if (/-----BEGIN PUBLIC KEY-----/i.test(privateKeyPem)) {
+    items.push({
+      id: 'privateKey',
+      label: '3. Khóa bí mật (kskPrivateKey)',
+      status: 'error',
+      detail: 'Chuỗi trong ô kskPrivateKey đang có tiêu đề PUBLIC KEY, không phải Private Key PKCS#8!',
+    });
+  } else {
+    try {
+      parsedPrivateKey = await importPrivateKey(privateKeyPem);
+      const hasPemWrap = /-----BEGIN PRIVATE KEY-----/.test(privateKeyPem) && /-----END PRIVATE KEY-----/.test(privateKeyPem);
+      items.push({
+        id: 'privateKey',
+        label: '3. Khóa bí mật (kskPrivateKey)',
+        status: hasPemWrap ? 'ok' : 'warn',
+        detail: hasPemWrap
+          ? 'Định dạng RSA Private Key (PKCS#8) hợp lệ.'
+          : 'Giải mã được Private Key nhưng thiếu dòng -----BEGIN PRIVATE KEY----- / -----END PRIVATE KEY----- (nên giữ nguyên khung PEM).',
+      });
+    } catch (err: any) {
+      // Kiểm tra xem có phải người dùng dán nhầm Public Key (kể cả khi thiếu BEGIN/END) vào ô Private Key hay không
+      let isActuallyPublicKey = false;
+      try {
+        await importPublicKey(privateKeyPem);
+        isActuallyPublicKey = true;
+      } catch {}
+
+      items.push({
+        id: 'privateKey',
+        label: '3. Khóa bí mật (kskPrivateKey)',
+        status: 'error',
+        detail: isActuallyPublicKey
+          ? 'Chuỗi trong ô kskPrivateKey thực chất là PUBLIC KEY (SPKI), không phải Private Key PKCS#8! Hãy thay bằng Private Key.'
+          : `kskPrivateKey không hợp lệ: ${err?.message || String(err)}`,
+      });
+    }
+  }
+
+  // 4. Ký thử & đối chiếu khớp cặp khóa
+  if (!parsedPrivateKey) {
+    items.push({
+      id: 'keyPair',
+      label: '4. Ký thử & khớp cặp khóa (RSA-SHA256)',
+      status: 'error',
+      detail: 'Không thể ký thử vì kskPrivateKey chưa hợp lệ.',
+    });
+  } else {
+    try {
+      const sampleBytes = new TextEncoder().encode('EMRHUB_DIAGNOSTIC_SAMPLE');
+      const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', parsedPrivateKey, sampleBytes);
+      if (parsedPublicKey) {
+        const matched = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', parsedPublicKey, sig, sampleBytes);
+        items.push({
+          id: 'keyPair',
+          label: '4. Ký thử & khớp cặp khóa (RSA-SHA256)',
+          status: matched ? 'ok' : 'error',
+          detail: matched
+            ? 'Ký thử thành công và xác thực khớp 100% với kskPublicKey.'
+            : 'kskPrivateKey ký được nhưng KHÔNG KHỚP với kskPublicKey! Hai khóa không thuộc cùng một cặp.',
+        });
+      } else {
+        items.push({
+          id: 'keyPair',
+          label: '4. Ký thử & khớp cặp khóa (RSA-SHA256)',
+          status: 'warn',
+          detail: 'kskPrivateKey ký thử thành công, nhưng chưa có kskPublicKey hợp lệ để đối chiếu khớp cặp.',
+        });
+      }
+    } catch (err: any) {
+      items.push({
+        id: 'keyPair',
+        label: '4. Ký thử & khớp cặp khóa (RSA-SHA256)',
+        status: 'error',
+        detail: `Lỗi ký thử RSA-SHA256: ${err?.message || String(err)}`,
+      });
+    }
+  }
+
+  // 5. Gọi API đăng nhập thật lên EMRHUB
+  if (!username || !password) {
+    items.push({
+      id: 'login',
+      label: '5. Kết nối & Đăng nhập Cổng EMRHUB',
+      status: 'error',
+      detail: 'Chưa thể thử đăng nhập vì thiếu kskUsername hoặc kskPassword.',
+    });
+  } else {
+    try {
+      const t0 = Date.now();
+      const token = await emrhubLogin(cfg, true);
+      const loginMs = Date.now() - t0;
+      const expiresSec = tokenCache ? Math.max(0, Math.round((tokenCache.expiresAt - Date.now()) / 1000)) : 3600;
+      items.push({
+        id: 'login',
+        label: '5. Kết nối & Đăng nhập Cổng EMRHUB',
+        status: 'ok',
+        detail: `Đăng nhập thành công (${loginMs} ms) • Đã nhận JWT Token (hiệu lực ~${Math.round(expiresSec / 60)} phút, độ dài ${token.length} ký tự).`,
+      });
+    } catch (err: any) {
+      const msg = String(err?.message || err);
+      let hint = '';
+      if (/HTTP 401/i.test(msg)) {
+        hint = ' — Kiểm tra lại kskUsername / kskPassword hoặc đúng môi trường Sandbox/Production.';
+      } else if (/HTTP 403/i.test(msg)) {
+        hint = ' — Tài khoản chưa được cấp quyền API hoặc bị giới hạn IP.';
+      } else if (/HTTP 404/i.test(msg)) {
+        hint = ' — Sai đường dẫn kskUrlDomain hoặc kskLoginUrl.';
+      } else if (/Failed to fetch|NetworkError|fetch/i.test(msg)) {
+        hint = ' — Không gọi được tới máy chủ EMRHUB (lỗi mạng, proxy hoặc CORS).';
+      }
+      items.push({
+        id: 'login',
+        label: '5. Kết nối & Đăng nhập Cổng EMRHUB',
+        status: 'error',
+        detail: `${msg}${hint}`,
+      });
+    }
+  }
+
+  const hasError = items.some(i => i.status === 'error');
+  const hasWarning = items.some(i => i.status === 'warn');
+  return {
+    overallOk: !hasError,
+    hasError,
+    hasWarning,
+    durationMs: Date.now() - startedAt,
+    items,
+  };
 }
