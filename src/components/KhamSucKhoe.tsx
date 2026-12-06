@@ -15,6 +15,7 @@ import ConfigModal from './ConfigModal';
 import KySoModal from './KySoModal';
 import KskDynamicForm from './forms/KskDynamicForm';
 import { type HoSoRecord } from '../lib/signAndSubmitService';
+import { loadLocalEmrhubConfig, loadLocalEmrhubConfigSync } from '../lib/emrhubService';
 import { exportKskToWord, printKskPaper } from '../lib/kskWordExporter';
 import { getSessionCache, getSessionSync, setSessionCache, setSessionSync } from '../lib/sessionCache';
 
@@ -48,13 +49,16 @@ export default function KhamSucKhoe({ onGoHome }: { onGoHome: () => void }) {
   } | null>(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem('ksk_config');
-    if (saved) {
-      try {
-        setConfig(JSON.parse(saved));
-      } catch (e) {}
+    const syncCfg = loadLocalEmrhubConfigSync();
+    if (syncCfg) {
+      setConfig(syncCfg);
     }
     let mounted = true;
+    loadLocalEmrhubConfig()
+      .then(storedCfg => {
+        if (mounted && storedCfg) setConfig(storedCfg);
+      })
+      .catch(() => {});
     Promise.all([
       getSessionCache<HoSoRecord[]>('ksk_records_v1'),
       getSessionCache<HoSoRecord[]>('ksk_waiting_records_v1'),
@@ -579,13 +583,8 @@ export default function KhamSucKhoe({ onGoHome }: { onGoHome: () => void }) {
   };
 
   const hasValidEmrhubConfig = (): boolean => {
-    try {
-      const saved = localStorage.getItem('ksk_config');
-      const cfg = saved ? JSON.parse(saved) : config;
-      return Boolean(cfg?.senderId && cfg?.password && cfg?.privateKey);
-    } catch {
-      return Boolean(config?.senderId && config?.password && config?.privateKey);
-    }
+    const cfg = loadLocalEmrhubConfigSync() || config;
+    return Boolean(cfg?.senderId && cfg?.password && cfg?.privateKey);
   };
 
   const openPushUnsignedModal = (targets: HoSoRecord[]) => {

@@ -247,8 +247,8 @@ export async function submitOneRecord(
   }
 
   if (record.type === 'KHAM_SUC_KHOE') {
-    const savedCfg = localStorage.getItem('ksk_config');
-    const kskCfg = savedCfg ? JSON.parse(savedCfg) : null;
+    const { pushKskXml, loadLocalEmrhubConfig } = await import('./emrhubService');
+    const kskCfg = await loadLocalEmrhubConfig();
     const fallbackSig = record.signatureBase64 || record.rawData?.CKS_BENH_VIEN || record.rawData?.CKS_NGUOI_KET_LUAN;
     if (!kskCfg?.senderId || !kskCfg?.password || (!kskCfg?.privateKey && !fallbackSig)) {
       throw new Error('Chưa cấu hình API EMRHUB (Mã GLN sender_id 13 số, Mật khẩu, Private Key). Vui lòng mở "Cấu hình API EMRHUB".');
@@ -258,7 +258,6 @@ export async function submitOneRecord(
         ? '📤 Đang đẩy XML hồ sơ KSK (không cần ký) lên Cổng EMRHUB...'
         : '📤 Đang đẩy hồ sơ KSK đã ký lên Cổng EMRHUB...'
     );
-    const { pushKskXml } = await import('./emrhubService');
     const res = await pushKskXml(kskCfg, record.xmlContent, fallbackSig);
     if (res.ok) {
       const maGd = res.syncCode || res.msgId || `EMR_${Date.now()}`;

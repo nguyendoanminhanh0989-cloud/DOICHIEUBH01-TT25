@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   XCircle,
+  HardDrive,
+  Trash2,
 } from 'lucide-react';
 import {
   EmrhubConfig,
@@ -28,6 +30,10 @@ import {
   EMRHUB_DEFAULT_MSG_TYPE,
   EMRHUB_DEFAULT_GUI_CONG_VNEID_MOI,
   testEmrhubConfig,
+  loadLocalEmrhubConfigSync,
+  loadLocalEmrhubConfig,
+  saveLocalEmrhubConfig,
+  clearLocalEmrhubConfig,
 } from '../lib/emrhubService';
 
 export type KskConfig = EmrhubConfig;
@@ -92,44 +98,77 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
   const [showPassword, setShowPassword] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [diagReport, setDiagReport] = useState<EmrhubDiagnosticReport | null>(null);
+  const [localSaveNotice, setLocalSaveNotice] = useState('');
+  const hydratedRef = useRef(false);
+  const hasUserEditedRef = useRef(false);
+
+  const applyLoadedConfig = (parsed: Partial<EmrhubConfig>): KskConfig => {
+    const resolvedReceiver =
+      !parsed.receiverId || parsed.receiverId === 'emrhub'
+        ? EMRHUB_DEFAULT_RECEIVER_ID
+        : parsed.receiverId;
+    return {
+      ...DEFAULT_SYSTEM_FIELDS,
+      ...parsed,
+      apiUrl: parsed.apiUrl || DEFAULT_SYSTEM_FIELDS.apiUrl,
+      loginUrl: parsed.loginUrl || DEFAULT_SYSTEM_FIELDS.loginUrl,
+      pushUrl: parsed.pushUrl || DEFAULT_SYSTEM_FIELDS.pushUrl,
+      version: parsed.version || DEFAULT_SYSTEM_FIELDS.version,
+      serviceType: parsed.serviceType || DEFAULT_SYSTEM_FIELDS.serviceType,
+      receiverId: resolvedReceiver,
+      txnType: parsed.txnType || DEFAULT_SYSTEM_FIELDS.txnType,
+      msgType: parsed.msgType || DEFAULT_SYSTEM_FIELDS.msgType,
+      guiCongVneidMoi: parsed.guiCongVneidMoi || DEFAULT_SYSTEM_FIELDS.guiCongVneidMoi,
+      username: parsed.username || '',
+      password: parsed.password || '',
+      senderId: parsed.senderId || '',
+      publicKey: wrapPemKey(parsed.publicKey || '', 'PUBLIC KEY', true),
+      privateKey: wrapPemKey(parsed.privateKey || '', 'PRIVATE KEY', true),
+    };
+  };
+
+  const updateConfig = (updater: KskConfig | ((prev: KskConfig) => KskConfig)) => {
+    hasUserEditedRef.current = true;
+    setConfig(updater);
+  };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      hydratedRef.current = false;
+      return;
+    }
+    let active = true;
+    hydratedRef.current = false;
+    hasUserEditedRef.current = false;
     setShowPassword(false);
     setDiagReport(null);
-    const saved = localStorage.getItem('ksk_config');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        // Nếu cấu hình cũ đang để mặc định cũ là 'emrhub' hoặc rỗng thì tự động nâng cấp lên 'TTYQG'
-        const resolvedReceiver =
-          !parsed.receiverId || parsed.receiverId === 'emrhub'
-            ? EMRHUB_DEFAULT_RECEIVER_ID
-            : parsed.receiverId;
-        setConfig({
-          ...DEFAULT_SYSTEM_FIELDS,
-          ...parsed,
-          apiUrl: parsed.apiUrl || DEFAULT_SYSTEM_FIELDS.apiUrl,
-          loginUrl: parsed.loginUrl || DEFAULT_SYSTEM_FIELDS.loginUrl,
-          pushUrl: parsed.pushUrl || DEFAULT_SYSTEM_FIELDS.pushUrl,
-          version: parsed.version || DEFAULT_SYSTEM_FIELDS.version,
-          serviceType: parsed.serviceType || DEFAULT_SYSTEM_FIELDS.serviceType,
-          receiverId: resolvedReceiver,
-          txnType: parsed.txnType || DEFAULT_SYSTEM_FIELDS.txnType,
-          msgType: parsed.msgType || DEFAULT_SYSTEM_FIELDS.msgType,
-          guiCongVneidMoi: parsed.guiCongVneidMoi || DEFAULT_SYSTEM_FIELDS.guiCongVneidMoi,
-          username: parsed.username || '',
-          password: parsed.password || '',
-          senderId: parsed.senderId || '',
-          publicKey: wrapPemKey(parsed.publicKey || '', 'PUBLIC KEY', true),
-          privateKey: wrapPemKey(parsed.privateKey || '', 'PRIVATE KEY', true),
-        });
-      } catch (e) {}
+    setLocalSaveNotice('');
+
+    const syncCfg = loadLocalEmrhubConfigSync();
+    if (syncCfg) {
+      setConfig(applyLoadedConfig(syncCfg));
     }
+
+    loadLocalEmrhubConfig()
+      .then(stored => {
+        if (!active) return;
+        if (stored && !hasUserEditedRef.current) {
+          const normalized = applyLoadedConfig(stored);
+          setConfig(normalized);
+          onSave(normalized);
+        }
+      })
+      .finally(() => {
+        if (active) hydratedRef.current = true;
+      });
+
+    return () => {
+      active = false;
+    };
   }, [isOpen]);
 
   const handleResetDefaults = () => {
-    setConfig(prev => ({
+    updateConfig(prev => ({
       ...prev,
       ...DEFAULT_SYSTEM_FIELDS,
     }));
@@ -240,10 +279,22 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
     privateKey: wrapPemKey(config.privateKey || '', 'PRIVATE KEY', true),
   });
 
-  const handleSave = () => {
+  useEffect(() => {
+    if (!isOpen || !hydratedRef.current || !hasUserEditedRef.current) return;
+    const timer = window.setTimeout(() => {
+      const trimmed = buildTrimmedConfig();
+      saveLocalEmrhubConfig(trimmed).catch(() => {});
+      onSave(trimmed);
+      setLocalSaveNotice('Đã tự động lưu trên trình duyệt máy này (tắt không mất)');
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, config]);
+
+  const handleSave = async () => {
     const trimmed = buildTrimmedConfig();
-    localStorage.setItem('ksk_config', JSON.stringify(trimmed));
+    await saveLocalEmrhubConfig(trimmed);
     onSave(trimmed);
+    setLocalSaveNotice('Đã lưu trên trình duyệt máy này (tắt không mất)');
     onClose();
   };
 
@@ -251,11 +302,35 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
     setIsTesting(true);
     setDiagReport(null);
     try {
-      const report = await testEmrhubConfig(buildTrimmedConfig());
+      const trimmed = buildTrimmedConfig();
+      await saveLocalEmrhubConfig(trimmed);
+      onSave(trimmed);
+      setLocalSaveNotice('Đã tự động lưu trên trình duyệt máy này (tắt không mất)');
+      const report = await testEmrhubConfig(trimmed);
       setDiagReport(report);
     } finally {
       setIsTesting(false);
     }
+  };
+
+  const handleClearLocalConfig = async () => {
+    if (!window.confirm('Xóa toàn bộ thông tin cấu hình EMRHUB đã lưu trên trình duyệt máy này?')) {
+      return;
+    }
+    await clearLocalEmrhubConfig();
+    hasUserEditedRef.current = false;
+    const emptyCfg: KskConfig = {
+      ...DEFAULT_SYSTEM_FIELDS,
+      username: '',
+      password: '',
+      senderId: '',
+      publicKey: '',
+      privateKey: '',
+    };
+    setConfig(emptyCfg);
+    setDiagReport(null);
+    onSave(emptyCfg);
+    setLocalSaveNotice('Đã xóa cấu hình khỏi trình duyệt máy này');
   };
 
   if (!isOpen) return null;
@@ -299,6 +374,22 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
           </div>
 
           <div className="p-5 overflow-y-auto space-y-5 flex-1">
+            {/* CHỈ LƯU CỤC BỘ TRÊN TRÌNH DUYỆT MÁY NÀY */}
+            <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-blue-900">
+              <div className="flex items-center gap-2 font-semibold">
+                <HardDrive className="w-4 h-4 text-blue-600 shrink-0" />
+                <span>
+                  Chỉ lưu cục bộ trên trình duyệt máy này (tắt trình duyệt không mất • không lưu lên máy chủ / cơ sở dữ liệu).
+                </span>
+              </div>
+              {localSaveNotice && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                  {localSaveNotice}
+                </span>
+              )}
+            </div>
+
             {/* PHẦN 1: 5 THÔNG TIN CẦN NHẬP */}
             <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50/30 p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/70 pb-2.5">
@@ -329,7 +420,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                     type="text"
                     autoComplete="off"
                     value={config.username}
-                    onChange={e => setConfig({ ...config, username: e.target.value })}
+                    onChange={e => updateConfig({ ...config, username: e.target.value })}
                     className={`w-full px-3 py-2 bg-white rounded-lg text-sm font-mono focus:outline-none focus:ring-2 ${
                       fieldWarnings.username?.level === 'error'
                         ? 'border-2 border-rose-400 focus:ring-rose-500'
@@ -363,7 +454,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="new-password"
                       value={config.password || ''}
-                      onChange={e => setConfig({ ...config, password: e.target.value })}
+                      onChange={e => updateConfig({ ...config, password: e.target.value })}
                       className={`w-full pl-3 pr-16 py-2 bg-white rounded-lg text-sm font-mono focus:outline-none focus:ring-2 ${
                         fieldWarnings.password?.level === 'error'
                           ? 'border-2 border-rose-400 focus:ring-rose-500'
@@ -406,7 +497,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                     type="text"
                     autoComplete="off"
                     value={config.senderId}
-                    onChange={e => setConfig({ ...config, senderId: e.target.value })}
+                    onChange={e => updateConfig({ ...config, senderId: e.target.value })}
                     className={`w-full px-3 py-2 bg-white rounded-lg text-sm font-mono focus:outline-none focus:ring-2 ${
                       fieldWarnings.senderId?.level === 'error'
                         ? 'border-2 border-rose-400 focus:ring-rose-500'
@@ -454,7 +545,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                     </div>
                     <textarea
                       value={extractEditablePemBody(config.publicKey || '', 'PUBLIC KEY')}
-                      onChange={e => setConfig({ ...config, publicKey: wrapPemKey(e.target.value, 'PUBLIC KEY') })}
+                      onChange={e => updateConfig({ ...config, publicKey: wrapPemKey(e.target.value, 'PUBLIC KEY') })}
                       className="w-full px-3 py-1.5 bg-white text-xs font-mono h-24 focus:outline-none resize-none block"
                       placeholder="Chỉ cần dán chuỗi Public Key vào đây..."
                     />
@@ -500,7 +591,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                     </div>
                     <textarea
                       value={extractEditablePemBody(config.privateKey || '', 'PRIVATE KEY')}
-                      onChange={e => setConfig({ ...config, privateKey: wrapPemKey(e.target.value, 'PRIVATE KEY') })}
+                      onChange={e => updateConfig({ ...config, privateKey: wrapPemKey(e.target.value, 'PRIVATE KEY') })}
                       className="w-full px-3 py-1.5 bg-white text-xs font-mono h-24 focus:outline-none resize-none block"
                       placeholder="Chỉ cần dán chuỗi Private Key vào đây..."
                     />
@@ -537,7 +628,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setConfig({ ...config, apiUrl: 'https://api-sandbox.emrhub.vn' })}
+                    onClick={() => updateConfig({ ...config, apiUrl: 'https://api-sandbox.emrhub.vn' })}
                     className={`text-[11px] font-bold px-2 py-0.5 rounded border transition-colors cursor-pointer ${
                       config.apiUrl.includes('sandbox')
                         ? 'text-blue-700 bg-blue-100 border-blue-300'
@@ -548,7 +639,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                   </button>
                   <button
                     type="button"
-                    onClick={() => setConfig({ ...config, apiUrl: 'https://api.emrhub.vn' })}
+                    onClick={() => updateConfig({ ...config, apiUrl: 'https://api.emrhub.vn' })}
                     className={`text-[11px] font-bold px-2 py-0.5 rounded border transition-colors cursor-pointer ${
                       !config.apiUrl.includes('sandbox')
                         ? 'text-emerald-700 bg-emerald-100 border-emerald-300'
@@ -575,7 +666,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                   <input
                     type="text"
                     value={config.apiUrl}
-                    onChange={e => setConfig({ ...config, apiUrl: e.target.value })}
+                    onChange={e => updateConfig({ ...config, apiUrl: e.target.value })}
                     className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
@@ -584,7 +675,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                   <input
                     type="text"
                     value={config.loginUrl || ''}
-                    onChange={e => setConfig({ ...config, loginUrl: e.target.value })}
+                    onChange={e => updateConfig({ ...config, loginUrl: e.target.value })}
                     className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
@@ -593,7 +684,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                   <input
                     type="text"
                     value={config.pushUrl || ''}
-                    onChange={e => setConfig({ ...config, pushUrl: e.target.value })}
+                    onChange={e => updateConfig({ ...config, pushUrl: e.target.value })}
                     className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
@@ -603,7 +694,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                   <input
                     type="text"
                     value={config.version || ''}
-                    onChange={e => setConfig({ ...config, version: e.target.value })}
+                    onChange={e => updateConfig({ ...config, version: e.target.value })}
                     className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
@@ -612,7 +703,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                   <input
                     type="text"
                     value={config.serviceType || ''}
-                    onChange={e => setConfig({ ...config, serviceType: e.target.value })}
+                    onChange={e => updateConfig({ ...config, serviceType: e.target.value })}
                     className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
@@ -621,7 +712,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                   <input
                     type="text"
                     value={config.receiverId || ''}
-                    onChange={e => setConfig({ ...config, receiverId: e.target.value })}
+                    onChange={e => updateConfig({ ...config, receiverId: e.target.value })}
                     className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
@@ -631,7 +722,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                   <input
                     type="text"
                     value={config.txnType || ''}
-                    onChange={e => setConfig({ ...config, txnType: e.target.value })}
+                    onChange={e => updateConfig({ ...config, txnType: e.target.value })}
                     className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
@@ -640,7 +731,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                   <input
                     type="text"
                     value={config.msgType || ''}
-                    onChange={e => setConfig({ ...config, msgType: e.target.value })}
+                    onChange={e => updateConfig({ ...config, msgType: e.target.value })}
                     className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
@@ -649,7 +740,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                   <input
                     type="text"
                     value={config.guiCongVneidMoi || ''}
-                    onChange={e => setConfig({ ...config, guiCongVneidMoi: e.target.value })}
+                    onChange={e => updateConfig({ ...config, guiCongVneidMoi: e.target.value })}
                     className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
@@ -723,16 +814,27 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
           </div>
 
           <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-3 mt-auto">
-            <button
-              type="button"
-              onClick={handleTestConnection}
-              disabled={isTesting}
-              className="px-4 py-2 text-sm font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-300 rounded-xl transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              title="Kiểm tra nhanh 5 bước: tài khoản, Public/Private Key, khớp cặp khóa và đăng nhập thử lên cổng EMRHUB"
-            >
-              {isTesting ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlugZap className="w-4 h-4" />}
-              {isTesting ? 'Đang kiểm tra...' : 'Kiểm tra kết nối & Rà soát lỗi'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleTestConnection}
+                disabled={isTesting}
+                className="px-4 py-2 text-sm font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-300 rounded-xl transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                title="Kiểm tra nhanh 5 bước: tài khoản, Public/Private Key, khớp cặp khóa và đăng nhập thử lên cổng EMRHUB"
+              >
+                {isTesting ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlugZap className="w-4 h-4" />}
+                {isTesting ? 'Đang kiểm tra...' : 'Kiểm tra kết nối & Rà soát lỗi'}
+              </button>
+              <button
+                type="button"
+                onClick={handleClearLocalConfig}
+                className="px-3 py-2 text-xs font-bold text-rose-700 bg-white hover:bg-rose-50 border border-rose-200 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
+                title="Xóa thông tin cấu hình EMRHUB đã lưu cục bộ trên trình duyệt máy này"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Xóa trên máy này
+              </button>
+            </div>
 
             <div className="flex items-center gap-3">
               <button

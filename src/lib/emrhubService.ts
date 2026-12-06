@@ -571,3 +571,125 @@ export async function testEmrhubConfig(cfg: EmrhubConfig): Promise<EmrhubDiagnos
     items,
   };
 }
+
+/**
+ * LƯU CẤU HÌNH EMRHUB CỤC BỘ CHỈ TRÊN TRÌNH DUYỆT MÁY HIỆN TẠI (100% LOCAL)
+ * -------------------------------------------------------------------------
+ * - Tuyệt đối KHÔNG gửi hay đồng bộ khóa / mật khẩu EMRHUB lên máy chủ / Supabase.
+ * - Tách riêng khỏi `bhxh_session_cache_db_v1` để khi TẮT TRÌNH DUYỆT vẫn giữ nguyên, không bị xóa.
+ * - Lưu song song `localStorage` + `IndexedDB` để tự phục hồi nếu một trong hai lớp bị trống.
+ */
+export const EMRHUB_LOCAL_STORAGE_KEY = 'ksk_config';
+const EMRHUB_LOCAL_IDB_NAME = 'emrhub_local_device_config_v1';
+const EMRHUB_LOCAL_IDB_STORE = 'kv';
+
+function hasAnyEmrhubCredential(cfg: Partial<EmrhubConfig> | null | undefined): cfg is EmrhubConfig {
+  if (!cfg || typeof cfg !== 'object') return false;
+  return Boolean(
+    (cfg.username || '').trim() ||
+    (cfg.senderId || '').trim() ||
+    (cfg.password || '').trim() ||
+    (cfg.publicKey || '').trim() ||
+    (cfg.privateKey || '').trim()
+  );
+}
+
+function openEmrhubLocalIdb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB not supported'));
+      return;
+    }
+    const req = indexedDB.open(EMRHUB_LOCAL_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(EMRHUB_LOCAL_IDB_STORE)) {
+        db.createObjectStore(EMRHUB_LOCAL_IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+/** Đọc đồng bộ cấu hình EMRHUB từ localStorage trình duyệt máy này */
+export function loadLocalEmrhubConfigSync(): EmrhubConfig | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(EMRHUB_LOCAL_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as EmrhubConfig) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Đọc cấu hình EMRHUB cục bộ (tự phục hồi từ IndexedDB nếu localStorage trống) */
+export async function loadLocalEmrhubConfig(): Promise<EmrhubConfig | null> {
+  const syncCfg = loadLocalEmrhubConfigSync();
+  if (hasAnyEmrhubCredential(syncCfg)) {
+    return syncCfg;
+  }
+  try {
+    const db = await openEmrhubLocalIdb();
+    const stored = await new Promise<EmrhubConfig | null>((resolve) => {
+      const tx = db.transaction(EMRHUB_LOCAL_IDB_STORE, 'readonly');
+      const req = tx.objectStore(EMRHUB_LOCAL_IDB_STORE).get(EMRHUB_LOCAL_STORAGE_KEY);
+      req.onsuccess = () => {
+        const val = req.result;
+        resolve(val && typeof val === 'object' ? (val as EmrhubConfig) : null);
+      };
+      req.onerror = () => resolve(null);
+    });
+    if (stored && typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(EMRHUB_LOCAL_STORAGE_KEY, JSON.stringify(stored));
+      } catch {}
+    }
+    return stored || syncCfg;
+  } catch {
+    return syncCfg;
+  }
+}
+
+/** Lưu cấu hình EMRHUB bền vững chỉ trên trình duyệt máy hiện tại */
+export async function saveLocalEmrhubConfig(cfg: EmrhubConfig): Promise<void> {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(EMRHUB_LOCAL_STORAGE_KEY, JSON.stringify(cfg));
+    }
+  } catch {}
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      navigator.storage.persist().catch(() => {});
+    }
+  } catch {}
+  try {
+    const db = await openEmrhubLocalIdb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(EMRHUB_LOCAL_IDB_STORE, 'readwrite');
+      tx.objectStore(EMRHUB_LOCAL_IDB_STORE).put(cfg, EMRHUB_LOCAL_STORAGE_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {}
+}
+
+/** Xóa toàn bộ cấu hình EMRHUB đã lưu cục bộ trên trình duyệt máy này */
+export async function clearLocalEmrhubConfig(): Promise<void> {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(EMRHUB_LOCAL_STORAGE_KEY);
+    }
+  } catch {}
+  try {
+    const db = await openEmrhubLocalIdb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(EMRHUB_LOCAL_IDB_STORE, 'readwrite');
+      tx.objectStore(EMRHUB_LOCAL_IDB_STORE).delete(EMRHUB_LOCAL_STORAGE_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {}
+}
