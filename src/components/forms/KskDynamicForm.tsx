@@ -57,6 +57,8 @@ interface KskDynamicFormProps {
   onToggleSelectAll?: () => void;
   onSignBatchFromSidebar?: (signAll: boolean) => Promise<void> | void;
   onSendXmlFromSidebar?: () => Promise<void> | void;
+  onSignAndSendXmlFromSidebar?: () => Promise<void> | void;
+  onSendUnsignedXmlFromSidebar?: () => Promise<void> | void;
   onDownloadXmlFromSidebar?: () => void;
 }
 
@@ -164,6 +166,8 @@ export default function KskDynamicForm({
   onToggleSelectAll,
   onSignBatchFromSidebar,
   onSendXmlFromSidebar,
+  onSignAndSendXmlFromSidebar,
+  onSendUnsignedXmlFromSidebar,
   onDownloadXmlFromSidebar,
 }: KskDynamicFormProps) {
   const schema = KSK_SCHEMAS[type];
@@ -1165,18 +1169,38 @@ export default function KskDynamicForm({
               </button>
             </div>
 
-            {/* Sau khi ký số XML, hiển thị nút Gửi XML (Đẩy cổng API) và Tải XML */}
-            {signedRecordsCount > 0 && (
+            {/* Đẩy XML qua API (Đã ký / Ký & Đẩy / Không cần ký) và Tải XML */}
+            {allRecords.length > 0 && (
               <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-200">
                 <button
                   type="button"
-                  disabled={isSavingOrSigning}
+                  disabled={isSavingOrSigning || signedRecordsCount === 0}
                   onClick={() => onSendXmlFromSidebar?.()}
-                  className="px-2.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
-                  title="Gửi các ca đã ký số XML lên cổng liên thông EMRHUB"
+                  className="px-2.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                  title="Đẩy các ca đã ký số XML lên cổng liên thông EMRHUB"
                 >
                   <Send className="w-3.5 h-3.5 shrink-0" />
-                  Gửi XML ({selectedSignedCount > 0 ? selectedSignedCount : signedRecordsCount} ca)
+                  Đẩy XML đã ký ({selectedSignedCount > 0 ? selectedSignedCount : signedRecordsCount})
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingOrSigning}
+                  onClick={() => onSignAndSendXmlFromSidebar?.()}
+                  className="px-2.5 py-2 bg-indigo-700 hover:bg-indigo-800 disabled:opacity-45 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                  title="Ký số XML và đẩy thẳng qua API EMRHUB"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  Ký &amp; Đẩy API ({selectedIds.size > 0 ? selectedIds.size : allRecords.length})
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingOrSigning}
+                  onClick={() => onSendUnsignedXmlFromSidebar?.()}
+                  className="px-2.5 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-45 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                  title="Đẩy thẳng XML qua API EMRHUB mà không cần ký số XML trước"
+                >
+                  <Send className="w-3.5 h-3.5 shrink-0" />
+                  Đẩy không cần ký ({selectedIds.size > 0 ? selectedIds.size : allRecords.length})
                 </button>
                 <button
                   type="button"

@@ -15,7 +15,6 @@ import ConfigModal from './ConfigModal';
 import KySoModal from './KySoModal';
 import KskDynamicForm from './forms/KskDynamicForm';
 import { type HoSoRecord } from '../lib/signAndSubmitService';
-import { pushKskXml } from '../lib/emrhubService';
 import { exportKskToWord, printKskPaper } from '../lib/kskWordExporter';
 import { getSessionCache, getSessionSync, setSessionCache, setSessionSync } from '../lib/sessionCache';
 
@@ -38,7 +37,7 @@ export default function KhamSucKhoe({ onGoHome }: { onGoHome: () => void }) {
   const [config, setConfig] = useState<KskConfig | null>(null);
   
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [kySoMode, setKySoMode] = useState<'sign' | 'submit' | 'sign_then_submit' | null>(null);
+  const [kySoMode, setKySoMode] = useState<'sign' | 'submit' | 'sign_then_submit' | 'submit_unsigned' | null>(null);
   const [kySoCustomRecords, setKySoCustomRecords] = useState<HoSoRecord[] | null>(null);
   
   const [showKskForm, setShowKskForm] = useState<{
@@ -579,42 +578,28 @@ export default function KhamSucKhoe({ onGoHome }: { onGoHome: () => void }) {
     URL.revokeObjectURL(url);
   };
 
-  const [isPushing, setIsPushing] = useState(false);
+  const hasValidEmrhubConfig = (): boolean => {
+    try {
+      const saved = localStorage.getItem('ksk_config');
+      const cfg = saved ? JSON.parse(saved) : config;
+      return Boolean(cfg?.senderId && cfg?.password && cfg?.privateKey);
+    } catch {
+      return Boolean(config?.senderId && config?.password && config?.privateKey);
+    }
+  };
 
-  const handlePushEmrhub = async () => {
-    if (!config?.senderId || !config?.privateKey || !config?.password) {
-      alert('Vui lòng cấu hình API EMRHUB (mã GLN sender_id, mật khẩu, Private Key) trước khi đẩy.');
+  const openPushUnsignedModal = (targets: HoSoRecord[]) => {
+    if (targets.length === 0) {
+      alert('Vui lòng chọn ít nhất 1 hồ sơ để đẩy XML qua API.');
+      return;
+    }
+    if (!hasValidEmrhubConfig()) {
+      alert('Vui lòng nhập đầy đủ Cấu hình API EMRHUB (kskSenderId, kskPassword, kskPrivateKey) trước khi đẩy.');
       setIsConfigOpen(true);
       return;
     }
-    const targets = records.filter(r => selectedIds.has(r.id));
-    if (targets.length === 0) return;
-
-    setIsPushing(true);
-    const results = new Map<string, HoSoRecord>();
-    let okCount = 0;
-    for (const r of targets) {
-      const hasError = ((r as any).kskIssues || []).some((i: any) => i.level === 'error');
-      if (hasError) {
-        results.set(r.id, { ...r, trangThai: 'INVALID_FORMAT', errorMessage: 'Dữ liệu còn lỗi, chưa đẩy.' });
-        continue;
-      }
-      try {
-        const xml = r.xmlContent || buildKskXml([r.rawData], r.rawData?.MA_CSKCB || '00000');
-        const res = await pushKskXml(config, xml);
-        if (res.ok) {
-          okCount++;
-          results.set(r.id, { ...r, trangThai: 'SUBMITTED', errorMessage: undefined, maGD: res.syncCode || res.msgId });
-        } else {
-          results.set(r.id, { ...r, trangThai: 'SUBMIT_FAILED', errorMessage: `${res.code ?? res.httpStatus}: ${res.message || 'Cổng từ chối hồ sơ'}` });
-        }
-      } catch (e: any) {
-        results.set(r.id, { ...r, trangThai: 'SUBMIT_FAILED', errorMessage: e?.message || String(e) });
-      }
-    }
-    setRecords(prev => prev.map(r => results.get(r.id) || r));
-    setIsPushing(false);
-    alert(`Đã đẩy thành công ${okCount}/${targets.length} hồ sơ lên EMRHUB.`);
+    setKySoCustomRecords(targets);
+    setKySoMode('submit_unsigned');
   };
 
   const handleExportExcel = () => {
@@ -972,48 +957,66 @@ export default function KhamSucKhoe({ onGoHome }: { onGoHome: () => void }) {
                 </div>
 
                 {/* Bước 4 */}
-                <div className="bg-white border border-emerald-200 rounded-xl p-2.5 flex items-center justify-between gap-2 shadow-2xs">
-                  <div>
-                    <div className="text-[11px] font-black uppercase text-emerald-600">Bước 4: Gửi XML (Đẩy cổng)</div>
+                <div className="bg-white border border-emerald-200 rounded-xl p-2.5 flex flex-col justify-between gap-2 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-black uppercase text-emerald-600">Bước 4: Gửi XML qua API</div>
                     <div className="text-xs font-bold text-slate-700">
                       Đã gửi: {records.filter(r => r.trangThai === 'SUBMITTED').length}/{records.length}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       onClick={() => {
                         if (selectedIds.size === 0) {
-                          alert('Vui lòng chọn hồ sơ đã ký ở Bước 3 để đẩy cổng.');
+                          alert('Vui lòng chọn hồ sơ đã ký ở Bước 3 để đẩy XML qua API.');
+                          return;
+                        }
+                        if (!hasValidEmrhubConfig()) {
+                          alert('Vui lòng nhập đầy đủ Cấu hình API EMRHUB (kskSenderId, kskPassword, kskPrivateKey) trước khi đẩy.');
+                          setIsConfigOpen(true);
                           return;
                         }
                         const signedTargets = records.filter(r => selectedIds.has(r.id) && r.trangThai === 'SIGNED');
                         if (signedTargets.length === 0) {
-                          alert('Các hồ sơ đang chọn chưa được ký số ở Bước 3! Hãy bấm "Bước 3: Ký số XML" trước, hoặc bấm nút "Ký & Gửi (Token/SmartCA)" bên cạnh để ký và gửi chung.');
+                          alert('Các hồ sơ đang chọn chưa được ký số! Hãy ký trước ở Bước 3, hoặc dùng "Ký & Đẩy API" / "Đẩy không cần ký".');
                           return;
                         }
                         setKySoCustomRecords(signedTargets);
                         setKySoMode('submit');
                       }}
-                      disabled={selectedIds.size === 0 || isPushing}
-                      className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 disabled:opacity-50 cursor-pointer"
-                      title="Gửi các hồ sơ đã ký số ở Bước 3 lên Cổng EMRHUB Quốc Gia"
+                      disabled={selectedIds.size === 0}
+                      className="px-2 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                      title="Đẩy XML các hồ sơ đã ký số ở Bước 3 qua API EMRHUB"
                     >
-                      <Send className="w-3.5 h-3.5" /> Gửi đã ký (Bước 3)
+                      <Send className="w-3.5 h-3.5" /> Đẩy XML đã ký
                     </button>
                     <button
                       onClick={() => {
                         if (selectedIds.size === 0) {
-                          alert('Vui lòng chọn ít nhất 1 hồ sơ để Ký & Gửi.');
+                          alert('Vui lòng chọn ít nhất 1 hồ sơ để Ký & Đẩy API.');
+                          return;
+                        }
+                        if (!hasValidEmrhubConfig()) {
+                          alert('Vui lòng nhập đầy đủ Cấu hình API EMRHUB (kskSenderId, kskPassword, kskPrivateKey) trước khi đẩy.');
+                          setIsConfigOpen(true);
                           return;
                         }
                         setKySoCustomRecords(null);
                         setKySoMode('sign_then_submit');
                       }}
                       disabled={selectedIds.size === 0}
-                      className="px-2.5 py-1.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-bold flex items-center gap-1 disabled:opacity-50 cursor-pointer"
-                      title="Ký số và Gửi chung bằng USB Token hoặc VNPT SmartCA"
+                      className="px-2 py-1.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-bold flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                      title="Ký số XML (USB Token / SmartCA / 2 bước BYT) rồi đẩy thẳng qua API EMRHUB"
                     >
-                      <Play className="w-3 h-3" /> Ký & Gửi (Token/SmartCA)
+                      <Play className="w-3 h-3" /> Ký &amp; Đẩy API
+                    </button>
+                    <button
+                      onClick={() => openPushUnsignedModal(records.filter(r => selectedIds.has(r.id)))}
+                      disabled={selectedIds.size === 0}
+                      className="px-2 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                      title="Đẩy thẳng XML hồ sơ KSK qua API EMRHUB mà không cần ký số XML trước"
+                    >
+                      <Send className="w-3.5 h-3.5" /> Đẩy không cần ký
                     </button>
                   </div>
                 </div>
@@ -1137,7 +1140,7 @@ export default function KhamSucKhoe({ onGoHome }: { onGoHome: () => void }) {
                       />
                     </th>
                     <th className="p-3 border-b border-r font-semibold w-12 text-center">STT</th>
-                    <th className="p-3 border-b border-r font-semibold w-44">Thao tác (Mẫu / Word / XML)</th>
+                    <th className="p-3 border-b border-r font-semibold w-64">Thao tác (Mẫu / XML / Đẩy API)</th>
                     <th className="p-3 border-b border-r font-semibold">Trạng thái XML</th>
                     <th className="p-3 border-b border-r font-semibold">Họ tên</th>
                     <th className="p-3 border-b border-r font-semibold text-center">Năm sinh</th>
@@ -1206,6 +1209,49 @@ export default function KhamSucKhoe({ onGoHome }: { onGoHome: () => void }) {
                             className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-600 hover:text-blue-700 rounded text-xs font-semibold border border-blue-200 transition-colors flex items-center gap-1 cursor-pointer"
                           >
                             <Download className="w-3 h-3" /> XML
+                          </button>
+                          <button
+                            onClick={() => {
+                              if (!hasValidEmrhubConfig()) {
+                                alert('Vui lòng nhập đầy đủ Cấu hình API EMRHUB (kskSenderId, kskPassword, kskPrivateKey) trước khi đẩy.');
+                                setIsConfigOpen(true);
+                                return;
+                              }
+                              setKySoCustomRecords([r]);
+                              setKySoMode('sign_then_submit');
+                            }}
+                            title="Ký số XML và đẩy hồ sơ này qua API EMRHUB"
+                            className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded text-xs font-semibold border border-indigo-200 transition-colors flex items-center gap-1 cursor-pointer"
+                          >
+                            <ShieldCheck className="w-3 h-3" /> Ký &amp; Đẩy
+                          </button>
+                          <button
+                            onClick={() => {
+                              if (r.trangThai === 'SIGNED') {
+                                if (!hasValidEmrhubConfig()) {
+                                  alert('Vui lòng nhập đầy đủ Cấu hình API EMRHUB (kskSenderId, kskPassword, kskPrivateKey) trước khi đẩy.');
+                                  setIsConfigOpen(true);
+                                  return;
+                                }
+                                setKySoCustomRecords([r]);
+                                setKySoMode('submit');
+                              } else {
+                                openPushUnsignedModal([r]);
+                              }
+                            }}
+                            title={
+                              r.trangThai === 'SIGNED'
+                                ? 'Đẩy XML đã ký hồ sơ này qua API EMRHUB'
+                                : 'Đẩy thẳng XML hồ sơ này qua API EMRHUB (không cần ký)'
+                            }
+                            className={cn(
+                              'px-2 py-1 rounded text-xs font-semibold border transition-colors flex items-center gap-1 cursor-pointer',
+                              r.trangThai === 'SIGNED'
+                                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                            )}
+                          >
+                            <Send className="w-3 h-3" /> Đẩy API
                           </button>
                         </div>
                       </td>
@@ -1388,15 +1434,38 @@ export default function KhamSucKhoe({ onGoHome }: { onGoHome: () => void }) {
             setKySoMode('sign');
           }}
           onSendXmlFromSidebar={async () => {
+            if (!hasValidEmrhubConfig()) {
+              alert('Vui lòng nhập đầy đủ Cấu hình API EMRHUB (kskSenderId, kskPassword, kskPrivateKey) trước khi đẩy.');
+              setIsConfigOpen(true);
+              return;
+            }
             const signedTargets = records.filter(
               r => (selectedIds.size === 0 || selectedIds.has(r.id)) && r.trangThai === 'SIGNED'
             );
             if (signedTargets.length === 0) {
-              alert('Chưa có hồ sơ nào ở trạng thái "Đã ký số XML". Vui lòng ký số trước khi gửi.');
+              alert('Chưa có hồ sơ nào ở trạng thái "Đã ký số XML". Vui lòng ký số trước, hoặc bấm "Ký & Đẩy API" / "Đẩy không cần ký".');
               return;
             }
             setKySoCustomRecords(signedTargets);
             setKySoMode('submit');
+          }}
+          onSignAndSendXmlFromSidebar={async () => {
+            const targets = records.filter(r => selectedIds.size === 0 || selectedIds.has(r.id));
+            if (targets.length === 0) {
+              alert('Chưa có hồ sơ nào để Ký & Đẩy API.');
+              return;
+            }
+            if (!hasValidEmrhubConfig()) {
+              alert('Vui lòng nhập đầy đủ Cấu hình API EMRHUB (kskSenderId, kskPassword, kskPrivateKey) trước khi đẩy.');
+              setIsConfigOpen(true);
+              return;
+            }
+            setKySoCustomRecords(targets);
+            setKySoMode('sign_then_submit');
+          }}
+          onSendUnsignedXmlFromSidebar={async () => {
+            const targets = records.filter(r => selectedIds.size === 0 || selectedIds.has(r.id));
+            openPushUnsignedModal(targets);
           }}
           onDownloadXmlFromSidebar={() => {
             handleExportXML();

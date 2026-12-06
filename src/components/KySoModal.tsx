@@ -35,7 +35,7 @@ import ConfigModal from './ConfigModal';
 
 interface KySoModalProps {
   records: HoSoRecord[];                                    // Danh sách hồ sơ được chọn
-  mode: 'sign' | 'submit' | 'sign_then_submit';            // Chế độ thao tác
+  mode: 'sign' | 'submit' | 'sign_then_submit' | 'submit_unsigned'; // Chế độ thao tác
   onClose: () => void;
   onComplete: (updatedRecords: HoSoRecord[]) => void;      // Callback cập nhật danh sách
   onOpenEmrhubConfig?: () => void;                         // Mở nhanh Cấu hình API EMRHUB (nếu là KSK)
@@ -89,9 +89,9 @@ export default function KySoModal({
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const isKsk = currentRecords.some(r => r.type === 'KHAM_SUC_KHOE');
-  // Ở chế độ Ký số (Bước 3), cho phép ký cả các hồ sơ chưa ký lẫn ký lại các hồ sơ đang chọn
+  // Ở chế độ Ký số hoặc Đẩy không cần ký, giữ toàn bộ hồ sơ đang chọn
   const signableRecords =
-    mode === 'sign'
+    mode === 'sign' || mode === 'submit_unsigned'
       ? currentRecords
       : currentRecords.filter(r => r.trangThai !== 'SUBMITTED');
   const unsignedWarning = currentRecords.filter(r => r.trangThai !== 'SIGNED' && mode === 'submit');
@@ -292,13 +292,15 @@ export default function KySoModal({
   const modeLabel = isKsk
     ? {
         sign: 'Bước 3: Ký Số XML Khám Sức Khỏe (Token / SmartCA)',
-        submit: 'Bước 4: Gửi Hồ Sơ Đã Ký (Bước 3) Lên Cổng EMRHUB',
-        sign_then_submit: 'Bước 4: Ký Số & Gửi Chung (Token / SmartCA)',
+        submit: 'Đẩy XML Hồ Sơ KSK Đã Ký Qua API (EMRHUB)',
+        sign_then_submit: 'Ký Số & Đẩy XML Hồ Sơ KSK Qua API (EMRHUB)',
+        submit_unsigned: 'Đẩy XML Hồ Sơ KSK Qua API (Không Cần Ký)',
       }[mode]
     : {
         sign: 'Ký Số Hồ Sơ (USB Token / VNPT SmartCA)',
         submit: 'Đẩy Cổng BHXH',
         sign_then_submit: 'Ký Số & Đẩy Cổng BHXH (Token / SmartCA)',
+        submit_unsigned: 'Đẩy Cổng (Không Cần Ký)',
       }[mode];
 
   const handleStart = async () => {
@@ -388,16 +390,17 @@ export default function KySoModal({
         }
 
         // === BƯỚC 3: Đẩy cổng ===
-        if (mode === 'submit' || mode === 'sign_then_submit') {
+        if (mode === 'submit' || mode === 'sign_then_submit' || mode === 'submit_unsigned') {
           if (cancelRef.current) { update('error', '🚫 Đã hủy'); errorCount++; break; }
-          if (rec.trangThai !== 'SIGNED') {
+          const allowUnsigned = mode === 'submit_unsigned';
+          if (!allowUnsigned && rec.trangThai !== 'SIGNED') {
             update('error', '⚠️ Bỏ qua - Hồ sơ chưa được ký số ở Bước 3!');
             updated.push({ ...rec, trangThai: 'SIGN_FAILED', errorMessage: 'Chưa ký số XML' });
             errorCount++;
             continue;
           }
           update('running', isKsk ? '📤 Đang đẩy lên Cổng EMRHUB (Bộ Y Tế)...' : '📤 Đang đẩy lên Cổng BHXH...');
-          rec = await submitOneRecord(rec, (msg) => update('running', msg));
+          rec = await submitOneRecord(rec, (msg) => update('running', msg), { allowUnsigned });
           update('success', `✅ Đẩy cổng thành công! Mã GD: ${rec.maGD}`);
         } else {
           update('success', '✅ Đã ký số XML thành công!');
@@ -463,13 +466,16 @@ export default function KySoModal({
               mode === 'sign' && 'bg-blue-600 shadow-blue-200',
               mode === 'submit' && 'bg-emerald-600 shadow-emerald-200',
               mode === 'sign_then_submit' && 'bg-indigo-600 shadow-indigo-200',
+              mode === 'submit_unsigned' && 'bg-amber-600 shadow-amber-200',
             )}>
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-base font-black text-slate-800">{modeLabel}</h2>
               <div className="text-xs text-slate-500">
-                {signableRecords.length} hồ sơ được chọn · Hỗ trợ <b>USB Token</b> & <b>VNPT SmartCA</b>
+                {mode === 'submit_unsigned'
+                  ? `${signableRecords.length} hồ sơ được chọn · Đẩy thẳng XML qua API EMRHUB (không cần ký số XML)`
+                  : <>{signableRecords.length} hồ sơ được chọn · Hỗ trợ <b>USB Token</b> &amp; <b>VNPT SmartCA</b></>}
               </div>
             </div>
           </div>
@@ -527,6 +533,18 @@ export default function KySoModal({
           {/* === BƯỚC 1: CẤU HÌNH === */}
           {step === 'config' && (
             <div className="space-y-5">
+
+              {/* Thông báo khi đẩy trực tiếp XML không cần ký số */}
+              {mode === 'submit_unsigned' && (
+                <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-3 text-amber-900 text-sm">
+                  <Info className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
+                  <div className="flex-1">
+                    <strong>Chế độ Đẩy không cần ký:</strong> XML hồ sơ sẽ được gửi thẳng qua API tới{' '}
+                    <strong>api.emrhub.vn</strong> bằng tài khoản &amp; cặp khóa RSA đã cấu hình trong{' '}
+                    <strong>Cấu hình API EMRHUB</strong> mà không yêu cầu ký số XML bằng USB Token / SmartCA trước.
+                  </div>
+                </div>
+              )}
 
               {/* Cảnh báo hồ sơ chưa ký khi chọn Gửi đã ký (Bước 3) */}
               {mode === 'submit' && unsignedWarning.length > 0 && (
@@ -1141,6 +1159,7 @@ export default function KySoModal({
                     mode === 'sign' && 'bg-blue-600 hover:bg-blue-700 shadow-blue-200',
                     mode === 'submit' && 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200',
                     mode === 'sign_then_submit' && 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-200',
+                    mode === 'submit_unsigned' && 'bg-amber-600 hover:bg-amber-700 shadow-amber-200',
                     signableRecords.length === 0 && 'opacity-50 cursor-not-allowed',
                   )}
                 >
@@ -1162,6 +1181,12 @@ export default function KySoModal({
                       {isKsk
                         ? `Ký (${signMethod === 'AUTO_UNIT_CERT' ? '2 bước BYT' : signMethod === 'USB_TOKEN' ? 'Token' : 'SmartCA'}) & Gửi EMRHUB`
                         : `Ký (${signMethod === 'USB_TOKEN' ? 'Token' : 'SmartCA'}) & Gửi BHXH`}
+                    </>
+                  )}
+                  {mode === 'submit_unsigned' && (
+                    <>
+                      <Send className="w-4 h-4 -rotate-45 -mt-0.5" />
+                      Đẩy XML Qua API (Không Cần Ký)
                     </>
                   )}
                 </button>

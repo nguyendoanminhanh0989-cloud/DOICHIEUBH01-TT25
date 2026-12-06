@@ -1,4 +1,4 @@
-﻿/**
+/**
  * SERVICE KÝ SỐ VÀ ĐẨY CỔNG BHXH
  * Tích hợp: VNPT SmartCA (TOTP/APP) và USB Token
  * API Cổng: POST /api/chungtugw/GuiHoSoChungTu2025
@@ -236,9 +236,10 @@ export async function signMultipleRecords(
  */
 export async function submitOneRecord(
   record: HoSoRecord,
-  onProgress?: (msg: string) => void
+  onProgress?: (msg: string) => void,
+  options?: { allowUnsigned?: boolean }
 ): Promise<HoSoRecord> {
-  if (record.trangThai !== 'SIGNED') {
+  if (!options?.allowUnsigned && record.trangThai !== 'SIGNED') {
     throw new Error('⚠️ Hồ sơ chưa được ký số! Chỉ có thể đẩy cổng các hồ sơ đã ký số (trạng thái: ĐÃ KÝ SỐ).');
   }
   if (!record.xmlContent) {
@@ -252,7 +253,11 @@ export async function submitOneRecord(
     if (!kskCfg?.senderId || !kskCfg?.password || (!kskCfg?.privateKey && !fallbackSig)) {
       throw new Error('Chưa cấu hình API EMRHUB (Mã GLN sender_id 13 số, Mật khẩu, Private Key). Vui lòng mở "Cấu hình API EMRHUB".');
     }
-    onProgress?.('📤 Đang đẩy hồ sơ KSK đã ký lên Cổng EMRHUB...');
+    onProgress?.(
+      options?.allowUnsigned && record.trangThai !== 'SIGNED'
+        ? '📤 Đang đẩy XML hồ sơ KSK (không cần ký) lên Cổng EMRHUB...'
+        : '📤 Đang đẩy hồ sơ KSK đã ký lên Cổng EMRHUB...'
+    );
     const { pushKskXml } = await import('./emrhubService');
     const res = await pushKskXml(kskCfg, record.xmlContent, fallbackSig);
     if (res.ok) {
