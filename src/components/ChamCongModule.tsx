@@ -705,7 +705,14 @@ export default function ChamCongModule() {
   };
 
   const handleExportAll = async () => {
-    if (events.length === 0) return;
+    if (
+      events.length === 0 &&
+      dvktRecords.length === 0 &&
+      drugRecords.length === 0 &&
+      patientDetails.length === 0
+    ) {
+      return;
+    }
     setExportingKind('all');
     try {
       await exportChamCongWorkbook({
@@ -1032,8 +1039,14 @@ export default function ChamCongModule() {
             <button
               type="button"
               onClick={handleExportAll}
-              disabled={events.length === 0 || exportingKind !== null}
-              title="1. Tải file Excel toàn bộ (gồm Chấm công nhân viên + KPI DVKT + Thuốc + Doanh thu chi tiết BN + Tổng hợp DVKT & Thuốc + Doanh thu NV)"
+              disabled={
+                (events.length === 0 &&
+                  dvktRecords.length === 0 &&
+                  drugRecords.length === 0 &&
+                  patientDetails.length === 0) ||
+                exportingKind !== null
+              }
+              title="1. Tải file Excel toàn bộ (đầy đủ tất cả các sheet: Chấm công NV + KPI DVKT + 5 sheet Báo cáo Thuốc + 4 sheet Doanh thu chi tiết BN & C79a/80a + Tổng hợp Doanh thu NV + Sổ từng nhóm DVKT)"
               className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
               <Download className="w-3.5 h-3.5" />

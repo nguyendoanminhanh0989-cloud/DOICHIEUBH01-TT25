@@ -3811,7 +3811,7 @@ export function buildChamCongWorkbook(params: {
 
     addDvktReportSheet(
       wb,
-      '8_DVKT_NV_ThucHien',
+      `${wb.worksheets.length + 1}_DVKT_NV_ThucHien`,
       `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT THEO NHÂN VIÊN THỰC HIỆN — ${revPeriodLabel}`,
       `Phạm vi: NHÂN VIÊN THỰC HIỆN (NGUOI_THUC_HIEN)  •  Dùng nút lọc ở dòng tiêu đề để lọc BS/NV hoặc Nhóm DVKT  •  Xuất: ${realTime.fullDateTime}`,
       dvktNv,
@@ -3822,7 +3822,7 @@ export function buildChamCongWorkbook(params: {
 
     addDvktReportSheet(
       wb,
-      '9_DVKT_BS_ChiDinh',
+      `${wb.worksheets.length + 1}_DVKT_BS_ChiDinh`,
       `THỐNG KÊ SỐ LƯỢNG & TIỀN DVKT THEO BÁC SĨ CHỈ ĐỊNH — ${revPeriodLabel}`,
       `Phạm vi: BÁC SĨ CHỈ ĐỊNH (MA_BAC_SI)  •  Dùng nút lọc ở dòng tiêu đề để lọc BS hoặc Nhóm DVKT  •  Xuất: ${realTime.fullDateTime}`,
       dvktBs,
@@ -3833,7 +3833,7 @@ export function buildChamCongWorkbook(params: {
 
     addDvktGroupSummarySheet(
       wb,
-      '10_TongHop_Nhom_NV',
+      `${wb.worksheets.length + 1}_TongHop_Nhom_NV`,
       `TỔNG HỢP TIỀN THEO NHÓM DVKT (NHÂN VIÊN THỰC HIỆN) — ${revPeriodLabel}`,
       `Phạm vi: NHÂN VIÊN THỰC HIỆN theo từng nhóm DVKT  •  Hỗ trợ AutoFilter  •  Xuất: ${realTime.fullDateTime}`,
       dvktNv,
@@ -3845,7 +3845,7 @@ export function buildChamCongWorkbook(params: {
 
     addDvktGroupSummarySheet(
       wb,
-      '11_TongHop_Nhom_BS',
+      `${wb.worksheets.length + 1}_TongHop_Nhom_BS`,
       `TỔNG HỢP TIỀN THEO NHÓM DVKT (BÁC SĨ CHỈ ĐỊNH) — ${revPeriodLabel}`,
       `Phạm vi: BÁC SĨ CHỈ ĐỊNH theo từng nhóm DVKT  •  Hỗ trợ AutoFilter  •  Xuất: ${realTime.fullDateTime}`,
       dvktBs,
@@ -3857,7 +3857,7 @@ export function buildChamCongWorkbook(params: {
 
     addDvktTypeSummarySheet(
       wb,
-      '12_TongHop_Theo_DVKT',
+      `${wb.worksheets.length + 1}_TongHop_Theo_DVKT`,
       `TỔNG HỢP SỐ LƯỢNG & DOANH THU TỪNG LOẠI DVKT — ${revPeriodLabel}`,
       patientDetails,
       dvktRecords,
@@ -3873,10 +3873,9 @@ export function buildChamCongWorkbook(params: {
     const effectiveDrugMonth = resolveEffectiveDrugMonth(drugRecords, effectiveRevMonth || undefined);
     const drugPeriodNote = effectiveDrugMonth ? revPeriodLabel : 'Toàn bộ file Thuốc đã nạp';
     const drugRep = computeDrugReport(drugRecords, staffDirectory, effectiveDrugMonth);
-    const baseIdx = dvktRecords.length > 0 ? 13 : 8;
     addDrugDetailSheet(
       wb,
-      `${baseIdx}_ChiTiet_Thuoc_TheoBS`,
+      `${wb.worksheets.length + 1}_ChiTiet_Thuoc_TheoBS`,
       `CHI TIẾT KÊ ĐƠN THUỐC THEO BÁC SĨ — ${drugPeriodNote.toUpperCase()}`,
       `Bác sĩ kê thuốc nào • Số lượng • Tổng tiền • Tiền BH thanh toán • Xuất: ${realTime.fullDateTime}`,
       drugRep,
@@ -3886,7 +3885,7 @@ export function buildChamCongWorkbook(params: {
     );
     addDoctorDrugSummarySheet(
       wb,
-      `${baseIdx + 1}_TongHop_TienThuoc_BS`,
+      `${wb.worksheets.length + 1}_TongHop_TienThuoc_BS`,
       `TỔNG HỢP TIỀN THUỐC THEO TỪNG BÁC SĨ — ${drugPeriodNote.toUpperCase()}`,
       `Mỗi bác sĩ 1 hàng • Chỉ báo cáo tổng tiền thuốc & BHTT • Xuất: ${realTime.fullDateTime}`,
       drugRep,
@@ -3896,7 +3895,7 @@ export function buildChamCongWorkbook(params: {
     );
     addDrugTypeSummarySheet(
       wb,
-      `${baseIdx + 2}_TongHop_TheoLoaiThuoc`,
+      `${wb.worksheets.length + 1}_TongHop_TheoLoaiThuoc`,
       `TỔNG DOANH THU & SỐ LƯỢNG TỪNG LOẠI THUỐC — ${drugPeriodNote.toUpperCase()}`,
       `Gộp toàn bộ theo từng loại thuốc • Số lượt kê • Tổng số lượng • Tổng tiền • Tiền BH thanh toán • Xuất: ${realTime.fullDateTime}`,
       drugRep.filteredRecords,
@@ -3906,11 +3905,22 @@ export function buildChamCongWorkbook(params: {
     );
     addDrugDailyTypeSummarySheet(
       wb,
-      `${baseIdx + 3}_Thuoc_TheoNgay`,
+      `${wb.worksheets.length + 1}_Thuoc_TheoNgay`,
       `DOANH THU & SỐ LƯỢNG TỪNG LOẠI THUỐC THEO NGÀY — ${drugPeriodNote.toUpperCase()}`,
       `Chi tiết từng ngày & từng loại thuốc • Số lượt kê • Tổng số lượng • Tổng tiền • Tiền BH thanh toán • Xuất: ${realTime.fullDateTime}`,
       drugRep.filteredRecords,
       '0369A1',
+      realTime,
+      thinBorder
+    );
+    addDoctorDailyDrugSummarySheet(
+      wb,
+      `${wb.worksheets.length + 1}_BS_KeThuoc_TheoNgay`,
+      `BÁC SĨ KÊ ĐƠN TỪNG LOẠI THUỐC THEO NGÀY (XML2) — ${drugPeriodNote.toUpperCase()}`,
+      `Tổng hợp theo Ngày + Bác sĩ + Loại thuốc • Xuất: ${realTime.fullDateTime}`,
+      drugRep.filteredRecords,
+      staffDirectory,
+      '1E40AF',
       realTime,
       thinBorder
     );
@@ -7474,7 +7484,7 @@ const DVKT_GROUP_SHEET_NAMES: Record<string, string> = {
   '1': 'Nhom1_XetNghiem',
   '2': 'Nhom2_CDHA',
   '3': 'Nhom3_TDCN',
-  '8_13_18': 'Nhom8_13_18_ThuThuat',
+  '8_18': 'Nhom8_18_ThuThuat',
   '13': 'Nhom13_CongKham',
   '18': 'Nhom18_ThuThuat',
   '8': 'Nhom8_PhauThuat',
@@ -7484,7 +7494,7 @@ const DVKT_GROUP_HEADER_COLORS: Record<string, string> = {
   '1': '0369A1',
   '2': '6D28D9',
   '3': 'B45309',
-  '8_13_18': '0D9488',
+  '8_18': '0D9488',
   '13': '0F766E',
   '18': '0D9488',
   '8': 'BE123C',
@@ -7492,8 +7502,8 @@ const DVKT_GROUP_HEADER_COLORS: Record<string, string> = {
 
 /**
  * Tạo Workbook Excel Chi tiết từng nhóm DVKT (mỗi nhóm 1 sheet):
- * - Nhóm Thủ thuật (gộp Nhóm 8, 13, 18): mẫu Sổ Thủ thuật/Phẫu thuật + đầy đủ BS chỉ định, Kết quả XML4, BS đọc KQ, Thời gian TH/KQ & chênh lệch
- * - Các nhóm khác (1, 2, 3...): Họ và tên, Giới tính, Tuổi, Địa chỉ, Số BHYT, Chẩn đoán (ICD chính), Nơi gửi, BS chỉ định (YL), Tên DVKT, Kết quả (XML4), Người thực hiện, BS đọc kết quả, Thời gian TH, Thời gian KQ, Thời gian (KQ - TH)
+ * - Nhóm Thủ thuật (gộp Nhóm 8, 18): mẫu Sổ Thủ thuật/Phẫu thuật + đầy đủ BS chỉ định, Kết quả XML4, BS đọc KQ, Thời gian TH/KQ & chênh lệch
+ * - Nhóm 13 (Công khám) và các nhóm khác (1, 2, 3...): mỗi nhóm 1 sheet riêng với Họ và tên, Giới tính, Tuổi, Địa chỉ, Số BHYT, Chẩn đoán (ICD chính), Nơi gửi, BS chỉ định (YL), Tên DVKT, Kết quả (XML4), Người thực hiện, BS đọc kết quả, Thời gian TH, Thời gian KQ, Thời gian (KQ - TH)
  */
 function addDvktGroupDetailSheets(params: {
   wb: ExcelJS.Workbook;
@@ -7539,13 +7549,13 @@ function addDvktGroupDetailSheets(params: {
   const groupBuckets = new Map<string, PatientDetailRevenueRow[]>();
   for (const d of filtered) {
     const rawCode = normalizeDvktGroupCode(d.maNhom) || 'Khac';
-    const bucketKey = rawCode === '8' || rawCode === '13' || rawCode === '18' ? '8_13_18' : rawCode;
+    const bucketKey = rawCode === '8' || rawCode === '18' ? '8_18' : rawCode;
     const arr = groupBuckets.get(bucketKey);
     if (arr) arr.push(d);
     else groupBuckets.set(bucketKey, [d]);
   }
 
-  const primaryOrder = ['1', '2', '3', '8_13_18'];
+  const primaryOrder = ['1', '2', '3', '13', '8_18'];
   const sortedGroupCodes = Array.from(groupBuckets.keys()).sort((a, b) => {
     const ia = primaryOrder.indexOf(a);
     const ib = primaryOrder.indexOf(b);
@@ -7570,8 +7580,8 @@ function addDvktGroupDetailSheets(params: {
     });
 
     const groupName =
-      code === '8_13_18'
-        ? 'Thủ thuật (Nhóm 8, 13, 18)'
+      code === '8_18'
+        ? 'Thủ thuật (Nhóm 8, 18)'
         : code === 'Khac'
           ? 'Chưa phân nhóm'
           : getDvktGroupName(code);
@@ -7589,7 +7599,7 @@ function addDvktGroupDetailSheets(params: {
       views: [{ state: 'frozen', ySplit: 3 }],
     });
 
-    const isPtttGroup = code === '8_13_18' || code === '8' || code === '13' || code === '18';
+    const isPtttGroup = code === '8_18' || code === '8' || code === '18';
 
     const resolveRowDetails = (d: PatientDetailRevenueRow) => {
       const gender = formatGenderVn(d.gioiTinh);
@@ -7773,7 +7783,7 @@ function addDvktGroupDetailSheets(params: {
     ws.mergeCells(totalRow.number, 1, totalRow.number, headers.length);
     const tc = totalRow.getCell(1);
     tc.value =
-      code === '8_13_18'
+      code === '8_18'
         ? `Tổng cộng ${groupName}: ${rows.length} lượt dịch vụ`
         : `Tổng cộng nhóm ${code} (${groupName}): ${rows.length} lượt dịch vụ`;
     tc.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
@@ -7798,8 +7808,8 @@ function addDvktGroupDetailSheets(params: {
 
 /**
  * Tạo Workbook Excel Chi tiết từng nhóm DVKT (mỗi nhóm 1 sheet):
- * - Nhóm Thủ thuật (gộp Nhóm 8, 13, 18): mẫu Sổ Thủ thuật/Phẫu thuật + đầy đủ BS chỉ định, Kết quả XML4, BS đọc KQ, Thời gian TH/KQ & chênh lệch
- * - Các nhóm khác (1, 2, 3...): Họ và tên, Giới tính, Tuổi, Địa chỉ, Số BHYT, Chẩn đoán (ICD chính), Nơi gửi, BS chỉ định (YL), Tên DVKT, Kết quả (XML4), Người thực hiện, BS đọc kết quả, Thời gian TH, Thời gian KQ, Thời gian (KQ - TH)
+ * - Nhóm Thủ thuật (gộp Nhóm 8, 18): mẫu Sổ Thủ thuật/Phẫu thuật + đầy đủ BS chỉ định, Kết quả XML4, BS đọc KQ, Thời gian TH/KQ & chênh lệch
+ * - Nhóm 13 (Công khám) và các nhóm khác (1, 2, 3...): mỗi nhóm 1 sheet riêng
  */
 export function buildDvktGroupDetailWorkbook(params: {
   patientDetails: PatientDetailRevenueRow[];
