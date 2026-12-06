@@ -253,6 +253,7 @@ export async function submitOneRecord(
       syncXmlFacilityGln,
       extractXmlFacilityCodes,
       resolveUsername,
+      formatJwtClaimsSummary,
     } = await import('./emrhubService');
     const kskCfg = await loadLocalEmrhubConfig();
     const fallbackSig = record.signatureBase64 || record.rawData?.CKS_BENH_VIEN || record.rawData?.CKS_NGUOI_KET_LUAN;
@@ -271,11 +272,31 @@ export async function submitOneRecord(
     );
     let res = await pushKskXml(kskCfg, xmlToSend, fallbackSig);
 
-    // Một số endpoint EMRHUB đối chiếu cả thẻ <MA_CSKCB> trong XML2 với Mã GLN 13 số (sender_id) thay vì mã 5 số
-    if (!res.ok && String(res.code || '') === 'FACILITY_CODE_USERNAME_NOT_MATCH' && senderId && record.trangThai !== 'SIGNED') {
-      onProgress?.('🔄 Cổng EMRHUB yêu cầu <MA_CSKCB> trùng Mã GLN 13 số — đang tự động đồng bộ và gửi lại...');
-      xmlToSend = syncXmlFacilityGln(xmlToSend, senderId, { alsoSyncMaCskcb: true });
-      res = await pushKskXml(kskCfg, xmlToSend, fallbackSig);
+    // Kiểm tra nếu JWT token trả về từ /api/auth/login mang mã cơ sở riêng (ma_cskcb / facility_code...) khác senderId
+    if (!res.ok && String(res.code || '') === 'FACILITY_CODE_USERNAME_NOT_MATCH' && record.trangThai !== 'SIGNED') {
+      const claims = res.jwtClaims || {};
+      const jwtFacility = [
+        claims.ma_cskcb,
+        claims.facility_code,
+        claims.facilityCode,
+        claims.cskcb_code,
+        claims.org_code,
+        claims.ma_don_vi,
+      ]
+        .map(v => (v !== undefined && v !== null ? String(v).trim() : ''))
+        .find(v => Boolean(v) && v !== senderId);
+
+      if (jwtFacility) {
+        onProgress?.(`🔄 Phát hiện mã cơ sở trong JWT (${jwtFacility}) — đang đồng bộ và thử gửi lại...`);
+        xmlToSend = syncXmlFacilityGln(xmlToSend, jwtFacility, { alsoSyncMaCskcb: true });
+        res = await pushKskXml(kskCfg, xmlToSend, fallbackSig);
+      }
+
+      if (!res.ok && String(res.code || '') === 'FACILITY_CODE_USERNAME_NOT_MATCH' && senderId) {
+        onProgress?.('🔄 Cổng EMRHUB yêu cầu <MA_CSKCB> trùng Mã GLN 13 số — đang tự động đồng bộ và gửi lại...');
+        xmlToSend = syncXmlFacilityGln(xmlToSend, senderId, { alsoSyncMaCskcb: true });
+        res = await pushKskXml(kskCfg, xmlToSend, fallbackSig);
+      }
     }
 
     if (res.ok) {
@@ -293,9 +314,10 @@ export async function submitOneRecord(
       };
     } else {
       const codes = extractXmlFacilityCodes(xmlToSend);
+      const jwtSummary = formatJwtClaimsSummary(res.jwtClaims);
       const extraHint =
         String(res.code || '') === 'FACILITY_CODE_USERNAME_NOT_MATCH'
-          ? ` [user=${resolveUsername(kskCfg)}, sender_id=${senderId}, MACSKCB=${codes.macskcb || 'trống'}, MA_CSKCB=${codes.maCskcb || 'trống'}, MA_GTIN_CSKCB=${codes.maGtin || 'trống'}]`
+          ? ` | codes={MACSKCB=${codes.macskcb || 'trống'}, MA_CSKCB=${codes.maCskcb || 'trống'}, MA_GTIN_CSKCB=${codes.maGtin || 'trống'}} | user=${resolveUsername(kskCfg)}, sender_id=${senderId}${jwtSummary ? ` | jwt={${jwtSummary}}` : ''}${res.rawResponse ? ` | raw=${res.rawResponse}` : ''}`
           : '';
       throw new Error(`Cổng EMRHUB từ chối (${res.code ?? res.httpStatus}): ${res.message || 'Lỗi không xác định'}${extraHint}`);
     }

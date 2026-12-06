@@ -56,6 +56,34 @@ export interface EmrhubPushResult {
   message?: string;
   syncCode?: string;
   msgId: string;
+  rawResponse?: string;
+  jwtClaims?: Record<string, any> | null;
+}
+
+/** Giải mã payload của JWT token (hỗ trợ UTF-8 & base64url, dùng để chẩn đoán mã cơ sở trong token) */
+export function decodeJwtPayload(token: string): Record<string, any> | null {
+  try {
+    const parts = String(token || '').split('.');
+    if (parts.length < 2) return null;
+    const b64url = parts[1];
+    const b64 = b64url.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64url.length % 4)) % 4);
+    const bin = atob(b64);
+    const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+    const jsonStr = new TextDecoder().decode(bytes);
+    const parsed = JSON.parse(jsonStr);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, any>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function formatJwtClaimsSummary(claims: Record<string, any> | null | undefined): string {
+  if (!claims || typeof claims !== 'object') return '';
+  const skip = new Set(['exp', 'iat', 'nbf', 'jti']);
+  return Object.entries(claims)
+    .filter(([k]) => !skip.has(k))
+    .map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+    .join(', ');
 }
 
 interface CachedToken {
@@ -314,6 +342,8 @@ export async function pushKskXml(
         message: resMsg,
         syncCode,
         msgId: header.msg_id,
+        rawResponse: JSON.stringify(json).slice(0, 600),
+        jwtClaims: decodeJwtPayload(token),
       };
     } catch (e) {
       lastErr = e;
@@ -538,11 +568,13 @@ export async function testEmrhubConfig(cfg: EmrhubConfig): Promise<EmrhubDiagnos
       const token = await emrhubLogin(cfg, true);
       const loginMs = Date.now() - t0;
       const expiresSec = tokenCache ? Math.max(0, Math.round((tokenCache.expiresAt - Date.now()) / 1000)) : 3600;
+      const claims = decodeJwtPayload(token);
+      const claimSummary = formatJwtClaimsSummary(claims);
       items.push({
         id: 'login',
         label: '5. Kết nối & Đăng nhập Cổng EMRHUB',
         status: 'ok',
-        detail: `Đăng nhập thành công (${loginMs} ms) • Đã nhận JWT Token (hiệu lực ~${Math.round(expiresSec / 60)} phút, độ dài ${token.length} ký tự).`,
+        detail: `Đăng nhập thành công (${loginMs} ms) • Đã nhận JWT Token (hiệu lực ~${Math.round(expiresSec / 60)} phút, độ dài ${token.length} ký tự)${claimSummary ? ` • Token claims: ${claimSummary}` : ''}.`,
       });
     } catch (err: any) {
       const msg = String(err?.message || err);
