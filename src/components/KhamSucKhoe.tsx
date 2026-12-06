@@ -3,7 +3,8 @@ import * as XLSX from 'xlsx';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   FileUp, Settings, Play, Download, CheckCircle2, AlertCircle, XCircle, Search, Home, Building2, FileCode2,
-  Trash2, FileText, Send, User, Check, ShieldCheck, Cpu, FileSpreadsheet, Printer, KeyRound
+  Trash2, FileText, Send, User, Check, ShieldCheck, Cpu, FileSpreadsheet, Printer, KeyRound,
+  History, RotateCcw, AlertTriangle, X
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { buildKskXml, parseKskXmlToRecords, signKskXmlByt2Steps } from '../lib/kskXmlBuilder';
@@ -18,6 +19,39 @@ import { type HoSoRecord } from '../lib/signAndSubmitService';
 import { loadLocalEmrhubConfig, loadLocalEmrhubConfigSync } from '../lib/emrhubService';
 import { exportKskToWord, printKskPaper } from '../lib/kskWordExporter';
 import { getSessionCache, getSessionSync, setSessionCache, setSessionSync } from '../lib/sessionCache';
+
+const KSK_DELETED_HISTORY_KEY = 'ksk_deleted_history_v1';
+
+interface KskDeletedBatch {
+  id: string;
+  deletedAt: string;
+  reason: string;
+  records: HoSoRecord[];
+}
+
+function loadKskDeletedHistory(): KskDeletedBatch[] {
+  try {
+    const raw = localStorage.getItem(KSK_DELETED_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveKskDeletedHistory(list: KskDeletedBatch[]) {
+  let trimmed = list.slice(0, 15);
+  while (trimmed.length >= 0) {
+    try {
+      localStorage.setItem(KSK_DELETED_HISTORY_KEY, JSON.stringify(trimmed));
+      return;
+    } catch {
+      if (trimmed.length === 0) break;
+      trimmed = trimmed.slice(0, -1);
+    }
+  }
+}
 
 
 
@@ -640,6 +674,129 @@ export default function KhamSucKhoe({ onGoHome }: { onGoHome: () => void }) {
     });
   };
 
+  const [deletedHistory, setDeletedHistory] = useState<KskDeletedBatch[]>(() => loadKskDeletedHistory());
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    kind: 'single' | 'selected' | 'all';
+    ids: string[];
+    label: string;
+  } | null>(null);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [undoToast, setUndoToast] = useState<{ batchId: string; count: number; reason: string } | null>(null);
+
+  useEffect(() => {
+    if (!undoToast) return;
+    const timer = window.setTimeout(() => setUndoToast(null), 10000);
+    return () => window.clearTimeout(timer);
+  }, [undoToast]);
+
+  const totalDeletedCount = deletedHistory.reduce((acc, b) => acc + (b.records?.length || 0), 0);
+
+  const updateDeletedHistory = (updater: (prev: KskDeletedBatch[]) => KskDeletedBatch[]) => {
+    setDeletedHistory(prev => {
+      const next = updater(prev);
+      saveKskDeletedHistory(next);
+      return next;
+    });
+  };
+
+  const executeDeleteRecords = (idsToDelete: string[], reason: string, clearAll = false) => {
+    if (!idsToDelete || idsToDelete.length === 0) return;
+    const idSet = new Set(idsToDelete);
+    const toRemove = records.filter(r => idSet.has(r.id));
+    if (toRemove.length === 0) return;
+
+    const batchId = `del_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const batch: KskDeletedBatch = {
+      id: batchId,
+      deletedAt: new Date().toLocaleString('vi-VN'),
+      reason,
+      records: toRemove,
+    };
+    updateDeletedHistory(prev => [batch, ...prev].slice(0, 15));
+
+    const remaining = records.filter(r => !idSet.has(r.id));
+    setRecords(remaining);
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      idsToDelete.forEach(id => next.delete(id));
+      return next;
+    });
+    if (clearAll && remaining.length === 0) {
+      setFileName('');
+      setActiveTab('upload');
+    }
+    if (showKskForm?.recordId && idSet.has(showKskForm.recordId)) {
+      if (remaining.length > 0) {
+        const nextRec = remaining[0];
+        setShowKskForm({
+          type: ((nextRec as any).kskType || nextRec.rawData?.TYPE || showKskForm.type) as KskType,
+          recordId: nextRec.id,
+          initialData: nextRec.rawData,
+        });
+      } else {
+        setShowKskForm({
+          type: showKskForm.type,
+          recordId: undefined,
+          waitingId: undefined,
+          initialData: {},
+        });
+      }
+    }
+    setUndoToast({ batchId, count: toRemove.length, reason });
+  };
+
+  const requestDeleteRecords = (
+    idsToDelete: string[],
+    kind: 'single' | 'selected' | 'all',
+    label?: string
+  ) => {
+    if (!idsToDelete || idsToDelete.length === 0) return;
+    const defaultLabel =
+      kind === 'all'
+        ? `TOÀN BỘ ${idsToDelete.length} hồ sơ trong danh sách`
+        : kind === 'selected'
+          ? `${idsToDelete.length} hồ sơ đang tích chọn`
+          : label || 'hồ sơ này';
+    setDeleteConfirm({
+      kind,
+      ids: idsToDelete,
+      label: label || defaultLabel,
+    });
+  };
+
+  const restoreBatch = (batchId: string, singleRecordId?: string) => {
+    const batch = deletedHistory.find(b => b.id === batchId);
+    if (!batch) return;
+    const toRestore = singleRecordId
+      ? batch.records.filter(r => r.id === singleRecordId)
+      : batch.records;
+    if (toRestore.length === 0) return;
+
+    setRecords(prev => {
+      const existingIds = new Set(prev.map(r => r.id));
+      const additions = toRestore.filter(r => !existingIds.has(r.id));
+      return [...prev, ...additions];
+    });
+    setSelectedIds(prev => new Set([...Array.from(prev), ...toRestore.map(r => r.id)]));
+    setActiveTab('preview');
+
+    updateDeletedHistory(prev =>
+      prev
+        .map(b =>
+          b.id !== batchId
+            ? b
+            : {
+                ...b,
+                records: singleRecordId ? b.records.filter(r => r.id !== singleRecordId) : [],
+              }
+        )
+        .filter(b => b.records.length > 0)
+    );
+    if (undoToast?.batchId === batchId && !singleRecordId) {
+      setUndoToast(null);
+    }
+  };
+
   const toggleSelect = (id: string) => {
     setSelectedIds(prev => {
       const next = new Set(prev);
@@ -776,6 +933,21 @@ export default function KhamSucKhoe({ onGoHome }: { onGoHome: () => void }) {
           </label>
 
           <div className="flex-1" />
+
+          <button
+            type="button"
+            onClick={() => setShowHistoryModal(true)}
+            className={cn(
+              'px-3 py-2 rounded-lg text-sm font-bold transition-all flex items-center gap-1.5 cursor-pointer border',
+              totalDeletedCount > 0
+                ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 shadow-2xs'
+                : 'bg-white hover:bg-slate-100 text-slate-600 border-slate-200'
+            )}
+            title="Xem lịch sử các ca KSK đã xóa và khôi phục lại nếu lỡ tay xóa"
+          >
+            <History className="w-4 h-4" />
+            Lịch sử xóa / Khôi phục ({totalDeletedCount})
+          </button>
 
           <div className="flex flex-wrap gap-2">
             <button
@@ -1113,15 +1285,42 @@ export default function KhamSucKhoe({ onGoHome }: { onGoHome: () => void }) {
 
                   <button
                     onClick={() => {
-                      setRecords([]);
-                      setSelectedIds(new Set());
-                      setFileName('');
-                      setActiveTab('upload');
+                      if (selectedIds.size === 0) return;
+                      requestDeleteRecords(Array.from(selectedIds), 'selected');
                     }}
-                    className="px-3 py-1.5 bg-rose-50 text-rose-600 border border-rose-200 rounded-lg font-bold text-xs hover:bg-rose-100 flex items-center gap-1.5 cursor-pointer"
+                    disabled={selectedIds.size === 0}
+                    className="px-3 py-1.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-lg font-bold text-xs hover:bg-rose-100 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    title="Chỉ xóa các hồ sơ đang tích chọn"
                   >
                     <Trash2 className="w-4 h-4" />
-                    Xóa danh sách
+                    Xóa đã chọn ({selectedIds.size})
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      if (records.length === 0) return;
+                      requestDeleteRecords(records.map(r => r.id), 'all');
+                    }}
+                    className="px-3 py-1.5 bg-rose-600 text-white border border-rose-700 rounded-lg font-bold text-xs hover:bg-rose-700 flex items-center gap-1.5 cursor-pointer"
+                    title="Xóa toàn bộ tất cả hồ sơ trong danh sách hiện tại"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Xóa toàn bộ DS
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowHistoryModal(true)}
+                    className={cn(
+                      'px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 cursor-pointer border',
+                      totalDeletedCount > 0
+                        ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    )}
+                    title="Xem lịch sử các ca đã xóa để khôi phục lại"
+                  >
+                    <History className="w-4 h-4" />
+                    Lịch sử ({totalDeletedCount})
                   </button>
                 </div>
               </div>
@@ -1251,6 +1450,16 @@ export default function KhamSucKhoe({ onGoHome }: { onGoHome: () => void }) {
                             )}
                           >
                             <Send className="w-3 h-3" /> Đẩy API
+                          </button>
+                          <button
+                            onClick={() => {
+                              const name = r.rawData?.HO_TEN || r.hoTen || 'hồ sơ này';
+                              requestDeleteRecords([r.id], 'single', name);
+                            }}
+                            title="Xóa hồ sơ này"
+                            className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded text-xs font-semibold border border-rose-200 transition-colors flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
                           </button>
                         </div>
                       </td>
@@ -1469,6 +1678,11 @@ export default function KhamSucKhoe({ onGoHome }: { onGoHome: () => void }) {
           onDownloadXmlFromSidebar={() => {
             handleExportXML();
           }}
+          deletedHistoryCount={totalDeletedCount}
+          onOpenDeleteHistory={() => setShowHistoryModal(true)}
+          onDeleteRecords={(ids) =>
+            requestDeleteRecords(ids, ids.length === 1 ? 'single' : 'selected')
+          }
           onSelectRecord={(targetRecord, currentFormData) => {
             // Nếu đang sửa 1 ca đã có trong danh sách thì tự động cập nhật dữ liệu mới nhất trước khi chuyển ca
             if (showKskForm.recordId && currentFormData) {
@@ -1549,6 +1763,278 @@ export default function KhamSucKhoe({ onGoHome }: { onGoHome: () => void }) {
             setActiveTab('preview');
           }}
         />
+      )}
+
+      {/* Hộp thoại Cảnh báo Xác nhận Xóa rõ ràng (chống bấm nhầm mất cả danh sách) */}
+      {deleteConfirm && (() => {
+        const previewTargets = records.filter(r => deleteConfirm.ids.includes(r.id));
+        const hasPartialSelected =
+          deleteConfirm.kind === 'all' && selectedIds.size > 0 && selectedIds.size < records.length;
+        return (
+          <div className="fixed inset-0 z-[350] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+            <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-rose-200 animate-in fade-in zoom-in-95 duration-150">
+              <div className="px-5 py-4 bg-rose-50 border-b border-rose-200 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-rose-800">
+                  <div className="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black">
+                      {deleteConfirm.kind === 'all'
+                        ? `Cảnh báo: Xóa TOÀN BỘ ${records.length} hồ sơ?`
+                        : deleteConfirm.kind === 'selected'
+                          ? `Xác nhận xóa ${deleteConfirm.ids.length} ca đã tích chọn?`
+                          : `Xác nhận xóa ca "${deleteConfirm.label}"?`}
+                    </h3>
+                    <p className="text-xs text-rose-700 font-medium">
+                      Hãy kiểm tra kỹ trước khi xóa để tránh mất dữ liệu vừa nhập
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirm(null)}
+                  className="p-1.5 text-rose-500 hover:bg-rose-100 rounded-lg cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-3 text-sm text-slate-700">
+                {hasPartialSelected && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold leading-relaxed">
+                    Bạn hiện chỉ đang tích chọn <b>{selectedIds.size}/{records.length}</b> hồ sơ, nhưng vừa bấm nút{' '}
+                    <b>"Xóa toàn bộ DS"</b>. Nếu chỉ muốn xóa {selectedIds.size} ca vừa tích, hãy chọn nút màu vàng bên dưới!
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 max-h-40 overflow-y-auto text-xs">
+                  <div className="font-bold text-slate-600 mb-1">
+                    Danh sách sắp xóa ({previewTargets.length} ca):
+                  </div>
+                  {previewTargets.slice(0, 5).map((r, i) => (
+                    <div key={r.id} className="flex items-center justify-between gap-2 text-slate-800">
+                      <span className="font-semibold truncate">
+                        {i + 1}. {r.rawData?.HO_TEN || r.hoTen || '(Chưa nhập tên)'}
+                      </span>
+                      <span className="text-slate-500 font-mono shrink-0">
+                        {r.rawData?.SO_CCCD || 'Chưa CCCD'}
+                      </span>
+                    </div>
+                  ))}
+                  {previewTargets.length > 5 && (
+                    <div className="text-slate-500 italic pt-1">
+                      ... và {previewTargets.length - 5} hồ sơ khác
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 font-medium">
+                  <History className="w-4 h-4 shrink-0 text-emerald-600" />
+                  <span>
+                    Hồ sơ sau khi xóa vẫn được lưu tạm vào <b>Lịch sử xóa</b> trên trình duyệt máy này để bạn mở &amp; khôi phục lại nếu lỡ tay.
+                  </span>
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirm(null)}
+                  className="px-4 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl cursor-pointer"
+                >
+                  Hủy bỏ (Giữ nguyên)
+                </button>
+                {hasPartialSelected && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const selIds = Array.from(selectedIds);
+                      setDeleteConfirm(null);
+                      executeDeleteRecords(selIds, `Xóa ${selIds.length} ca đang chọn`, false);
+                    }}
+                    className="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl cursor-pointer"
+                  >
+                    Chỉ xóa {selectedIds.size} ca đã tích chọn
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const confirmObj = deleteConfirm;
+                    setDeleteConfirm(null);
+                    executeDeleteRecords(
+                      confirmObj.ids,
+                      confirmObj.kind === 'all'
+                        ? `Xóa toàn bộ danh sách (${confirmObj.ids.length} ca)`
+                        : confirmObj.kind === 'selected'
+                          ? `Xóa ${confirmObj.ids.length} ca đã chọn`
+                          : `Xóa ca ${confirmObj.label}`,
+                      confirmObj.kind === 'all'
+                    );
+                  }}
+                  className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {deleteConfirm.kind === 'all'
+                    ? `Xác nhận xóa toàn bộ (${deleteConfirm.ids.length})`
+                    : `Xác nhận xóa (${deleteConfirm.ids.length})`}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Modal Lịch sử đã xóa & Khôi phục hồ sơ */}
+      {showHistoryModal && (
+        <div className="fixed inset-0 z-[350] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <History className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-800">
+                    Lịch sử các ca KSK đã xóa ({totalDeletedCount} hồ sơ)
+                  </h3>
+                  <p className="text-xs text-slate-500 font-medium">
+                    Lưu cục bộ trên trình duyệt máy này • Bấm "Khôi phục" để mở lại vào danh sách làm việc
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHistoryModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {deletedHistory.length === 0 ? (
+                <div className="py-12 text-center text-slate-400 text-sm space-y-2">
+                  <History className="w-9 h-9 mx-auto text-slate-300" />
+                  <div className="font-semibold text-slate-600">Chưa có lịch sử xóa nào</div>
+                  <div className="text-xs">Khi bạn xóa từng ca hoặc xóa cả danh sách, bản sao sẽ tự lưu tại đây để phòng lỡ tay.</div>
+                </div>
+              ) : (
+                deletedHistory.map(batch => (
+                  <div key={batch.id} className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+                    <div className="px-3.5 py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-black text-slate-800">
+                          {batch.reason} ({batch.records.length} hồ sơ)
+                        </div>
+                        <div className="text-[11px] text-slate-500">Thời gian xóa: {batch.deletedAt}</div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => restoreBatch(batch.id)}
+                          className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Khôi phục cả nhóm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDeletedHistory(prev => prev.filter(b => b.id !== batch.id))
+                          }
+                          className="px-2 py-1 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-lg text-xs font-semibold cursor-pointer"
+                          title="Xóa hẳn nhóm này khỏi lịch sử"
+                        >
+                          Xóa vĩnh viễn
+                        </button>
+                      </div>
+                    </div>
+                    <div className="p-2.5 space-y-1 max-h-48 overflow-y-auto">
+                      {batch.records.map((rec, rIdx) => {
+                        const name = rec.rawData?.HO_TEN || rec.hoTen || '(Chưa nhập tên)';
+                        return (
+                          <div
+                            key={rec.id}
+                            className="flex items-center justify-between gap-2 bg-white border border-slate-200/80 rounded-lg px-2.5 py-1.5 text-xs"
+                          >
+                            <div className="min-w-0 flex-1 truncate">
+                              <span className="font-mono text-slate-400 mr-1.5">#{rIdx + 1}</span>
+                              <span className="font-bold text-slate-800">{name}</span>
+                              {rec.rawData?.SO_CCCD && (
+                                <span className="text-slate-500 font-mono ml-2">{rec.rawData.SO_CCCD}</span>
+                              )}
+                              {rec.rawData?.NGAY_VAO && (
+                                <span className="text-slate-400 ml-2">({rec.rawData.NGAY_VAO})</span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => restoreBatch(batch.id, rec.id)}
+                              className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded font-bold text-[11px] flex items-center gap-1 shrink-0 cursor-pointer"
+                            >
+                              <RotateCcw className="w-3 h-3" /> Khôi phục
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+              {deletedHistory.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm('Xóa sạch toàn bộ lịch sử các ca đã xóa?')) {
+                      updateDeletedHistory(() => []);
+                    }
+                  }}
+                  className="px-3 py-1.5 text-xs font-bold text-rose-600 bg-white hover:bg-rose-50 border border-rose-200 rounded-xl cursor-pointer"
+                >
+                  Dọn sạch lịch sử
+                </button>
+              ) : (
+                <div />
+              )}
+              <button
+                type="button"
+                onClick={() => setShowHistoryModal(false)}
+                className="px-4 py-1.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Thanh hoàn tác nhanh ngay sau khi xóa */}
+      {undoToast && (
+        <div className="fixed bottom-5 right-5 z-[360] bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 border border-slate-700 animate-in fade-in slide-in-from-bottom-4 duration-150">
+          <div className="text-xs">
+            <div className="font-bold">Đã xóa {undoToast.count} hồ sơ</div>
+            <div className="text-slate-300 text-[11px]">{undoToast.reason}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => restoreBatch(undoToast.batchId)}
+            className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-lg flex items-center gap-1 cursor-pointer shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> Hoàn tác
+          </button>
+          <button
+            type="button"
+            onClick={() => setUndoToast(null)}
+            className="p-1 text-slate-400 hover:text-white cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       )}
     </div>
   );

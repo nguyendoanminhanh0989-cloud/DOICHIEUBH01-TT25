@@ -21,6 +21,7 @@ import {
   UserPlus,
   Users,
   Search,
+  History,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { KskType, KSK_SCHEMAS, KskField, getAllFields, getDefaultKskFormData } from '../../lib/kskSchemas';
@@ -61,6 +62,9 @@ interface KskDynamicFormProps {
   onSignAndSendXmlFromSidebar?: () => Promise<void> | void;
   onSendUnsignedXmlFromSidebar?: () => Promise<void> | void;
   onDownloadXmlFromSidebar?: () => void;
+  onDeleteRecords?: (ids: string[]) => void;
+  deletedHistoryCount?: number;
+  onOpenDeleteHistory?: () => void;
 }
 
 /** Trích năm sinh 4 chữ số từ NGAY_SINH (yyyymmdd, YYYY-MM-DD, DD/MM/YYYY) */
@@ -175,6 +179,9 @@ export default function KskDynamicForm({
   onSignAndSendXmlFromSidebar,
   onSendUnsignedXmlFromSidebar,
   onDownloadXmlFromSidebar,
+  onDeleteRecords,
+  deletedHistoryCount = 0,
+  onOpenDeleteHistory,
 }: KskDynamicFormProps) {
   const schema = KSK_SCHEMAS[type];
   const [viewMode, setViewMode] = useState<'paper' | 'tabs'>('paper');
@@ -1029,27 +1036,49 @@ export default function KskDynamicForm({
                 <b className="text-blue-700">{signedRecordsCount}</b>/{allRecords.length}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                const preserveOrg = {
-                  MA_CSKCB: formData.MA_CSKCB,
-                  MA_GTIN_CSKCB: formData.MA_GTIN_CSKCB,
-                  NGAY_VAO: formData.NGAY_VAO,
-                  NGUOI_KET_LUAN: formData.NGUOI_KET_LUAN,
-                  DIA_DANH_KET_LUAN: formData.DIA_DANH_KET_LUAN,
-                };
-                if (onStartNewCase) {
-                  onStartNewCase(preserveOrg);
-                } else {
-                  setFormData(prepareInitialFormData(type, preserveOrg));
-                }
-              }}
-              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-xs flex items-center gap-1 shadow-2xs cursor-pointer transition-colors"
-              title="Làm mới biểu mẫu bên trái để nhập ca tiếp theo"
-            >
-              <UserPlus className="w-3.5 h-3.5" /> + Nhập ca mới
-            </button>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {deletedHistoryCount > 0 && onOpenDeleteHistory && (
+                <button
+                  type="button"
+                  onClick={onOpenDeleteHistory}
+                  className="px-2 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg font-bold text-xs flex items-center gap-1 cursor-pointer transition-colors"
+                  title="Mở lịch sử các ca đã xóa để khôi phục"
+                >
+                  <History className="w-3.5 h-3.5" /> Khôi phục ({deletedHistoryCount})
+                </button>
+              )}
+              {selectedIds.size > 0 && onDeleteRecords && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteRecords(Array.from(selectedIds))}
+                  className="px-2 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold text-xs flex items-center gap-1 cursor-pointer transition-colors"
+                  title="Xóa các ca đang tích chọn"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Xóa ({selectedIds.size})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const preserveOrg = {
+                    MA_CSKCB: formData.MA_CSKCB,
+                    MA_GTIN_CSKCB: formData.MA_GTIN_CSKCB,
+                    NGAY_VAO: formData.NGAY_VAO,
+                    NGUOI_KET_LUAN: formData.NGUOI_KET_LUAN,
+                    DIA_DANH_KET_LUAN: formData.DIA_DANH_KET_LUAN,
+                  };
+                  if (onStartNewCase) {
+                    onStartNewCase(preserveOrg);
+                  } else {
+                    setFormData(prepareInitialFormData(type, preserveOrg));
+                  }
+                }}
+                className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-xs flex items-center gap-1 shadow-2xs cursor-pointer transition-colors"
+                title="Làm mới biểu mẫu bên trái để nhập ca tiếp theo"
+              >
+                <UserPlus className="w-3.5 h-3.5" /> + Nhập ca mới
+              </button>
+            </div>
           </div>
 
           {/* Bảng danh sách ca bên phải */}
@@ -1078,7 +1107,8 @@ export default function KskDynamicForm({
                     <th className="p-2 text-center w-9 border-r border-slate-200 font-bold">STT</th>
                     <th className="p-2 border-r border-slate-200 font-bold">Họ và tên</th>
                     <th className="p-2 text-center w-14 border-r border-slate-200 font-bold">Năm sinh</th>
-                    <th className="p-2 text-center w-28 font-bold">Trạng thái</th>
+                    <th className="p-2 text-center w-28 border-r border-slate-200 font-bold">Trạng thái</th>
+                    <th className="p-2 text-center w-9 font-bold">Xóa</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1127,7 +1157,7 @@ export default function KskDynamicForm({
                         <td className="p-2 text-center border-r border-slate-100 font-mono text-slate-700">
                           {namSinh}
                         </td>
-                        <td className="p-1.5 text-center">
+                        <td className="p-1.5 text-center border-r border-slate-100">
                           {isSubmitted ? (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 font-bold text-[10.5px] border border-teal-300">
                               <CheckCircle2 className="w-3 h-3 shrink-0" /> Đã gửi XML
@@ -1141,6 +1171,19 @@ export default function KskDynamicForm({
                               <Clock className="w-3 h-3 shrink-0" /> Chưa ký XML
                             </span>
                           )}
+                        </td>
+                        <td
+                          className="p-1.5 text-center"
+                          onClick={e => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onDeleteRecords?.([r.id])}
+                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer"
+                            title={`Xóa ca ${hoTen}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </td>
                       </tr>
                     );
