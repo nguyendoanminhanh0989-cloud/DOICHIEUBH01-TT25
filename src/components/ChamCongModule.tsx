@@ -1740,44 +1740,60 @@ export default function ChamCongModule() {
           ) : (
             <div className="space-y-3">
               {/* KPI tổng quan DVKT (tính động theo bộ lọc hiện tại) */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase">
-                    Nhân sự có DVKT ({dvktRole === 'NV_THUC_HIEN' ? 'NV thực hiện' : 'BS chỉ định'})
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                    <div className="text-[11px] font-bold text-slate-500 uppercase">
+                      Nhân sự có DVKT ({dvktRole === 'NV_THUC_HIEN' ? 'NV thực hiện' : 'BS chỉ định'})
+                    </div>
+                    <div className="text-2xl font-black text-purple-700 mt-1">
+                      {dvktFilteredReport.grandTotals.totalStaff}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Tổng loại DVKT: <b>{dvktFilteredReport.grandTotals.totalServiceTypes}</b>
+                      {hasActiveDvktFilter ? ' (đang lọc)' : ''}
+                    </div>
                   </div>
-                  <div className="text-2xl font-black text-purple-700 mt-1">
-                    {dvktFilteredReport.grandTotals.totalStaff}
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Tổng loại DVKT: <b>{dvktFilteredReport.grandTotals.totalServiceTypes}</b>
-                    {hasActiveDvktFilter ? ' (đang lọc)' : ''}
-                  </div>
-                </div>
-                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng lượt & số lượng</div>
-                  <div className="text-2xl font-black text-slate-900 mt-1">
-                    {dvktFilteredReport.grandTotals.totalExecutions.toLocaleString('vi-VN')} lượt
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Tổng SL (SO_LUONG): <b>{formatMoneyVn(dvktFilteredReport.grandTotals.totalQuantity)}</b>
-                  </div>
-                </div>
-                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng tiền BV / Tổng tiền BH</div>
-                  <div className="text-xl font-black text-blue-700 mt-1">
-                    {formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBv)} đ
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Tổng tiền BH: <b className="text-blue-700">{formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBh)} đ</b>
+                  <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                    <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng lượt & số lượng</div>
+                    <div className="text-2xl font-black text-slate-900 mt-1">
+                      {dvktFilteredReport.grandTotals.totalExecutions.toLocaleString('vi-VN')} lượt
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Tổng SL (SO_LUONG): <b>{formatMoneyVn(dvktFilteredReport.grandTotals.totalQuantity)}</b>
+                    </div>
                   </div>
                 </div>
-                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase">T_BHTT • T_BNTT • T_BNCCT</div>
-                  <div className="text-xl font-black text-emerald-700 mt-1">
-                    {formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBhtt)} đ
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                  <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                    <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng tiền BV</div>
+                    <div className="text-lg font-black text-slate-900 mt-1 font-mono tabular-nums">
+                      {formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBv)} đ
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    BN TT: <b className="text-rose-700">{formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBntt)} đ</b> • BN CCT: <b className="text-amber-700">{formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBncct)} đ</b>
+                  <div className="bg-white rounded-xl border border-blue-200 p-3 shadow-2xs">
+                    <div className="text-[11px] font-bold text-blue-700 uppercase">Tổng tiền BH</div>
+                    <div className="text-lg font-black text-blue-700 mt-1 font-mono tabular-nums">
+                      {formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBh)} đ
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl border border-emerald-200 p-3 shadow-2xs">
+                    <div className="text-[11px] font-bold text-emerald-700 uppercase">BH thanh toán (T_BHTT)</div>
+                    <div className="text-lg font-black text-emerald-700 mt-1 font-mono tabular-nums">
+                      {formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBhtt)} đ
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl border border-rose-200 p-3 shadow-2xs">
+                    <div className="text-[11px] font-bold text-rose-700 uppercase">BN thanh toán (T_BNTT)</div>
+                    <div className="text-lg font-black text-rose-700 mt-1 font-mono tabular-nums">
+                      {formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBntt)} đ
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl border border-amber-200 p-3 shadow-2xs">
+                    <div className="text-[11px] font-bold text-amber-700 uppercase">BN cùng chi trả (T_BNCCT)</div>
+                    <div className="text-lg font-black text-amber-700 mt-1 font-mono tabular-nums">
+                      {formatMoneyVn(dvktFilteredReport.grandTotals.totalTienBncct)} đ
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2007,11 +2023,14 @@ export default function ChamCongModule() {
                               <b>{gs.soLan}</b> lần ({gs.soLoaiDvkt} loại)
                             </span>
                             <span className="font-mono font-black text-blue-700">
-                              {formatMoneyVn(gs.tongTienBh)} đ
+                              BH: {formatMoneyVn(gs.tongTienBh)} đ
                             </span>
                           </div>
-                          <div className="mt-0.5 text-[10.5px] text-emerald-700 font-bold text-right">
-                            BHTT: {formatMoneyVn(gs.tongTienBhtt)} đ
+                          <div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px] font-semibold border-t border-slate-200/70 pt-1">
+                            <span className="text-slate-600">BV: <b>{formatMoneyVn(gs.tongTienBv)}</b></span>
+                            <span className="text-emerald-700 text-right">BHTT: <b>{formatMoneyVn(gs.tongTienBhtt)}</b></span>
+                            <span className="text-rose-700">BNTT: <b>{formatMoneyVn(gs.tongTienBntt)}</b></span>
+                            <span className="text-amber-700 text-right">BNCCT: <b>{formatMoneyVn(gs.tongTienBncct)}</b></span>
                           </div>
                         </button>
                       );
@@ -2061,11 +2080,20 @@ export default function ChamCongModule() {
                           <span className="text-slate-700">
                             <b>{st.tongSoLoaiDvkt}</b> loại • <b>{st.tongSoLan}</b> lần (SL: {formatMoneyVn(st.tongSoLuong)})
                           </span>
+                          <span className="text-slate-800">
+                            BV: <b>{formatMoneyVn(st.tongTienBv)} đ</b>
+                          </span>
                           <span className="text-blue-700">
-                            Tiền BH: <b>{formatMoneyVn(st.tongTienBh)} đ</b>
+                            BH: <b>{formatMoneyVn(st.tongTienBh)} đ</b>
                           </span>
                           <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
-                            BH thanh toán: <b>{formatMoneyVn(st.tongTienBhtt)} đ</b>
+                            BHTT: <b>{formatMoneyVn(st.tongTienBhtt)} đ</b>
+                          </span>
+                          <span className="text-rose-700">
+                            BNTT: <b>{formatMoneyVn(st.tongTienBntt)} đ</b>
+                          </span>
+                          <span className="text-amber-700">
+                            BNCCT: <b>{formatMoneyVn(st.tongTienBncct)} đ</b>
                           </span>
                           <button
                             type="button"
@@ -2373,22 +2401,38 @@ export default function ChamCongModule() {
                           : 'Theo NV thực hiện'}
                         )
                       </span>
-                      <div className="flex flex-wrap items-center gap-2.5 font-extrabold">
-                        <span className="text-slate-700">
-                          Tổng BV: {formatMoneyVn(refTotals.tongTienBv)} đ
-                        </span>
-                        <span className="text-blue-700">
-                          Tổng BH: {formatMoneyVn(refTotals.tongTien)} đ
-                        </span>
-                        <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
-                          T_BHTT: {formatMoneyVn(refTotals.tienBhThanhToan)} đ
-                        </span>
-                        <span className="text-rose-700">
-                          T_BNTT: {formatMoneyVn(refTotals.tienBntt)} đ
-                        </span>
-                        <span className="text-amber-700">
-                          T_BNCCT: {formatMoneyVn(refTotals.tienBncct)} đ
-                        </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                      <div className="px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50/70">
+                        <div className="text-[10.5px] font-bold text-slate-600 uppercase">Tổng tiền BV</div>
+                        <div className="text-base font-black text-slate-900 font-mono tabular-nums mt-0.5">
+                          {formatMoneyVn(refTotals.tongTienBv)} đ
+                        </div>
+                      </div>
+                      <div className="px-2.5 py-2 rounded-xl border border-blue-200 bg-blue-50/50">
+                        <div className="text-[10.5px] font-bold text-blue-700 uppercase">Tổng tiền BH</div>
+                        <div className="text-base font-black text-blue-700 font-mono tabular-nums mt-0.5">
+                          {formatMoneyVn(refTotals.tongTien)} đ
+                        </div>
+                      </div>
+                      <div className="px-2.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50/60">
+                        <div className="text-[10.5px] font-bold text-emerald-700 uppercase">BH thanh toán (T_BHTT)</div>
+                        <div className="text-base font-black text-emerald-700 font-mono tabular-nums mt-0.5">
+                          {formatMoneyVn(refTotals.tienBhThanhToan)} đ
+                        </div>
+                      </div>
+                      <div className="px-2.5 py-2 rounded-xl border border-rose-200 bg-rose-50/50">
+                        <div className="text-[10.5px] font-bold text-rose-700 uppercase">BN thanh toán (T_BNTT)</div>
+                        <div className="text-base font-black text-rose-700 font-mono tabular-nums mt-0.5">
+                          {formatMoneyVn(refTotals.tienBntt)} đ
+                        </div>
+                      </div>
+                      <div className="px-2.5 py-2 rounded-xl border border-amber-200 bg-amber-50/50">
+                        <div className="text-[10.5px] font-bold text-amber-700 uppercase">BN cùng chi trả (T_BNCCT)</div>
+                        <div className="text-base font-black text-amber-700 font-mono tabular-nums mt-0.5">
+                          {formatMoneyVn(refTotals.tienBncct)} đ
+                        </div>
                       </div>
                     </div>
 
@@ -2439,8 +2483,12 @@ export default function ChamCongModule() {
                       <ClipboardCheck className="w-4 h-4 text-purple-600" />
                       I. Nhóm Nhân Viên Thực Hiện (NGUOI_THUC_HIEN) — {filteredRevenueThucHien.rows.length} nhân sự (Mỗi NV 1 hàng)
                     </div>
-                    <div className="text-xs font-extrabold text-emerald-700">
-                      Tổng tiền: {formatMoneyVn(filteredRevenueThucHien.totals.tongTien)} đ • BHTT: {formatMoneyVn(filteredRevenueThucHien.totals.tienBhThanhToan)} đ
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+                      <span className="text-slate-700">BV: {formatMoneyVn(filteredRevenueThucHien.totals.tongTienBv)} đ</span>
+                      <span className="text-blue-700">BH: {formatMoneyVn(filteredRevenueThucHien.totals.tongTien)} đ</span>
+                      <span className="text-emerald-700">BHTT: {formatMoneyVn(filteredRevenueThucHien.totals.tienBhThanhToan)} đ</span>
+                      <span className="text-rose-700">BNTT: {formatMoneyVn(filteredRevenueThucHien.totals.tienBntt)} đ</span>
+                      <span className="text-amber-700">BNCCT: {formatMoneyVn(filteredRevenueThucHien.totals.tienBncct)} đ</span>
                     </div>
                   </div>
                   <div className="overflow-x-auto">
@@ -2560,8 +2608,12 @@ export default function ChamCongModule() {
                       {filteredRevenueThucHien.rows.length > 0 ? 'II. ' : ''}
                       Nhóm Bác Sĩ Chỉ Định (MA_BAC_SI) — {filteredRevenueChiDinh.rows.length} bác sĩ (Mỗi BS 1 hàng)
                     </div>
-                    <div className="text-xs font-extrabold text-emerald-700">
-                      Tổng tiền: {formatMoneyVn(filteredRevenueChiDinh.totals.tongTien)} đ • BHTT: {formatMoneyVn(filteredRevenueChiDinh.totals.tienBhThanhToan)} đ
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+                      <span className="text-slate-700">BV: {formatMoneyVn(filteredRevenueChiDinh.totals.tongTienBv)} đ</span>
+                      <span className="text-blue-700">BH: {formatMoneyVn(filteredRevenueChiDinh.totals.tongTien)} đ</span>
+                      <span className="text-emerald-700">BHTT: {formatMoneyVn(filteredRevenueChiDinh.totals.tienBhThanhToan)} đ</span>
+                      <span className="text-rose-700">BNTT: {formatMoneyVn(filteredRevenueChiDinh.totals.tienBntt)} đ</span>
+                      <span className="text-amber-700">BNCCT: {formatMoneyVn(filteredRevenueChiDinh.totals.tienBncct)} đ</span>
                     </div>
                   </div>
                   <div className="overflow-x-auto">
@@ -2698,42 +2750,58 @@ export default function ChamCongModule() {
             </div>
           ) : (
             <div className="space-y-3">
-              {/* 4 Thẻ KPI Thuốc */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase">Bác sĩ kê thuốc</div>
-                  <div className="text-2xl font-black text-amber-700 mt-1">
-                    {drugFilteredReport.grandTotals.totalDoctors} BS
+              {/* Thẻ KPI Thuốc tách đủ 5 ô tiền độc lập */}
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                    <div className="text-[11px] font-bold text-slate-500 uppercase">Bác sĩ kê thuốc</div>
+                    <div className="text-2xl font-black text-amber-700 mt-1">
+                      {drugFilteredReport.grandTotals.totalDoctors} BS
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Số hồ sơ: <b>{drugFilteredReport.grandTotals.totalCases}</b> • <b>{drugFilteredReport.grandTotals.totalDrugTypes}</b> loại thuốc
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Số hồ sơ: <b>{drugFilteredReport.grandTotals.totalCases}</b> • <b>{drugFilteredReport.grandTotals.totalDrugTypes}</b> loại thuốc
-                  </div>
-                </div>
-                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase">Lượt kê & Tổng số lượng</div>
-                  <div className="text-2xl font-black text-slate-900 mt-1">
-                    {drugFilteredReport.grandTotals.totalPrescriptions.toLocaleString('vi-VN')} lượt
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Tổng SL thuốc: <b>{formatMoneyVn(drugFilteredReport.grandTotals.totalQuantity)}</b>
-                  </div>
-                </div>
-                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng tiền BV / Tổng tiền BH</div>
-                  <div className="text-xl font-black text-blue-700 mt-1">
-                    {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBv)} đ
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Tổng tiền BH: <b className="text-blue-700">{formatMoneyVn(drugFilteredReport.grandTotals.totalTienBh)} đ</b>
+                  <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                    <div className="text-[11px] font-bold text-slate-500 uppercase">Lượt kê & Tổng số lượng</div>
+                    <div className="text-2xl font-black text-slate-900 mt-1">
+                      {drugFilteredReport.grandTotals.totalPrescriptions.toLocaleString('vi-VN')} lượt
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Tổng SL thuốc: <b>{formatMoneyVn(drugFilteredReport.grandTotals.totalQuantity)}</b>
+                    </div>
                   </div>
                 </div>
-                <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase">T_BHTT • T_BNTT • T_BNCCT</div>
-                  <div className="text-xl font-black text-emerald-700 mt-1">
-                    {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBhtt)} đ
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                  <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs">
+                    <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng tiền BV</div>
+                    <div className="text-lg font-black text-slate-900 mt-1 font-mono tabular-nums">
+                      {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBv)} đ
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    BN TT: <b className="text-rose-700">{formatMoneyVn(drugFilteredReport.grandTotals.totalTienBntt)} đ</b> • BN CCT: <b className="text-amber-700">{formatMoneyVn(drugFilteredReport.grandTotals.totalTienBncct)} đ</b>
+                  <div className="bg-white rounded-xl border border-blue-200 p-3 shadow-2xs">
+                    <div className="text-[11px] font-bold text-blue-700 uppercase">Tổng tiền BH</div>
+                    <div className="text-lg font-black text-blue-700 mt-1 font-mono tabular-nums">
+                      {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBh)} đ
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl border border-emerald-200 p-3 shadow-2xs">
+                    <div className="text-[11px] font-bold text-emerald-700 uppercase">BH thanh toán (T_BHTT)</div>
+                    <div className="text-lg font-black text-emerald-700 mt-1 font-mono tabular-nums">
+                      {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBhtt)} đ
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl border border-rose-200 p-3 shadow-2xs">
+                    <div className="text-[11px] font-bold text-rose-700 uppercase">BN thanh toán (T_BNTT)</div>
+                    <div className="text-lg font-black text-rose-700 mt-1 font-mono tabular-nums">
+                      {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBntt)} đ
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl border border-amber-200 p-3 shadow-2xs">
+                    <div className="text-[11px] font-bold text-amber-700 uppercase">BN cùng chi trả (T_BNCCT)</div>
+                    <div className="text-lg font-black text-amber-700 mt-1 font-mono tabular-nums">
+                      {formatMoneyVn(drugFilteredReport.grandTotals.totalTienBncct)} đ
+                    </div>
                   </div>
                 </div>
               </div>
@@ -3010,11 +3078,20 @@ export default function ChamCongModule() {
                           <span className="text-slate-700">
                             <b>{docRep.tongSoLoaiThuoc}</b> loại thuốc • <b>{docRep.tongSoLanKe}</b> lượt (SL: {formatMoneyVn(docRep.tongSoLuong)})
                           </span>
+                          <span className="text-slate-800">
+                            BV: <b>{formatMoneyVn(docRep.tongTienBv)} đ</b>
+                          </span>
                           <span className="text-blue-700">
-                            Tổng tiền: <b>{formatMoneyVn(docRep.tongTienBh)} đ</b>
+                            BH: <b>{formatMoneyVn(docRep.tongTienBh)} đ</b>
                           </span>
                           <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
-                            BH thanh toán: <b>{formatMoneyVn(docRep.tongTienBhtt)} đ</b>
+                            BHTT: <b>{formatMoneyVn(docRep.tongTienBhtt)} đ</b>
+                          </span>
+                          <span className="text-rose-700">
+                            BNTT: <b>{formatMoneyVn(docRep.tongTienBntt)} đ</b>
+                          </span>
+                          <span className="text-amber-700">
+                            BNCCT: <b>{formatMoneyVn(docRep.tongTienBncct)} đ</b>
                           </span>
                           <button
                             type="button"
