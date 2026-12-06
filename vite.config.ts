@@ -57,11 +57,23 @@ export default defineConfig(({mode}) => {
           target: 'https://api.emrhub.vn',
           changeOrigin: true,
           rewrite: (p) => p.replace(/^\/api\/emrhub-prod/, ''),
+          configure: (proxy) => {
+            proxy.on('proxyReq', (proxyReq) => {
+              proxyReq.removeHeader('origin');
+              proxyReq.removeHeader('referer');
+            });
+          },
         },
         '/api/emrhub-sandbox': {
           target: 'https://api-sandbox.emrhub.vn',
           changeOrigin: true,
           rewrite: (p) => p.replace(/^\/api\/emrhub-sandbox/, ''),
+          configure: (proxy) => {
+            proxy.on('proxyReq', (proxyReq) => {
+              proxyReq.removeHeader('origin');
+              proxyReq.removeHeader('referer');
+            });
+          },
         },
       },
     },

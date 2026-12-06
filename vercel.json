@@ -13,12 +13,16 @@
       "destination": "/api/vnpt-proxy?t=mysign_test&p=$1"
     },
     {
-      "source": "/api/emrhub-prod/:match*",
-      "destination": "https://api.emrhub.vn/:match*"
+      "source": "/api/emrhub-prod/(.*)",
+      "destination": "/api/emrhub-proxy?t=prod&p=$1"
     },
     {
-      "source": "/api/emrhub-sandbox/:match*",
-      "destination": "https://api-sandbox.emrhub.vn/:match*"
+      "source": "/api/emrhub-sandbox/(.*)",
+      "destination": "/api/emrhub-proxy?t=sandbox&p=$1"
+    },
+    {
+      "source": "/api/emrhub-proxy",
+      "destination": "/api/emrhub-proxy"
     },
     {
       "source": "/api/users",

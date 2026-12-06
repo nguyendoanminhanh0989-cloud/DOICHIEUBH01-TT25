@@ -87,10 +87,17 @@ function resolveProxyBaseUrl(base: string): string {
 }
 
 async function fetchWithCorsFallback(base: string, path: string, init: RequestInit): Promise<Response> {
+  const isBrowser =
+    typeof window !== 'undefined' && /^https?:$/i.test(window.location?.protocol || '');
+  const proxyBase = resolveProxyBaseUrl(base);
+
+  if (isBrowser && proxyBase !== base) {
+    return await fetch(`${proxyBase}${path}`, init);
+  }
+
   try {
     return await fetch(`${base}${path}`, init);
   } catch (err) {
-    const proxyBase = resolveProxyBaseUrl(base);
     if (proxyBase !== base) {
       return await fetch(`${proxyBase}${path}`, init);
     }
@@ -180,11 +187,22 @@ export async function emrhubLogin(cfg: EmrhubConfig, force = false): Promise<str
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
     body: JSON.stringify({ username, password: cfg.password || '' }),
   });
-  const json: any = await res.json().catch(() => ({}));
+  const rawText = await res.text().catch(() => '');
+  let json: any = {};
+  try {
+    json = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    json = {};
+  }
   const token = json?.data?.token;
   if (!res.ok || !token) {
     tokenCache = null;
-    const errMsg = json?.header?.res_msg || json?.header?.res_code || json?.message || 'Không nhận được token xác thực';
+    const errMsg =
+      json?.header?.res_msg ||
+      json?.header?.res_code ||
+      json?.message ||
+      rawText.trim().slice(0, 180) ||
+      'Không nhận được token xác thực';
     throw new Error(`Đăng nhập EMRHUB thất bại (HTTP ${res.status}): ${errMsg}`);
   }
   const expiresIn = Number(json?.data?.expires_in) || 3600;
@@ -523,7 +541,9 @@ export async function testEmrhubConfig(cfg: EmrhubConfig): Promise<EmrhubDiagnos
     } catch (err: any) {
       const msg = String(err?.message || err);
       let hint = '';
-      if (/HTTP 401/i.test(msg)) {
+      if (/Invalid CORS/i.test(msg)) {
+        hint = ' — Máy chủ EMRHUB từ chối header Origin của trình duyệt (cần đi qua proxy server-to-server).';
+      } else if (/HTTP 401/i.test(msg)) {
         hint = ' — Kiểm tra lại kskUsername / kskPassword hoặc đúng môi trường Sandbox/Production.';
       } else if (/HTTP 403/i.test(msg)) {
         hint = ' — Tài khoản chưa được cấp quyền API hoặc bị giới hạn IP.';
