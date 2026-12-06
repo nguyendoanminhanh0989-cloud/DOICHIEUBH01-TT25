@@ -44,6 +44,36 @@ const DEFAULT_SYSTEM_FIELDS = {
   guiCongVneidMoi: EMRHUB_DEFAULT_GUI_CONG_VNEID_MOI,
 };
 
+type PemKeyType = 'PUBLIC KEY' | 'PRIVATE KEY';
+
+function wrapPemKey(raw: string, type: PemKeyType, trimBody = false): string {
+  const value = String(raw || '');
+  if (!value.trim()) return '';
+  const hasAnyHeader = /-----BEGIN\s+[^-]+-----/i.test(value);
+  const beginRe = new RegExp(`-----BEGIN\\s+${type}-----`, 'gi');
+  const endRe = new RegExp(`-----END\\s+${type}-----`, 'gi');
+  const hasMatchingHeader =
+    new RegExp(`-----BEGIN\\s+${type}-----`, 'i').test(value) ||
+    new RegExp(`-----END\\s+${type}-----`, 'i').test(value);
+  if (hasAnyHeader && !hasMatchingHeader) {
+    return trimBody ? value.trim() : value;
+  }
+  const cleaned = value.replace(beginRe, '').replace(endRe, '').replace(/^\r?\n+|\r?\n+$/g, '');
+  if (!cleaned.trim()) return '';
+  const body = trimBody ? cleaned.trim() : cleaned;
+  return `-----BEGIN ${type}-----\n${body}\n-----END ${type}-----`;
+}
+
+function extractEditablePemBody(raw: string, type: PemKeyType): string {
+  const value = String(raw || '');
+  const fullRe = new RegExp(
+    `^-----BEGIN\\s+${type}-----\\r?\\n?([\\s\\S]*?)\\r?\\n?-----END\\s+${type}-----$`,
+    'i'
+  );
+  const match = value.match(fullRe);
+  return match ? match[1] : value;
+}
+
 interface KskConfigModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -91,8 +121,8 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
           username: parsed.username || '',
           password: parsed.password || '',
           senderId: parsed.senderId || '',
-          publicKey: parsed.publicKey || '',
-          privateKey: parsed.privateKey || '',
+          publicKey: wrapPemKey(parsed.publicKey || '', 'PUBLIC KEY', true),
+          privateKey: wrapPemKey(parsed.privateKey || '', 'PRIVATE KEY', true),
         });
       } catch (e) {}
     }
@@ -206,8 +236,8 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
     username: (config.username || '').trim(),
     password: config.password || '',
     senderId: (config.senderId || '').trim(),
-    publicKey: (config.publicKey || '').trim(),
-    privateKey: (config.privateKey || '').trim(),
+    publicKey: wrapPemKey(config.publicKey || '', 'PUBLIC KEY', true),
+    privateKey: wrapPemKey(config.privateKey || '', 'PRIVATE KEY', true),
   });
 
   const handleSave = () => {
@@ -407,18 +437,31 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                     <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-600 text-white text-[10px] mr-1">4</span>
                     kskPublicKey <span className="text-rose-600">*</span>
                   </label>
-                  <textarea
-                    value={config.publicKey || ''}
-                    onChange={e => setConfig({ ...config, publicKey: e.target.value })}
-                    className={`w-full px-3 py-2 bg-white rounded-lg text-xs font-mono h-28 focus:outline-none focus:ring-2 ${
+                  <div
+                    className={`rounded-lg bg-white overflow-hidden transition-shadow ${
                       fieldWarnings.publicKey?.level === 'error'
-                        ? 'border-2 border-rose-400 focus:ring-rose-500'
+                        ? 'border-2 border-rose-400 focus-within:ring-2 focus-within:ring-rose-500'
                         : fieldWarnings.publicKey?.level === 'warn'
-                        ? 'border-2 border-amber-400 focus:ring-amber-500'
-                        : 'border border-emerald-300 focus:ring-emerald-500'
+                        ? 'border-2 border-amber-400 focus-within:ring-2 focus-within:ring-amber-500'
+                        : 'border border-emerald-300 focus-within:ring-2 focus-within:ring-emerald-500'
                     }`}
-                    placeholder={'-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----'}
-                  />
+                  >
+                    <div className="px-3 py-1 bg-slate-100 border-b border-slate-200 text-[11px] font-mono font-semibold text-emerald-800 select-none flex items-center justify-between">
+                      <span>-----BEGIN PUBLIC KEY-----</span>
+                      <span className="text-[10px] font-sans font-bold text-emerald-700 bg-emerald-100/80 px-1.5 py-0.5 rounded">
+                        Mặc định sẵn
+                      </span>
+                    </div>
+                    <textarea
+                      value={extractEditablePemBody(config.publicKey || '', 'PUBLIC KEY')}
+                      onChange={e => setConfig({ ...config, publicKey: wrapPemKey(e.target.value, 'PUBLIC KEY') })}
+                      className="w-full px-3 py-1.5 bg-white text-xs font-mono h-24 focus:outline-none resize-none block"
+                      placeholder="Chỉ cần dán chuỗi Public Key vào đây..."
+                    />
+                    <div className="px-3 py-1 bg-slate-100 border-t border-slate-200 text-[11px] font-mono font-semibold text-emerald-800 select-none">
+                      -----END PUBLIC KEY-----
+                    </div>
+                  </div>
                   {fieldWarnings.publicKey ? (
                     <p
                       className={`text-[11px] font-bold mt-1 flex items-start gap-1 ${
@@ -430,9 +473,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                     </p>
                   ) : (
                     <p className="text-[11px] text-amber-800 font-medium mt-1">
-                      Sao chép Public Key trên <b>https://admin.emrhub.vn/profile</b>. Giữ nguyên{' '}
-                      <code className="bg-amber-100 px-1 rounded">-----BEGIN PUBLIC KEY-----</code> và{' '}
-                      <code className="bg-amber-100 px-1 rounded">-----END PUBLIC KEY-----</code>.
+                      Đã gắn sẵn 2 dòng <code className="bg-amber-100 px-1 rounded">BEGIN/END PUBLIC KEY</code> — chỉ cần dán phần chuỗi Public Key vào giữa (hoặc dán nguyên khối vẫn tự nhận).
                     </p>
                   )}
                 </div>
@@ -442,18 +483,31 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                     <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-600 text-white text-[10px] mr-1">5</span>
                     kskPrivateKey <span className="text-rose-600">*</span>
                   </label>
-                  <textarea
-                    value={config.privateKey}
-                    onChange={e => setConfig({ ...config, privateKey: e.target.value })}
-                    className={`w-full px-3 py-2 bg-white rounded-lg text-xs font-mono h-28 focus:outline-none focus:ring-2 ${
+                  <div
+                    className={`rounded-lg bg-white overflow-hidden transition-shadow ${
                       fieldWarnings.privateKey?.level === 'error'
-                        ? 'border-2 border-rose-400 focus:ring-rose-500'
+                        ? 'border-2 border-rose-400 focus-within:ring-2 focus-within:ring-rose-500'
                         : fieldWarnings.privateKey?.level === 'warn'
-                        ? 'border-2 border-amber-400 focus:ring-amber-500'
-                        : 'border border-emerald-300 focus:ring-emerald-500'
+                        ? 'border-2 border-amber-400 focus-within:ring-2 focus-within:ring-amber-500'
+                        : 'border border-emerald-300 focus-within:ring-2 focus-within:ring-emerald-500'
                     }`}
-                    placeholder={'-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----'}
-                  />
+                  >
+                    <div className="px-3 py-1 bg-slate-100 border-b border-slate-200 text-[11px] font-mono font-semibold text-emerald-800 select-none flex items-center justify-between">
+                      <span>-----BEGIN PRIVATE KEY-----</span>
+                      <span className="text-[10px] font-sans font-bold text-emerald-700 bg-emerald-100/80 px-1.5 py-0.5 rounded">
+                        Mặc định sẵn
+                      </span>
+                    </div>
+                    <textarea
+                      value={extractEditablePemBody(config.privateKey || '', 'PRIVATE KEY')}
+                      onChange={e => setConfig({ ...config, privateKey: wrapPemKey(e.target.value, 'PRIVATE KEY') })}
+                      className="w-full px-3 py-1.5 bg-white text-xs font-mono h-24 focus:outline-none resize-none block"
+                      placeholder="Chỉ cần dán chuỗi Private Key vào đây..."
+                    />
+                    <div className="px-3 py-1 bg-slate-100 border-t border-slate-200 text-[11px] font-mono font-semibold text-emerald-800 select-none">
+                      -----END PRIVATE KEY-----
+                    </div>
+                  </div>
                   {fieldWarnings.privateKey ? (
                     <p
                       className={`text-[11px] font-bold mt-1 flex items-start gap-1 ${
@@ -465,9 +519,7 @@ export default function KskConfigModal({ isOpen, onClose, onSave }: KskConfigMod
                     </p>
                   ) : (
                     <p className="text-[11px] text-amber-800 font-medium mt-1">
-                      Sao chép Private Key trên <b>https://admin.emrhub.vn/profile</b>. Giữ nguyên{' '}
-                      <code className="bg-amber-100 px-1 rounded">-----BEGIN PRIVATE KEY-----</code> và{' '}
-                      <code className="bg-amber-100 px-1 rounded">-----END PRIVATE KEY-----</code>.
+                      Đã gắn sẵn 2 dòng <code className="bg-amber-100 px-1 rounded">BEGIN/END PRIVATE KEY</code> — chỉ cần dán phần chuỗi Private Key vào giữa (hoặc dán nguyên khối vẫn tự nhận).
                     </p>
                   )}
                 </div>
