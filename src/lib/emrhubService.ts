@@ -298,7 +298,13 @@ export async function pushKskXml(
       );
 
       const resCode = json?.header?.res_code || json?.code;
-      const resMsg = json?.data?.message_notify || json?.data?.data_state_msg || json?.header?.res_msg || json?.message;
+      const msgParts = [
+        json?.header?.res_msg,
+        json?.data?.message_notify || json?.data?.data_state_msg || json?.message,
+      ]
+        .map(v => (typeof v === 'string' ? v.trim() : ''))
+        .filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
+      const resMsg = msgParts.join(' — ');
       const syncCode = json?.header?.ref_msg_id || json?.header?.msg_id || json?.data?.sync_code || header.msg_id;
 
       return {
@@ -703,15 +709,37 @@ export function getConfiguredEmrhubGln(): string {
   return (cfg.username || '').trim().replace(/_api$/i, '');
 }
 
-/** Đồng bộ thẻ <MACSKCB> và <MA_GTIN_CSKCB> trong XML KSK khớp với kskSenderId (GLN 13 số) */
-export function syncXmlFacilityGln(xml: string, gln: string): string {
+/** Trích giá trị hiện tại của <MACSKCB>, <MA_CSKCB>, <MA_GTIN_CSKCB> trong XML để chẩn đoán lỗi */
+export function extractXmlFacilityCodes(xml: string): { macskcb: string; maCskcb: string; maGtin: string } {
+  const s = String(xml || '');
+  const pick = (tag: string) => {
+    const m = s.match(new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`, 'i'));
+    return m ? m[1].trim() : '';
+  };
+  return {
+    macskcb: pick('MACSKCB'),
+    maCskcb: pick('MA_CSKCB'),
+    maGtin: pick('MA_GTIN_CSKCB'),
+  };
+}
+
+/** Đồng bộ thẻ <MACSKCB> và <MA_GTIN_CSKCB> (và tùy chọn <MA_CSKCB>) trong XML KSK khớp với kskSenderId (GLN 13 số) */
+export function syncXmlFacilityGln(
+  xml: string,
+  gln: string,
+  options?: { alsoSyncMaCskcb?: boolean }
+): string {
   const trimmed = String(gln || '').trim();
   if (!xml || !trimmed) return xml;
   const safeGln = trimmed
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
-  return xml
+  let out = xml
     .replace(/<MACSKCB>[\s\S]*?<\/MACSKCB>|<MACSKCB\s*\/>/g, `<MACSKCB>${safeGln}</MACSKCB>`)
     .replace(/<MA_GTIN_CSKCB>[\s\S]*?<\/MA_GTIN_CSKCB>|<MA_GTIN_CSKCB\s*\/>/g, `<MA_GTIN_CSKCB>${safeGln}</MA_GTIN_CSKCB>`);
+  if (options?.alsoSyncMaCskcb) {
+    out = out.replace(/<MA_CSKCB>[\s\S]*?<\/MA_CSKCB>|<MA_CSKCB\s*\/>/g, `<MA_CSKCB>${safeGln}</MA_CSKCB>`);
+  }
+  return out;
 }

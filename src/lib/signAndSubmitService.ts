@@ -247,14 +247,20 @@ export async function submitOneRecord(
   }
 
   if (record.type === 'KHAM_SUC_KHOE') {
-    const { pushKskXml, loadLocalEmrhubConfig, syncXmlFacilityGln } = await import('./emrhubService');
+    const {
+      pushKskXml,
+      loadLocalEmrhubConfig,
+      syncXmlFacilityGln,
+      extractXmlFacilityCodes,
+      resolveUsername,
+    } = await import('./emrhubService');
     const kskCfg = await loadLocalEmrhubConfig();
     const fallbackSig = record.signatureBase64 || record.rawData?.CKS_BENH_VIEN || record.rawData?.CKS_NGUOI_KET_LUAN;
     if (!kskCfg?.senderId || !kskCfg?.password || (!kskCfg?.privateKey && !fallbackSig)) {
       throw new Error('Chưa cấu hình API EMRHUB (Mã GLN sender_id 13 số, Mật khẩu, Private Key). Vui lòng mở "Cấu hình API EMRHUB".');
     }
     const senderId = (kskCfg.senderId || '').trim();
-    const xmlToSend =
+    let xmlToSend =
       senderId && record.trangThai !== 'SIGNED'
         ? syncXmlFacilityGln(record.xmlContent, senderId)
         : record.xmlContent;
@@ -263,7 +269,15 @@ export async function submitOneRecord(
         ? '📤 Đang đẩy XML hồ sơ KSK (không cần ký) lên Cổng EMRHUB...'
         : '📤 Đang đẩy hồ sơ KSK đã ký lên Cổng EMRHUB...'
     );
-    const res = await pushKskXml(kskCfg, xmlToSend, fallbackSig);
+    let res = await pushKskXml(kskCfg, xmlToSend, fallbackSig);
+
+    // Một số endpoint EMRHUB đối chiếu cả thẻ <MA_CSKCB> trong XML2 với Mã GLN 13 số (sender_id) thay vì mã 5 số
+    if (!res.ok && String(res.code || '') === 'FACILITY_CODE_USERNAME_NOT_MATCH' && senderId && record.trangThai !== 'SIGNED') {
+      onProgress?.('🔄 Cổng EMRHUB yêu cầu <MA_CSKCB> trùng Mã GLN 13 số — đang tự động đồng bộ và gửi lại...');
+      xmlToSend = syncXmlFacilityGln(xmlToSend, senderId, { alsoSyncMaCskcb: true });
+      res = await pushKskXml(kskCfg, xmlToSend, fallbackSig);
+    }
+
     if (res.ok) {
       const maGd = res.syncCode || res.msgId || `EMR_${Date.now()}`;
       onProgress?.(`✅ Đẩy cổng EMRHUB thành công! Mã đồng bộ: ${maGd}`);
@@ -278,9 +292,10 @@ export async function submitOneRecord(
         errorMessage: undefined,
       };
     } else {
+      const codes = extractXmlFacilityCodes(xmlToSend);
       const extraHint =
         String(res.code || '') === 'FACILITY_CODE_USERNAME_NOT_MATCH'
-          ? ` — Mã GLN (<MACSKCB>/<MA_GTIN_CSKCB>) trong XML chưa khớp với kskSenderId (${senderId}). Hãy kiểm tra ô "Mã GLN (13 số)" hoặc ký lại hồ sơ.`
+          ? ` [user=${resolveUsername(kskCfg)}, sender_id=${senderId}, MACSKCB=${codes.macskcb || 'trống'}, MA_CSKCB=${codes.maCskcb || 'trống'}, MA_GTIN_CSKCB=${codes.maGtin || 'trống'}]`
           : '';
       throw new Error(`Cổng EMRHUB từ chối (${res.code ?? res.httpStatus}): ${res.message || 'Lỗi không xác định'}${extraHint}`);
     }
