@@ -186,6 +186,7 @@ export interface PatientDetailRevenueRow {
   chanDoanVao?: string;
   chanDoanRv?: string;
   ngayYl: string;         // YYYY-MM-DD
+  ngayYlRaw?: string;     // Chuỗi NGAY_YL gốc từ XML3/XML2
   ngayThYlRaw?: string;   // Chuỗi NGAY_TH_YL gốc từ XML3
   ngayKqRaw?: string;     // Chuỗi NGAY_KQ gốc từ XML3
   ppVoCam?: string;       // PP_VO_CAM (nhóm 8, 18)
@@ -1033,6 +1034,7 @@ export function extractAttendanceEventsFromRows(
         chanDoanVao: pat?.chanDoanVao || rowCdVao,
         chanDoanRv: pat?.chanDoanRv || rowCdRv,
         ngayYl: refTimeForDoc?.dateKey || '',
+        ngayYlRaw: String(pickCol(row, ['NGAY_YL', 'NGAYGIO_YL', 'THOI_GIAN_YL']) || '').trim(),
         ngayThYlRaw: String(pickCol(row, ['NGAY_TH_YL', 'NGAYGIO_TH_YL', 'THOI_GIAN_TH']) || '').trim(),
         ngayKqRaw: String(pickCol(row, ['NGAY_KQ', 'NGAYGIO_KQ', 'THOI_GIAN_KQ']) || '').trim(),
         monthKey: refTimeForDoc?.monthKey || '',
@@ -1119,6 +1121,7 @@ export function extractAttendanceEventsFromRows(
         chanDoanVao: pat?.chanDoanVao || rowCdVao,
         chanDoanRv: pat?.chanDoanRv || rowCdRv,
         ngayYl: refTimeAny?.dateKey || '',
+        ngayYlRaw: String(pickCol(row, ['NGAY_YL', 'NGAYGIO_YL', 'THOI_GIAN_YL']) || '').trim(),
         ngayThYlRaw: String(pickCol(row, ['NGAY_TH_YL', 'NGAYGIO_TH_YL', 'THOI_GIAN_TH']) || '').trim(),
         ngayKqRaw: String(pickCol(row, ['NGAY_KQ', 'NGAYGIO_KQ', 'THOI_GIAN_KQ']) || '').trim(),
         ppVoCam: String(pickCol(row, ['PP_VO_CAM']) || '').trim(),
@@ -7573,8 +7576,8 @@ function addDvktGroupDetailSheets(params: {
 
   for (const code of sortedGroupCodes) {
     const rows = [...(groupBuckets.get(code) || [])].sort((a, b) => {
-      const thA = a.ngayThYlRaw || a.ngayYl || '';
-      const thB = b.ngayThYlRaw || b.ngayYl || '';
+      const thA = a.ngayThYlRaw || a.ngayYlRaw || a.ngayYl || '';
+      const thB = b.ngayThYlRaw || b.ngayYlRaw || b.ngayYl || '';
       if (thA !== thB) return thA.localeCompare(thB);
       return a.hoTen.localeCompare(b.hoTen, 'vi');
     });
@@ -7600,6 +7603,7 @@ function addDvktGroupDetailSheets(params: {
     });
 
     const isPtttGroup = code === '8_18' || code === '8' || code === '18';
+    const isCongKhamGroup = code === '13';
 
     const resolveRowDetails = (d: PatientDetailRevenueRow) => {
       const gender = formatGenderVn(d.gioiTinh);
@@ -7626,9 +7630,11 @@ function addDvktGroupDetailSheets(params: {
       const xml4ReaderRaw = x4List.map(x => x.maBsDocKq).filter(Boolean).join(';');
       const bsDocKqName = xml4ReaderRaw ? resolveStaffNames(xml4ReaderRaw, dirByCchn) : nguoiThucHienName;
 
+      const rawYl = d.ngayYlRaw || d.ngayYl || '';
       const rawTh = d.ngayThYlRaw || '';
       const xml4KqRaw = x4List.find(x => x.ngayKq)?.ngayKq || '';
       const rawKq = d.ngayKqRaw || xml4KqRaw || '';
+      const durationBase = rawTh || (isCongKhamGroup ? rawYl : '');
 
       return {
         gender,
@@ -7639,9 +7645,10 @@ function addDvktGroupDetailSheets(params: {
         bsChiDinhName,
         nguoiThucHienName,
         bsDocKqName,
+        ylTimeStr: formatDateTimeFullVn(rawYl),
         thTimeStr: formatDateTimeFullVn(rawTh),
         kqTimeStr: formatDateTimeFullVn(rawKq),
-        durationStr: formatDurationMinutes(rawTh, rawKq),
+        durationStr: formatDurationMinutes(durationBase, rawKq),
       };
     };
 
@@ -7668,24 +7675,44 @@ function addDvktGroupDetailSheets(params: {
           'Thời gian KQ',
           'Thời gian (KQ - TH)',
         ]
-      : [
-          'STT',
-          'Họ và tên',
-          'Giới tính',
-          'Tuổi',
-          'Địa chỉ',
-          'Số BHYT',
-          'Chẩn đoán (ICD chính)',
-          'Nơi gửi (Khoa)',
-          'Bác sĩ chỉ định (YL)',
-          'Tên DVKT',
-          'Kết quả (XML4)',
-          'Người thực hiện',
-          'Bác sĩ đọc kết quả',
-          'Thời gian TH',
-          'Thời gian KQ',
-          'Thời gian (KQ - TH)',
-        ];
+      : isCongKhamGroup
+        ? [
+            'STT',
+            'Họ và tên',
+            'Giới tính',
+            'Tuổi',
+            'Địa chỉ',
+            'Số BHYT',
+            'Chẩn đoán (ICD chính)',
+            'Nơi gửi (Khoa)',
+            'Bác sĩ chỉ định (YL)',
+            'Tên DVKT',
+            'Kết quả (XML4)',
+            'Người thực hiện',
+            'Bác sĩ đọc kết quả',
+            'Giờ y lệnh',
+            'Thời gian TH',
+            'Thời gian KQ',
+            'Thời gian (KQ - YL/TH)',
+          ]
+        : [
+            'STT',
+            'Họ và tên',
+            'Giới tính',
+            'Tuổi',
+            'Địa chỉ',
+            'Số BHYT',
+            'Chẩn đoán (ICD chính)',
+            'Nơi gửi (Khoa)',
+            'Bác sĩ chỉ định (YL)',
+            'Tên DVKT',
+            'Kết quả (XML4)',
+            'Người thực hiện',
+            'Bác sĩ đọc kết quả',
+            'Thời gian TH',
+            'Thời gian KQ',
+            'Thời gian (KQ - TH)',
+          ];
 
     ws.mergeCells(1, 1, 1, headers.length);
     ws.getCell(1, 1).value = `SỔ ${groupName.toUpperCase()} — ${periodLabel}`;
@@ -7733,29 +7760,53 @@ function addDvktGroupDetailSheets(params: {
             info.kqTimeStr,
             info.durationStr,
           ]
-        : [
-            idx + 1,
-            d.hoTen,
-            info.gender,
-            info.age,
-            d.diaChi,
-            d.maTheBhyt,
-            info.diagBefore,
-            d.maKhoa,
-            info.bsChiDinhName,
-            d.tenHang,
-            info.resultXml4,
-            info.nguoiThucHienName,
-            info.bsDocKqName,
-            info.thTimeStr,
-            info.kqTimeStr,
-            info.durationStr,
-          ];
+        : isCongKhamGroup
+          ? [
+              idx + 1,
+              d.hoTen,
+              info.gender,
+              info.age,
+              d.diaChi,
+              d.maTheBhyt,
+              info.diagBefore,
+              d.maKhoa,
+              info.bsChiDinhName,
+              d.tenHang,
+              info.resultXml4,
+              info.nguoiThucHienName,
+              info.bsDocKqName,
+              info.ylTimeStr,
+              info.thTimeStr,
+              info.kqTimeStr,
+              info.durationStr,
+            ]
+          : [
+              idx + 1,
+              d.hoTen,
+              info.gender,
+              info.age,
+              d.diaChi,
+              d.maTheBhyt,
+              info.diagBefore,
+              d.maKhoa,
+              info.bsChiDinhName,
+              d.tenHang,
+              info.resultXml4,
+              info.nguoiThucHienName,
+              info.bsDocKqName,
+              info.thTimeStr,
+              info.kqTimeStr,
+              info.durationStr,
+            ];
 
       const maxLen = Math.max(d.tenHang.length / 32, d.diaChi.length / 30, info.resultXml4.length / 32, 1);
       r.height = Math.max(22, 10 + Math.ceil(maxLen) * 13);
 
-      const centerCols = isPtttGroup ? [0, 2, 3, 4, 12, 14, 17, 18, 19] : [0, 2, 3, 7, 13, 14, 15];
+      const centerCols = isPtttGroup
+        ? [0, 2, 3, 4, 12, 14, 17, 18, 19]
+        : isCongKhamGroup
+          ? [0, 2, 3, 7, 13, 14, 15, 16]
+          : [0, 2, 3, 7, 13, 14, 15];
       vals.forEach((v, i) => {
         const c = r.getCell(i + 1);
         c.value = v;
@@ -7799,7 +7850,9 @@ function addDvktGroupDetailSheets(params: {
 
     const widths = isPtttGroup
       ? [6, 24, 9, 9, 9, 32, 18, 28, 28, 22, 34, 34, 16, 30, 14, 24, 22, 18, 18, 14]
-      : [6, 24, 9, 8, 32, 18, 28, 14, 22, 36, 32, 24, 22, 18, 18, 14];
+      : isCongKhamGroup
+        ? [6, 24, 9, 8, 32, 18, 28, 14, 22, 36, 32, 24, 22, 18, 18, 18, 16]
+        : [6, 24, 9, 8, 32, 18, 28, 14, 22, 36, 32, 24, 22, 18, 18, 14];
     widths.forEach((w, i) => (ws.getColumn(i + 1).width = w));
   }
 
