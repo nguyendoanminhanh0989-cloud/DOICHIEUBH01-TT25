@@ -11,6 +11,7 @@ import { signSmartCAHash, getSmartCAConfig, SmartCAConfig, getSmartCaCertificate
 import { bhxhGetToken, bhxhSubmitDocument } from './bhxhService';
 import { computeXmlHashBase64, embedSignatureInXml, prepareXmlForSigning, xmlToBase64, LOAI_HS_MAP, DocType } from './xmlBuilder';
 import { signXmlWithUsbToken } from './localTokenSignerService';
+import type { EmrhubConfig, EmrhubPushResult } from './emrhubService';
 
 export interface OrganizationConfig {
   ma_cskcb: string;
@@ -261,21 +262,42 @@ export async function submitOneRecord(
       throw new Error('Chưa cấu hình API EMRHUB (Mã GLN sender_id 13 số, Mật khẩu, Private Key). Vui lòng mở "Cấu hình API EMRHUB".');
     }
     const senderId = (kskCfg.senderId || '').trim();
+    const apiUsername = resolveUsername(kskCfg);
+    const orgMaCskcb = (getOrgConfig()?.ma_cskcb || '').trim();
+    const origCodes = extractXmlFacilityCodes(record.xmlContent);
+    const initialMaCskcb = /^\d{5}$/.test(origCodes.maCskcb)
+      ? origCodes.maCskcb
+      : /^\d{5}$/.test(orgMaCskcb)
+        ? orgMaCskcb
+        : origCodes.maCskcb;
+
     let xmlToSend =
       senderId && record.trangThai !== 'SIGNED'
-        ? syncXmlFacilityGln(record.xmlContent, senderId)
+        ? syncXmlFacilityGln(record.xmlContent, senderId, initialMaCskcb ? { maCskcb: initialMaCskcb } : undefined)
         : record.xmlContent;
+
     onProgress?.(
       options?.allowUnsigned && record.trangThai !== 'SIGNED'
         ? '📤 Đang đẩy XML hồ sơ KSK (không cần ký) lên Cổng EMRHUB...'
         : '📤 Đang đẩy hồ sơ KSK đã ký lên Cổng EMRHUB...'
     );
-    let res = await pushKskXml(kskCfg, xmlToSend, fallbackSig);
+    let res: EmrhubPushResult = await pushKskXml(kskCfg, xmlToSend, fallbackSig);
 
-    // Kiểm tra nếu JWT token trả về từ /api/auth/login mang mã cơ sở riêng (ma_cskcb / facility_code...) khác senderId
+    const makeKey = (sid: string, c: { macskcb: string; maCskcb: string; maGtin: string }) =>
+      `${sid}|${c.macskcb}|${c.maCskcb}|${c.maGtin}`;
+    const formatAttempt = (idx: number, sid: string, c: { macskcb: string; maCskcb: string; maGtin: string }, r: EmrhubPushResult) =>
+      `#${idx}(sid=${sid},M=${c.macskcb || 'trống'},C=${c.maCskcb || 'trống'},G=${c.maGtin || 'trống'})=>${r.ok ? 'OK' : String(r.code ?? r.httpStatus)}`;
+
+    const attempt1Codes = extractXmlFacilityCodes(xmlToSend);
+    const seenKeys = new Set<string>([makeKey(senderId, attempt1Codes)]);
+    const triedLog: string[] = [formatAttempt(1, senderId, attempt1Codes, res)];
+
+    // Nếu lỗi FACILITY_CODE_USERNAME_NOT_MATCH trên XML chưa ký số, thử tuần tự các biến thể mã cơ sở chuẩn / fallback
     if (!res.ok && String(res.code || '') === 'FACILITY_CODE_USERNAME_NOT_MATCH' && record.trangThai !== 'SIGNED') {
+      const firstErrRes = res;
       const claims = res.jwtClaims || {};
       const jwtFacility = [
+        claims.ma_cskb,
         claims.ma_cskcb,
         claims.facility_code,
         claims.facilityCode,
@@ -286,39 +308,139 @@ export async function submitOneRecord(
         .map(v => (v !== undefined && v !== null ? String(v).trim() : ''))
         .find(v => Boolean(v) && v !== senderId);
 
-      if (jwtFacility) {
-        onProgress?.(`🔄 Phát hiện mã cơ sở trong JWT (${jwtFacility}) — đang đồng bộ và thử gửi lại...`);
-        xmlToSend = syncXmlFacilityGln(xmlToSend, jwtFacility, { alsoSyncMaCskcb: true });
-        res = await pushKskXml(kskCfg, xmlToSend, fallbackSig);
+      interface FallbackCandidate {
+        label: string;
+        cfgOverride?: EmrhubConfig;
+        macskcb: string;
+        maCskcb: string;
+        maGtin: string;
+        isSenderProbe?: boolean;
       }
 
-      if (!res.ok && String(res.code || '') === 'FACILITY_CODE_USERNAME_NOT_MATCH' && senderId) {
-        onProgress?.('🔄 Cổng EMRHUB yêu cầu <MA_CSKCB> trùng Mã GLN 13 số — đang tự động đồng bộ và gửi lại...');
-        xmlToSend = syncXmlFacilityGln(xmlToSend, senderId, { alsoSyncMaCskcb: true });
-        res = await pushKskXml(kskCfg, xmlToSend, fallbackSig);
+      const candidates: FallbackCandidate[] = [];
+      if (jwtFacility && jwtFacility !== senderId) {
+        candidates.push({
+          label: `mã cơ sở từ JWT (${jwtFacility})`,
+          macskcb: jwtFacility,
+          maCskcb: initialMaCskcb || jwtFacility,
+          maGtin: jwtFacility,
+        });
+      }
+      if (/^\d{5}$/.test(orgMaCskcb) && orgMaCskcb !== initialMaCskcb) {
+        candidates.push({
+          label: `MA_CSKCB 5 số của đơn vị (${orgMaCskcb})`,
+          macskcb: senderId,
+          maCskcb: orgMaCskcb,
+          maGtin: senderId,
+        });
+      }
+      candidates.push({
+        label: `đồng bộ cả 3 thẻ XML theo GLN (${senderId})`,
+        macskcb: senderId,
+        maCskcb: senderId,
+        maGtin: senderId,
+      });
+      if (/^\d{5}$/.test(orgMaCskcb)) {
+        candidates.push({
+          label: `MACSKCB & MA_CSKCB = ${orgMaCskcb}, MA_GTIN_CSKCB = ${senderId}`,
+          macskcb: orgMaCskcb,
+          maCskcb: orgMaCskcb,
+          maGtin: senderId,
+        });
+      }
+      if (apiUsername && apiUsername !== senderId) {
+        candidates.push({
+          label: `sender_id = username (${apiUsername})`,
+          cfgOverride: { ...kskCfg, senderId: apiUsername },
+          macskcb: senderId,
+          maCskcb: orgMaCskcb || senderId,
+          maGtin: senderId,
+          isSenderProbe: true,
+        });
+      }
+      if (/^\d{5}$/.test(orgMaCskcb) && orgMaCskcb !== senderId) {
+        candidates.push({
+          label: `sender_id = mã CSKCB 5 số (${orgMaCskcb})`,
+          cfgOverride: { ...kskCfg, senderId: orgMaCskcb },
+          macskcb: senderId,
+          maCskcb: orgMaCskcb,
+          maGtin: senderId,
+          isSenderProbe: true,
+        });
+      }
+
+      for (const cand of candidates) {
+        const candSid = (cand.cfgOverride?.senderId || senderId).trim();
+        const candXml = syncXmlFacilityGln(record.xmlContent, cand.maGtin, {
+          macskcb: cand.macskcb,
+          maCskcb: cand.maCskcb,
+        });
+        const candCodes = extractXmlFacilityCodes(candXml);
+        const key = makeKey(candSid, candCodes);
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+
+        onProgress?.(`🔄 Thử biến thể: ${cand.label}...`);
+        const candRes = await pushKskXml(cand.cfgOverride || kskCfg, candXml, fallbackSig);
+        triedLog.push(formatAttempt(triedLog.length + 1, candSid, candCodes, candRes));
+
+        if (candRes.ok) {
+          res = candRes;
+          xmlToSend = candXml;
+          break;
+        }
+        const codeStr = String(candRes.code || '');
+        if (!cand.isSenderProbe && codeStr !== 'FACILITY_CODE_USERNAME_NOT_MATCH') {
+          res = candRes;
+          xmlToSend = candXml;
+          break;
+        }
+        if (
+          cand.isSenderProbe &&
+          codeStr !== 'FACILITY_CODE_USERNAME_NOT_MATCH' &&
+          !/SENDER|NOT_FOUND|FORBIDDEN|UNAUTHORIZED/i.test(codeStr)
+        ) {
+          res = candRes;
+          xmlToSend = candXml;
+          break;
+        }
+        res = firstErrRes;
       }
     }
 
     if (res.ok) {
       const maGd = res.syncCode || res.msgId || `EMR_${Date.now()}`;
+      const finalCodes = extractXmlFacilityCodes(xmlToSend);
       onProgress?.(`✅ Đẩy cổng EMRHUB thành công! Mã đồng bộ: ${maGd}`);
       return {
         ...record,
         xmlContent: xmlToSend,
-        rawData: senderId
-          ? { ...record.rawData, MA_GTIN_CSKCB: record.rawData?.MA_GTIN_CSKCB || senderId }
-          : record.rawData,
+        rawData: {
+          ...record.rawData,
+          MA_CSKCB: finalCodes.maCskcb || record.rawData?.MA_CSKCB,
+          MA_GTIN_CSKCB: finalCodes.maGtin || senderId || record.rawData?.MA_GTIN_CSKCB,
+        },
         trangThai: 'SUBMITTED',
         maGD: maGd,
         errorMessage: undefined,
       };
     } else {
-      const codes = extractXmlFacilityCodes(xmlToSend);
-      const jwtSummary = formatJwtClaimsSummary(res.jwtClaims);
-      const extraHint =
-        String(res.code || '') === 'FACILITY_CODE_USERNAME_NOT_MATCH'
-          ? ` | codes={MACSKCB=${codes.macskcb || 'trống'}, MA_CSKCB=${codes.maCskcb || 'trống'}, MA_GTIN_CSKCB=${codes.maGtin || 'trống'}} | user=${resolveUsername(kskCfg)}, sender_id=${senderId}${jwtSummary ? ` | jwt={${jwtSummary}}` : ''}${res.rawResponse ? ` | raw=${res.rawResponse}` : ''}`
-          : '';
+      let extraHint = '';
+      if (String(res.code || '') === 'FACILITY_CODE_USERNAME_NOT_MATCH') {
+        const claims = res.jwtClaims || {};
+        const jwtMaCskb = claims.ma_cskb !== undefined && claims.ma_cskb !== null ? String(claims.ma_cskb).trim() : '';
+        const jwtSummary = formatJwtClaimsSummary(res.jwtClaims);
+        const jwtDiag =
+          jwtMaCskb && jwtMaCskb === senderId
+            ? `jwt_ma_cskb=${jwtMaCskb}`
+            : `jwt_ma_cskb=${jwtMaCskb || 'trống'}${jwtSummary ? ` | jwt={${jwtSummary}}` : ''}`;
+        extraHint =
+          ` | orig={MACSKCB=${origCodes.macskcb || 'trống'}, MA_CSKCB=${origCodes.maCskcb || 'trống'}, MA_GTIN_CSKCB=${origCodes.maGtin || 'trống'}}` +
+          ` | tried=[${triedLog.join('; ')}]` +
+          ` | user=${apiUsername}, sender_id=${senderId}` +
+          ` | ${jwtDiag}` +
+          (res.rawResponse ? ` | raw=${res.rawResponse}` : '');
+      }
       throw new Error(`Cổng EMRHUB từ chối (${res.code ?? res.httpStatus}): ${res.message || 'Lỗi không xác định'}${extraHint}`);
     }
   }

@@ -755,23 +755,27 @@ export function extractXmlFacilityCodes(xml: string): { macskcb: string; maCskcb
   };
 }
 
-/** Đồng bộ thẻ <MACSKCB> và <MA_GTIN_CSKCB> (và tùy chọn <MA_CSKCB>) trong XML KSK khớp với kskSenderId (GLN 13 số) */
+/** Đồng bộ thẻ <MACSKCB>, <MA_GTIN_CSKCB> (và tùy chọn <MA_CSKCB>) trong XML KSK */
 export function syncXmlFacilityGln(
   xml: string,
   gln: string,
-  options?: { alsoSyncMaCskcb?: boolean }
+  options?: { alsoSyncMaCskcb?: boolean; macskcb?: string; maCskcb?: string }
 ): string {
   const trimmed = String(gln || '').trim();
   if (!xml || !trimmed) return xml;
-  const safeGln = trimmed
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+  const escXml = (v: string) =>
+    v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeGtin = escXml(trimmed);
+  const safeMacskcb = escXml(options?.macskcb?.trim() || trimmed);
+  const explicitMaCskcb = options?.maCskcb?.trim();
   let out = xml
-    .replace(/<MACSKCB>[\s\S]*?<\/MACSKCB>|<MACSKCB\s*\/>/g, `<MACSKCB>${safeGln}</MACSKCB>`)
-    .replace(/<MA_GTIN_CSKCB>[\s\S]*?<\/MA_GTIN_CSKCB>|<MA_GTIN_CSKCB\s*\/>/g, `<MA_GTIN_CSKCB>${safeGln}</MA_GTIN_CSKCB>`);
-  if (options?.alsoSyncMaCskcb) {
-    out = out.replace(/<MA_CSKCB>[\s\S]*?<\/MA_CSKCB>|<MA_CSKCB\s*\/>/g, `<MA_CSKCB>${safeGln}</MA_CSKCB>`);
+    .replace(/<MACSKCB>[\s\S]*?<\/MACSKCB>|<MACSKCB\s*\/>/g, `<MACSKCB>${safeMacskcb}</MACSKCB>`)
+    .replace(/<MA_GTIN_CSKCB>[\s\S]*?<\/MA_GTIN_CSKCB>|<MA_GTIN_CSKCB\s*\/>/g, `<MA_GTIN_CSKCB>${safeGtin}</MA_GTIN_CSKCB>`);
+  if (explicitMaCskcb) {
+    const safeMaCskcb = escXml(explicitMaCskcb);
+    out = out.replace(/<MA_CSKCB>[\s\S]*?<\/MA_CSKCB>|<MA_CSKCB\s*\/>/g, `<MA_CSKCB>${safeMaCskcb}</MA_CSKCB>`);
+  } else if (options?.alsoSyncMaCskcb) {
+    out = out.replace(/<MA_CSKCB>[\s\S]*?<\/MA_CSKCB>|<MA_CSKCB\s*\/>/g, `<MA_CSKCB>${safeGtin}</MA_CSKCB>`);
   }
   return out;
 }

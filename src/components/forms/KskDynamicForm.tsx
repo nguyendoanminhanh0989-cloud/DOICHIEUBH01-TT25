@@ -32,7 +32,7 @@ import SearchableSelect from '../SearchableSelect';
 import KskPaperForm from './KskPaperForm';
 import { exportKskToWord, printKskPaper } from '../../lib/kskWordExporter';
 import { getConfiguredEmrhubGln } from '../../lib/emrhubService';
-import type { HoSoRecord } from '../../lib/signAndSubmitService';
+import { getOrgConfig, type HoSoRecord } from '../../lib/signAndSubmitService';
 
 interface KskDynamicFormProps {
   type: KskType;
@@ -126,6 +126,10 @@ function prepareInitialFormData(type: KskType, initialData?: Record<string, any>
   if (!merged.MA_GTIN_CSKCB) {
     const gln = getConfiguredEmrhubGln();
     if (gln) merged.MA_GTIN_CSKCB = gln;
+  }
+  if (!merged.MA_CSKCB) {
+    const orgCode = (getOrgConfig()?.ma_cskcb || '').trim();
+    if (/^\d{5}$/.test(orgCode)) merged.MA_CSKCB = orgCode;
   }
 
   for (const field of getAllFields(type)) {
