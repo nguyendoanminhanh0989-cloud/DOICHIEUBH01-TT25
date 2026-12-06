@@ -247,29 +247,42 @@ export async function submitOneRecord(
   }
 
   if (record.type === 'KHAM_SUC_KHOE') {
-    const { pushKskXml, loadLocalEmrhubConfig } = await import('./emrhubService');
+    const { pushKskXml, loadLocalEmrhubConfig, syncXmlFacilityGln } = await import('./emrhubService');
     const kskCfg = await loadLocalEmrhubConfig();
     const fallbackSig = record.signatureBase64 || record.rawData?.CKS_BENH_VIEN || record.rawData?.CKS_NGUOI_KET_LUAN;
     if (!kskCfg?.senderId || !kskCfg?.password || (!kskCfg?.privateKey && !fallbackSig)) {
       throw new Error('Chưa cấu hình API EMRHUB (Mã GLN sender_id 13 số, Mật khẩu, Private Key). Vui lòng mở "Cấu hình API EMRHUB".');
     }
+    const senderId = (kskCfg.senderId || '').trim();
+    const xmlToSend =
+      senderId && record.trangThai !== 'SIGNED'
+        ? syncXmlFacilityGln(record.xmlContent, senderId)
+        : record.xmlContent;
     onProgress?.(
       options?.allowUnsigned && record.trangThai !== 'SIGNED'
         ? '📤 Đang đẩy XML hồ sơ KSK (không cần ký) lên Cổng EMRHUB...'
         : '📤 Đang đẩy hồ sơ KSK đã ký lên Cổng EMRHUB...'
     );
-    const res = await pushKskXml(kskCfg, record.xmlContent, fallbackSig);
+    const res = await pushKskXml(kskCfg, xmlToSend, fallbackSig);
     if (res.ok) {
       const maGd = res.syncCode || res.msgId || `EMR_${Date.now()}`;
       onProgress?.(`✅ Đẩy cổng EMRHUB thành công! Mã đồng bộ: ${maGd}`);
       return {
         ...record,
+        xmlContent: xmlToSend,
+        rawData: senderId
+          ? { ...record.rawData, MA_GTIN_CSKCB: record.rawData?.MA_GTIN_CSKCB || senderId }
+          : record.rawData,
         trangThai: 'SUBMITTED',
         maGD: maGd,
         errorMessage: undefined,
       };
     } else {
-      throw new Error(`Cổng EMRHUB từ chối (${res.code ?? res.httpStatus}): ${res.message || 'Lỗi không xác định'}`);
+      const extraHint =
+        String(res.code || '') === 'FACILITY_CODE_USERNAME_NOT_MATCH'
+          ? ` — Mã GLN (<MACSKCB>/<MA_GTIN_CSKCB>) trong XML chưa khớp với kskSenderId (${senderId}). Hãy kiểm tra ô "Mã GLN (13 số)" hoặc ký lại hồ sơ.`
+          : '';
+      throw new Error(`Cổng EMRHUB từ chối (${res.code ?? res.httpStatus}): ${res.message || 'Lỗi không xác định'}${extraHint}`);
     }
   }
 

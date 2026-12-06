@@ -693,3 +693,25 @@ export async function clearLocalEmrhubConfig(): Promise<void> {
     });
   } catch {}
 }
+
+/** Lấy mã GLN 13 số (kskSenderId) đang cấu hình cục bộ để gắn mặc định vào XML KSK */
+export function getConfiguredEmrhubGln(): string {
+  const cfg = loadLocalEmrhubConfigSync();
+  if (!cfg) return '';
+  const senderId = (cfg.senderId || '').trim();
+  if (senderId) return senderId;
+  return (cfg.username || '').trim().replace(/_api$/i, '');
+}
+
+/** Đồng bộ thẻ <MACSKCB> và <MA_GTIN_CSKCB> trong XML KSK khớp với kskSenderId (GLN 13 số) */
+export function syncXmlFacilityGln(xml: string, gln: string): string {
+  const trimmed = String(gln || '').trim();
+  if (!xml || !trimmed) return xml;
+  const safeGln = trimmed
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  return xml
+    .replace(/<MACSKCB>[\s\S]*?<\/MACSKCB>|<MACSKCB\s*\/>/g, `<MACSKCB>${safeGln}</MACSKCB>`)
+    .replace(/<MA_GTIN_CSKCB>[\s\S]*?<\/MA_GTIN_CSKCB>|<MA_GTIN_CSKCB\s*\/>/g, `<MA_GTIN_CSKCB>${safeGln}</MA_GTIN_CSKCB>`);
+}

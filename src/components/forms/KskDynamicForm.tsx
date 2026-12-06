@@ -30,6 +30,7 @@ import { COMMUNES_BY_PROVINCE } from '../../lib/diaPhuong';
 import SearchableSelect from '../SearchableSelect';
 import KskPaperForm from './KskPaperForm';
 import { exportKskToWord, printKskPaper } from '../../lib/kskWordExporter';
+import { getConfiguredEmrhubGln } from '../../lib/emrhubService';
 import type { HoSoRecord } from '../../lib/signAndSubmitService';
 
 interface KskDynamicFormProps {
@@ -117,6 +118,11 @@ function toDateTimeInputValue(val: any): string {
 function prepareInitialFormData(type: KskType, initialData?: Record<string, any>): Record<string, any> {
   const base = getDefaultKskFormData(type);
   const merged: Record<string, any> = { ...base, ...(initialData || {}), TYPE: type };
+
+  if (!merged.MA_GTIN_CSKCB) {
+    const gln = getConfiguredEmrhubGln();
+    if (gln) merged.MA_GTIN_CSKCB = gln;
+  }
 
   for (const field of getAllFields(type)) {
     const rawVal = merged[field.key];

@@ -13,6 +13,7 @@ import { buildKskXml, normalizeDoiTuongCode } from './kskXmlBuilder';
 import { KskType, KskField, getAllFields, KSK_SCHEMAS, calcAgeYears, ADULT_TSBT } from './kskSchemas';
 import { COMMUNES_BY_PROVINCE } from './diaPhuong';
 import { normalizeKskColumnKey, KSK_COLUMN_ALIASES } from './kskExcelTemplates';
+import { getConfiguredEmrhubGln } from './emrhubService';
 
 export interface KskIssue {
   key?: string;
@@ -213,6 +214,13 @@ export function finalizeKskRecord(
     data[key] = DATE_KEYS.has(key) ? v : String(v).trim();
   }
   data.TYPE = type;
+
+  if (!data.MA_GTIN_CSKCB) {
+    const configuredGln = getConfiguredEmrhubGln();
+    if (configuredGln) {
+      data.MA_GTIN_CSKCB = configuredGln;
+    }
+  }
 
   // Đồng bộ 2 chiều các cặp khóa tương đương giữa Excel / Form / XML
   if (data.BENH_TAI_MUI_HONG !== undefined && data.BENH_KHAC_TAI_MUI_HONG === undefined) {

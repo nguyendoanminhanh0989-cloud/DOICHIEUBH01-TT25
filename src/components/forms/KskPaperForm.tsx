@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import {
   Upload,
   ShieldCheck,
@@ -12,6 +13,8 @@ import {
   ZoomOut,
   RefreshCw,
   PenTool,
+  Search,
+  ChevronDown,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import {
@@ -220,7 +223,17 @@ const DotInput = React.memo(function DotInput({
   );
 });
 
-/** Ô chọn danh mục inline trên dòng chấm */
+function normalizeViSearch(s: string): string {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
+
+/** Ô chọn danh mục inline trên dòng chấm (có ô tìm kiếm nhanh không cần dấu + bàn phím) */
 const DotSelect = React.memo(function DotSelect({
   field,
   options,
@@ -234,19 +247,239 @@ const DotSelect = React.memo(function DotSelect({
 }) {
   const { formData, onChange } = React.useContext(KskPaperFormContext);
   const val = formData[field] !== undefined && formData[field] !== null ? String(formData[field]) : '';
+  const [isOpen, setIsOpen] = React.useState(false);
+  const [searchTerm, setSearchTerm] = React.useState('');
+  const [highlightIdx, setHighlightIdx] = React.useState(0);
+  const [popupStyle, setPopupStyle] = React.useState<React.CSSProperties>({});
+
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const popupRef = React.useRef<HTMLDivElement>(null);
+  const searchInputRef = React.useRef<HTMLInputElement>(null);
+  const itemRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
+
+  const selectedOption = React.useMemo(
+    () => options.find(o => String(o.value) === val),
+    [options, val]
+  );
+  const displayLabel = selectedOption ? selectedOption.label.replace(/^\d+\s*-\s*/, '') : '';
+
+  const filteredOptions = React.useMemo(() => {
+    const q = normalizeViSearch(searchTerm);
+    if (!q) return options;
+    return options.filter(o => {
+      const cleanLabel = o.label.replace(/^\d+\s*-\s*/, '');
+      return (
+        normalizeViSearch(cleanLabel).includes(q) ||
+        normalizeViSearch(o.label).includes(q) ||
+        normalizeViSearch(o.value).includes(q)
+      );
+    });
+  }, [options, searchTerm]);
+
+  const computePopupStyle = React.useCallback(() => {
+    if (!triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const minW = Math.max(rect.width, 260);
+    const maxW = Math.min(420, window.innerWidth - 16);
+    const popupW = Math.min(minW, maxW);
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - popupW - 8));
+    const spaceBelow = window.innerHeight - rect.bottom;
+    if (spaceBelow >= 260 || spaceBelow >= rect.top) {
+      setPopupStyle({
+        position: 'fixed',
+        top: rect.bottom + 4,
+        left,
+        width: popupW,
+      });
+    } else {
+      setPopupStyle({
+        position: 'fixed',
+        bottom: window.innerHeight - rect.top + 4,
+        left,
+        width: popupW,
+      });
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    computePopupStyle();
+    const raf = window.requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+    });
+
+    const handleMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (triggerRef.current?.contains(target) || popupRef.current?.contains(target)) {
+        return;
+      }
+      setIsOpen(false);
+    };
+    const handleResize = () => setIsOpen(false);
+    const handleScroll = (e: Event) => {
+      if (popupRef.current && popupRef.current.contains(e.target as Node)) return;
+      setIsOpen(false);
+    };
+
+    document.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('scroll', handleScroll, true);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      document.removeEventListener('mousedown', handleMouseDown);
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('scroll', handleScroll, true);
+    };
+  }, [isOpen, computePopupStyle]);
+
+  React.useEffect(() => {
+    setHighlightIdx(0);
+  }, [searchTerm, isOpen]);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    itemRefs.current[highlightIdx]?.scrollIntoView({ block: 'nearest' });
+  }, [highlightIdx, isOpen]);
+
+  const handleSelectOption = (nextVal: string) => {
+    onChange(field, nextVal);
+    setIsOpen(false);
+    triggerRef.current?.focus();
+  };
+
   return (
-    <select
-      value={val}
-      onChange={e => onChange(field, e.target.value)}
-      className={`${width} border-b border-dotted border-slate-700 bg-amber-50/30 hover:bg-amber-50/70 focus:bg-amber-50 focus:border-solid focus:border-emerald-700 outline-none px-1 py-0 text-[14.5px] text-slate-900 cursor-pointer`}
-    >
-      <option value="">{placeholder}</option>
-      {options.map(o => (
-        <option key={o.value} value={o.value}>
-          {o.label.replace(/^\d+\s*-\s*/, '')}
-        </option>
-      ))}
-    </select>
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => {
+          if (!isOpen) {
+            setSearchTerm('');
+            setHighlightIdx(0);
+            computePopupStyle();
+            setIsOpen(true);
+          } else {
+            setIsOpen(false);
+          }
+        }}
+        className={`inline-flex items-center justify-between gap-1 ${width} border-b border-dotted border-slate-700 bg-amber-50/30 hover:bg-amber-50/70 focus:bg-amber-50 focus:border-solid focus:border-emerald-700 outline-none px-1 py-0 text-[14.5px] text-slate-900 cursor-pointer align-baseline text-left`}
+        title="Bấm để mở danh sách và gõ tìm kiếm nhanh"
+      >
+        <span className={cn('truncate', !displayLabel && 'text-slate-500')}>
+          {displayLabel || placeholder}
+        </span>
+        <ChevronDown
+          className={cn(
+            'w-3.5 h-3.5 text-slate-500 shrink-0 transition-transform print:hidden',
+            isOpen && 'rotate-180 text-emerald-700'
+          )}
+        />
+      </button>
+
+      {isOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={popupRef}
+            style={popupStyle}
+            className="z-[9999] bg-white border border-emerald-300 rounded-xl shadow-2xl overflow-hidden font-sans print:hidden"
+          >
+            <div className="p-2 border-b border-slate-100 bg-emerald-50/60 flex items-center gap-2">
+              <Search className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setHighlightIdx(prev => Math.min(prev + 1, Math.max(filteredOptions.length - 1, 0)));
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setHighlightIdx(prev => Math.max(prev - 1, 0));
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const picked = filteredOptions[highlightIdx] || filteredOptions[0];
+                    if (picked) handleSelectOption(picked.value);
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setIsOpen(false);
+                    triggerRef.current?.focus();
+                  }
+                }}
+                placeholder="Gõ tìm nhanh (không cần dấu)..."
+                className="w-full bg-white border border-emerald-200 rounded-lg px-2 py-1 text-xs text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    searchInputRef.current?.focus();
+                  }}
+                  className="p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
+                  title="Xóa từ khóa tìm"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {searchTerm && (
+              <div className="px-3 py-1 bg-slate-50 border-b border-slate-100 text-[11px] font-medium text-slate-500">
+                Tìm thấy <b className="text-emerald-700">{filteredOptions.length}</b> / {options.length} mục
+              </div>
+            )}
+
+            <div className="max-h-64 overflow-y-auto py-1">
+              {val && !searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectOption('')}
+                  className="w-full text-left px-3 py-1.5 text-[12px] text-slate-400 hover:bg-slate-50 border-b border-slate-100 cursor-pointer"
+                >
+                  {placeholder} (Bỏ chọn)
+                </button>
+              )}
+
+              {filteredOptions.length === 0 ? (
+                <div className="px-3 py-4 text-xs text-slate-500 text-center">
+                  Không tìm thấy kết quả phù hợp
+                </div>
+              ) : (
+                filteredOptions.map((o, idx) => {
+                  const cleanText = o.label.replace(/^\d+\s*-\s*/, '');
+                  const isSelected = String(o.value) === val;
+                  const isHighlighted = idx === highlightIdx;
+                  return (
+                    <button
+                      key={`${o.value}_${idx}`}
+                      ref={el => {
+                        itemRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      onMouseEnter={() => setHighlightIdx(idx)}
+                      onClick={() => handleSelectOption(o.value)}
+                      className={cn(
+                        'w-full text-left px-3 py-1.5 text-[13.5px] leading-snug cursor-pointer transition-colors block',
+                        isSelected
+                          ? 'bg-emerald-100 text-emerald-900 font-bold'
+                          : isHighlighted
+                            ? 'bg-blue-50 text-blue-800 font-medium'
+                            : 'text-slate-700 hover:bg-slate-50'
+                      )}
+                    >
+                      {cleanText}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
   );
 });
 

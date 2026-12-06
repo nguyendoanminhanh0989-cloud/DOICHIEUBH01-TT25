@@ -359,8 +359,13 @@ export default function KySoModal({
           update('running', isKsk ? '📄 Đang tạo XML 12 bảng chuẩn Bộ Y Tế...' : '📄 Đang tạo XML chuẩn BHXH...');
           if (isKsk) {
             const { buildKskXml } = await import('../lib/kskXmlBuilder');
+            const { getConfiguredEmrhubGln } = await import('../lib/emrhubService');
             const kType = ((rec as any).kskType || rec.rawData?.TYPE || 'Adult') as any;
-            const xmlStr = buildKskXml([{ ...rec.rawData, TYPE: kType }], rec.rawData?.MA_GTIN_CSKCB || rec.rawData?.MA_CSKCB || org.ma_cskcb || '00000');
+            const gln = (rec.rawData?.MA_GTIN_CSKCB || '').trim() || getConfiguredEmrhubGln();
+            const xmlStr = buildKskXml(
+              [{ ...rec.rawData, TYPE: kType, ...(gln ? { MA_GTIN_CSKCB: gln } : {}) }],
+              gln || rec.rawData?.MA_CSKCB || org.ma_cskcb || '00000'
+            );
             rec = { ...rec, xmlContent: xmlStr };
           } else {
             const xmlStr = buildXml(rec.type, rec.rawData, rec.rawData?.MA_GTIN_CSKCB || rec.rawData?.MA_CSKCB || org.ma_cskcb);
@@ -1090,23 +1095,38 @@ export default function KySoModal({
                     Hướng dẫn khắc phục nhanh lỗi Ký số / Đẩy cổng:
                   </div>
                   <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setShowSmartCaSetup(true)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-sm transition cursor-pointer"
-                    >
-                      <KeyRound className="w-3.5 h-3.5" />
-                      Cài đặt / Lấy CKS VNPT SmartCA
-                    </button>
-                    {signMethod !== 'USB_TOKEN' && (
-                      <a
-                        href="/tools/Chay_Ky_So_USB_Token.bat"
-                        download="Chay_Ky_So_USB_Token.bat"
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-bold rounded-lg shadow-sm transition"
-                      >
-                        <Download className="w-3.5 h-3.5 text-blue-600" />
-                        Tải công cụ đổi IP về Việt Nam cho SmartCA (.bat)
-                      </a>
+                    {isKsk && (mode === 'submit' || mode === 'submit_unsigned') ? (
+                      onOpenEmrhubConfig && (
+                        <button
+                          type="button"
+                          onClick={onOpenEmrhubConfig}
+                          className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-sm transition cursor-pointer"
+                        >
+                          <Settings className="w-3.5 h-3.5" />
+                          Mở Cấu hình API EMRHUB
+                        </button>
+                      )
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setShowSmartCaSetup(true)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-sm transition cursor-pointer"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          Cài đặt / Lấy CKS VNPT SmartCA
+                        </button>
+                        {signMethod !== 'USB_TOKEN' && (
+                          <a
+                            href="/tools/Chay_Ky_So_USB_Token.bat"
+                            download="Chay_Ky_So_USB_Token.bat"
+                            className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-bold rounded-lg shadow-sm transition"
+                          >
+                            <Download className="w-3.5 h-3.5 text-blue-600" />
+                            Tải công cụ đổi IP về Việt Nam cho SmartCA (.bat)
+                          </a>
+                        )}
+                      </>
                     )}
                     <button
                       type="button"
