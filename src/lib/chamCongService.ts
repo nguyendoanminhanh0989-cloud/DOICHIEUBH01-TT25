@@ -4,6 +4,8 @@ import { decodeBase64Utf8, parseXml3176, XmlStandardVersion } from './xml3176Ser
 
 export type ChamCongRole = 'BS_CHI_DINH' | 'NV_THUC_HIEN';
 export type ChamCongRoleFilter = 'ALL' | 'BS_CHI_DINH' | 'NV_THUC_HIEN';
+export type PatientPaymentType = 'BHYT' | 'VIEN_PHI';
+export type PatientPaymentFilter = 'ALL' | 'BHYT' | 'VIEN_PHI';
 export type DayShiftMode = 'OFF_DAY' | 'MORNING_ONLY' | 'AFTERNOON_ONLY' | 'FULL_WORKDAY';
 export type SaturdayMode = DayShiftMode;
 
@@ -55,6 +57,7 @@ export interface RawAttendanceEvent {
   maLk: string;
   maKhoa: string;
   tenDichVu: string;
+  doiTuong?: PatientPaymentType;
   sourceFile: string;
 }
 
@@ -119,6 +122,7 @@ export interface RawDvktRecord {
   tienBhtt: number;      // Tiền BHXH thanh toán (T_BHTT)
   tienBncct: number;
   tienBntt: number;
+  doiTuong?: PatientPaymentType;
   sourceFile: string;
 }
 
@@ -154,6 +158,15 @@ export interface PatientXml1Info {
   chanDoanVao: string;
   chanDoanRv: string;
   tienNgoaiDs?: number;
+  doiTuong?: PatientPaymentType;
+  maLoaiKcb?: string;
+  tTongChiBv?: number;
+  tTongChiBh?: number;
+  tThuoc?: number;
+  tVtyt?: number;
+  tBhtt?: number;
+  tBntt?: number;
+  tBncct?: number;
   sourceFile: string;
 }
 
@@ -211,6 +224,7 @@ export interface PatientDetailRevenueRow {
   maBacSi: string;
   nguoiThucHien: string;
   maKhoa: string;
+  doiTuong?: PatientPaymentType;
   sourceFile: string;
 }
 
@@ -329,6 +343,7 @@ export interface RawDrugRecord {
   tienBhtt: number;
   tienBncct: number;
   tienBntt: number;
+  doiTuong?: PatientPaymentType;
   sourceFile: string;
 }
 
@@ -846,6 +861,45 @@ function splitValueEvenly(total: number, count: number): number[] {
   return out;
 }
 
+/**
+ * Phân loại đối tượng thanh toán: có mã thẻ BHYT hoặc có phát sinh tiền BH / BHTT / BNCCT => BHYT; ngược lại => Viện phí (Không BH).
+ */
+export function classifyPatientPaymentType(params: {
+  maTheBhyt?: string;
+  thanhTienBh?: number;
+  tienBhtt?: number;
+  tienBncct?: number;
+}): PatientPaymentType {
+  if (
+    (params.maTheBhyt || '').trim().length > 0 ||
+    (params.thanhTienBh || 0) > 0 ||
+    (params.tienBhtt || 0) > 0 ||
+    (params.tienBncct || 0) > 0
+  ) {
+    return 'BHYT';
+  }
+  return 'VIEN_PHI';
+}
+
+/**
+ * Phân bổ tỷ lệ một khoản tiền tổng theo trọng số sao cho tổng các phần chia khớp 100% (chênh lệch làm tròn dồn về phần tử đầu).
+ */
+function allocateProportionalMoney(total: number, weights: number[]): number[] {
+  const cleanTotal = roundMoney2(total);
+  if (weights.length === 0) return [];
+  if (weights.length === 1) return [cleanTotal];
+  const totalWeight = weights.reduce((s, w) => s + (w > 0 ? w : 0), 0);
+  if (totalWeight <= 0) {
+    const out = new Array<number>(weights.length).fill(0);
+    out[0] = cleanTotal;
+    return out;
+  }
+  const out = weights.map(w => roundMoney2(cleanTotal * ((w > 0 ? w : 0) / totalWeight)));
+  const allocatedSum = out.reduce((s, v) => roundMoney2(s + v), 0);
+  out[0] = roundMoney2(out[0] + roundMoney2(cleanTotal - allocatedSum));
+  return out;
+}
+
 export function enrichPatientDetails(
   details: PatientDetailRevenueRow[],
   patients: PatientXml1Info[]
@@ -936,6 +990,16 @@ export function extractAttendanceEventsFromRows(
     const tienBntt = parseMoneyNumber(pickCol(row, ['T_BNTT']));
     const tienNgoaiDs = parseMoneyNumber(pickCol(row, ['T_NGOAIDS']));
     const rowMaDkbd = String(pickCol(row, ['MA_DKBD']) || '').trim();
+    const rowMaTheForType = String(pickCol(row, ['MA_THE_BHYT', 'MA_THE']) || '').trim();
+    const patForType = maLk && patientByMaLk ? patientByMaLk.get(maLk) : undefined;
+    const rowDoiTuong: PatientPaymentType =
+      patForType?.doiTuong ||
+      classifyPatientPaymentType({
+        maTheBhyt: rowMaTheForType,
+        thanhTienBh,
+        tienBhtt,
+        tienBncct,
+      });
 
     const doctors = splitStaffCodes(pickCol(row, ['MA_BAC_SI', 'BAC_SI', 'BS_CHI_DINH', 'MA_BS']));
     const performers = splitStaffCodes(
@@ -965,6 +1029,7 @@ export function extractAttendanceEventsFromRows(
           maLk,
           maKhoa,
           tenDichVu: eventServiceLabel,
+          doiTuong: rowDoiTuong,
           sourceFile,
         });
         rowProduced++;
@@ -982,6 +1047,7 @@ export function extractAttendanceEventsFromRows(
           maLk,
           maKhoa,
           tenDichVu: eventServiceLabel,
+          doiTuong: rowDoiTuong,
           sourceFile,
         });
         rowProduced++;
@@ -999,6 +1065,7 @@ export function extractAttendanceEventsFromRows(
           maLk,
           maKhoa,
           tenDichVu,
+          doiTuong: rowDoiTuong,
           sourceFile,
         });
         rowProduced++;
@@ -1056,6 +1123,7 @@ export function extractAttendanceEventsFromRows(
         maBacSi: doctors.join(';'),
         nguoiThucHien: performers.join(';'),
         maKhoa,
+        doiTuong: rowDoiTuong,
         sourceFile,
       });
       // Luôn ghi nhận đủ 100% số lượng & tiền vào drugRecords (kể cả dòng thiếu MA_BAC_SI hoặc thiếu ngày),
@@ -1090,6 +1158,7 @@ export function extractAttendanceEventsFromRows(
           tienBhtt: dBhttShares[di],
           tienBncct: dBncctShares[di],
           tienBntt: dBnttShares[di],
+          doiTuong: rowDoiTuong,
           sourceFile,
         });
       }
@@ -1146,6 +1215,7 @@ export function extractAttendanceEventsFromRows(
         maBacSi: doctors.join(';'),
         nguoiThucHien: performers.join(';'),
         maKhoa,
+        doiTuong: rowDoiTuong,
         sourceFile,
       });
       // Luôn ghi nhận đủ 100% số lượng & tiền cho cả 2 vai trò BS chỉ định và NV thực hiện:
@@ -1179,6 +1249,7 @@ export function extractAttendanceEventsFromRows(
           tienBhtt: docBhttShares[di],
           tienBncct: docBncctShares[di],
           tienBntt: docBnttShares[di],
+          doiTuong: rowDoiTuong,
           sourceFile,
         });
       }
@@ -1211,6 +1282,7 @@ export function extractAttendanceEventsFromRows(
           tienBhtt: perfBhttShares[pi],
           tienBncct: perfBncctShares[pi],
           tienBntt: perfBnttShares[pi],
+          doiTuong: rowDoiTuong,
           sourceFile,
         });
       }
@@ -1239,6 +1311,14 @@ function extractXml1PatientsFromRows(
     const hasItemCols = Boolean(pickCol(row, ['TEN_DICH_VU', 'MA_DICH_VU', 'TEN_THUOC', 'MA_THUOC']));
     if (!maLk || !hoTen || hasItemCols || seen.has(maLk)) continue;
     seen.add(maLk);
+    const maTheBhyt = String(pickCol(row, ['MA_THE_BHYT', 'MA_THE']) || '').trim();
+    const tTongChiBv = parseMoneyNumber(pickCol(row, ['T_TONGCHI_BV']));
+    const tTongChiBh = parseMoneyNumber(pickCol(row, ['T_TONGCHI_BH']));
+    const tThuoc = parseMoneyNumber(pickCol(row, ['T_THUOC']));
+    const tVtyt = parseMoneyNumber(pickCol(row, ['T_VTYT']));
+    const tBhtt = parseMoneyNumber(pickCol(row, ['T_BHTT']));
+    const tBntt = parseMoneyNumber(pickCol(row, ['T_BNTT']));
+    const tBncct = parseMoneyNumber(pickCol(row, ['T_BNCCT']));
     patients.push({
       maLk,
       maBn: String(pickCol(row, ['MA_BN']) || '').trim(),
@@ -1246,7 +1326,7 @@ function extractXml1PatientsFromRows(
       ngaySinh: String(pickCol(row, ['NGAY_SINH']) || '').trim(),
       gioiTinh: String(pickCol(row, ['GIOI_TINH']) || '').trim(),
       diaChi: String(pickCol(row, ['DIA_CHI']) || '').trim(),
-      maTheBhyt: String(pickCol(row, ['MA_THE_BHYT', 'MA_THE']) || '').trim(),
+      maTheBhyt,
       maDkbd: String(pickCol(row, ['MA_DKBD']) || '').trim(),
       ngayVao: String(pickCol(row, ['NGAY_VAO']) || '').trim(),
       ngayRa: String(pickCol(row, ['NGAY_RA']) || '').trim(),
@@ -1255,6 +1335,20 @@ function extractXml1PatientsFromRows(
       chanDoanVao: String(pickCol(row, ['CHAN_DOAN_VAO']) || '').trim(),
       chanDoanRv: String(pickCol(row, ['CHAN_DOAN_RV']) || '').trim(),
       tienNgoaiDs: parseMoneyNumber(pickCol(row, ['T_NGOAIDS'])),
+      doiTuong: classifyPatientPaymentType({
+        maTheBhyt,
+        thanhTienBh: tTongChiBh,
+        tienBhtt: tBhtt,
+        tienBncct: tBncct,
+      }),
+      maLoaiKcb: String(pickCol(row, ['MA_LOAI_KCB']) || '').trim(),
+      tTongChiBv,
+      tTongChiBh,
+      tThuoc,
+      tVtyt,
+      tBhtt,
+      tBntt,
+      tBncct,
       sourceFile,
     });
   }
@@ -1362,6 +1456,14 @@ export function parseAttendanceXmlText(
       const f = r.fields || {};
       const maLk = String(f.MA_LK || r.maLk || '').trim();
       if (!maLk || patientByMaLk.has(maLk)) continue;
+      const maTheBhyt = String(f.MA_THE_BHYT || f.MA_THE || '').trim();
+      const tTongChiBv = parseMoneyNumber(f.T_TONGCHI_BV);
+      const tTongChiBh = parseMoneyNumber(f.T_TONGCHI_BH);
+      const tThuoc = parseMoneyNumber(f.T_THUOC);
+      const tVtyt = parseMoneyNumber(f.T_VTYT);
+      const tBhtt = parseMoneyNumber(f.T_BHTT);
+      const tBntt = parseMoneyNumber(f.T_BNTT);
+      const tBncct = parseMoneyNumber(f.T_BNCCT);
       const p: PatientXml1Info = {
         maLk,
         maBn: String(f.MA_BN || '').trim(),
@@ -1369,7 +1471,7 @@ export function parseAttendanceXmlText(
         ngaySinh: String(f.NGAY_SINH || '').trim(),
         gioiTinh: String(f.GIOI_TINH || '').trim(),
         diaChi: String(f.DIA_CHI || '').trim(),
-        maTheBhyt: String(f.MA_THE_BHYT || f.MA_THE || '').trim(),
+        maTheBhyt,
         maDkbd: String(f.MA_DKBD || '').trim(),
         ngayVao: String(f.NGAY_VAO || '').trim(),
         ngayRa: String(f.NGAY_RA || '').trim(),
@@ -1378,6 +1480,20 @@ export function parseAttendanceXmlText(
         chanDoanVao: String(f.CHAN_DOAN_VAO || '').trim(),
         chanDoanRv: String(f.CHAN_DOAN_RV || '').trim(),
         tienNgoaiDs: parseMoneyNumber(f.T_NGOAIDS),
+        doiTuong: classifyPatientPaymentType({
+          maTheBhyt,
+          thanhTienBh: tTongChiBh,
+          tienBhtt: tBhtt,
+          tienBncct: tBncct,
+        }),
+        maLoaiKcb: String(f.MA_LOAI_KCB || '').trim(),
+        tTongChiBv,
+        tTongChiBh,
+        tThuoc,
+        tVtyt,
+        tBhtt,
+        tBntt,
+        tBncct,
         sourceFile,
       };
       patients.push(p);
@@ -1390,8 +1506,228 @@ export function parseAttendanceXmlText(
       ...fallbackRows,
     ];
     const extracted = extractAttendanceEventsFromRows(combinedRows, sourceFile, patientByMaLk);
+
+    // Tổng hợp từ XML1 cho các hồ sơ chỉ có XML1 (VD: XML Viện phí / Không bảo hiểm không kèm XML2, XML3)
+    const coveredMaLk = new Set<string>();
+    for (const d of extracted.patientDetails) if (d.maLk) coveredMaLk.add(d.maLk);
+    for (const d of extracted.dvktRecords) if (d.maLk) coveredMaLk.add(d.maLk);
+    for (const d of extracted.drugRecords) if (d.maLk) coveredMaLk.add(d.maLk);
+
+    let synthesizedRowCount = 0;
+    for (const r of xml1Rows) {
+      const f = r.fields || {};
+      const maLk = String(f.MA_LK || r.maLk || '').trim();
+      if (!maLk || coveredMaLk.has(maLk)) continue;
+      const pat = patientByMaLk.get(maLk);
+      if (!pat) continue;
+      coveredMaLk.add(maLk);
+
+      const tTongChiBv = parseMoneyNumber(f.T_TONGCHI_BV);
+      const tTongChiBh = parseMoneyNumber(f.T_TONGCHI_BH);
+      const tThuoc = parseMoneyNumber(f.T_THUOC);
+      const tVtyt = parseMoneyNumber(f.T_VTYT);
+      const tBhtt = parseMoneyNumber(f.T_BHTT);
+      const tBntt = parseMoneyNumber(f.T_BNTT);
+      const tBncct = parseMoneyNumber(f.T_BNCCT);
+      const tNgoaiDs = parseMoneyNumber(f.T_NGOAIDS);
+
+      const parsedDt = parseXml3DateTime(f.NGAY_VAO || f.NGAY_TTOAN || f.NGAY_RA);
+      let dateKey = parsedDt?.dateKey || '';
+      let monthKey = parsedDt?.monthKey || '';
+      const timeStr = parsedDt?.timeStr || '00:00';
+      if (!monthKey) {
+        const namQt = String(f.NAM_QT || '').trim();
+        const thangNum = Number(String(f.THANG_QT || '').trim());
+        if (/^\d{4}$/.test(namQt) && thangNum >= 1 && thangNum <= 12) {
+          const mm = String(thangNum).padStart(2, '0');
+          monthKey = `${namQt}-${mm}`;
+          dateKey = `${namQt}-${mm}-01`;
+        }
+      }
+
+      const ngayYlRaw = String(f.NGAY_VAO || f.NGAY_TTOAN || f.NGAY_RA || '').trim();
+      const maKhoa = String(f.MA_KHOA || pat.maKhoa || '').trim();
+      const doiTuong: PatientPaymentType = pat.doiTuong || 'VIEN_PHI';
+      const suffixLabel = doiTuong === 'VIEN_PHI' ? ' - Viện phí' : '';
+
+      const tOtherKcb = roundMoney2(Math.max(0, tTongChiBv - tThuoc - tVtyt));
+      const parts: Array<{ kind: 'KCB' | 'THUOC' | 'VTYT'; bv: number }> = [];
+      if (tOtherKcb > 0 || (tThuoc === 0 && tVtyt === 0)) {
+        parts.push({ kind: 'KCB', bv: tOtherKcb });
+      }
+      if (tThuoc > 0) parts.push({ kind: 'THUOC', bv: tThuoc });
+      if (tVtyt > 0) parts.push({ kind: 'VTYT', bv: tVtyt });
+
+      const weights = parts.map(pt => pt.bv);
+      const bhAlloc = allocateProportionalMoney(tTongChiBh, weights);
+      const bhttAlloc = allocateProportionalMoney(tBhtt, weights);
+      const bnttAlloc = allocateProportionalMoney(tBntt, weights);
+      const bncctAlloc = allocateProportionalMoney(tBncct, weights);
+      const ngoaiDsAlloc = allocateProportionalMoney(tNgoaiDs, weights);
+
+      const maLoaiKcb = String(f.MA_LOAI_KCB || pat.maLoaiKcb || '').trim();
+      const kcbCode =
+        maLoaiKcb === '02' ? 'XML1_DTNT' : maLoaiKcb === '03' ? 'XML1_NOITRU' : 'XML1_KCB';
+      const kcbName =
+        maLoaiKcb === '02'
+          ? `Điều trị ngoại trú (Tổng hợp XML1${suffixLabel})`
+          : maLoaiKcb === '03'
+            ? `Điều trị nội trú (Tổng hợp XML1${suffixLabel})`
+            : `Khám bệnh & DVKT (Tổng hợp XML1${suffixLabel})`;
+
+      for (let pi = 0; pi < parts.length; pi++) {
+        const pt = parts[pi];
+        const partBv = pt.bv;
+        const partBh = bhAlloc[pi];
+        const partBhtt = bhttAlloc[pi];
+        const partBntt = bnttAlloc[pi];
+        const partBncct = bncctAlloc[pi];
+        const partNgoaiDs = ngoaiDsAlloc[pi];
+        synthesizedRowCount++;
+
+        if (pt.kind === 'THUOC') {
+          const maNhom = '4';
+          const tenNhom = getDvktGroupName(maNhom);
+          const tenThuoc = `Thuốc (Tổng hợp XML1${suffixLabel})`;
+          extracted.drugRecords.push({
+            staffCode: '(Chưa có BS chỉ định)',
+            monthKey,
+            dateKey,
+            timeStr,
+            maLk,
+            maKhoa,
+            maNhom,
+            tenNhom,
+            maThuoc: 'XML1_THUOC',
+            tenThuoc,
+            donViTinh: 'Đợt',
+            hamLuong: '',
+            dangBaoChe: '',
+            soLuong: 1,
+            donGia: partBv,
+            thanhTienBv: partBv,
+            thanhTienBh: partBh,
+            tienBhtt: partBhtt,
+            tienBncct: partBncct,
+            tienBntt: partBntt,
+            doiTuong,
+            sourceFile,
+          });
+          extracted.patientDetails.push({
+            maLk,
+            maBn: pat.maBn,
+            hoTen: pat.hoTen,
+            ngaySinh: pat.ngaySinh,
+            gioiTinh: pat.gioiTinh,
+            diaChi: pat.diaChi,
+            maTheBhyt: pat.maTheBhyt,
+            maDkbd: pat.maDkbd,
+            ngayVao: pat.ngayVao,
+            ngayRa: pat.ngayRa,
+            maBenhChinh: pat.maBenhChinh,
+            chanDoanVao: pat.chanDoanVao,
+            chanDoanRv: pat.chanDoanRv,
+            ngayYl: dateKey,
+            ngayYlRaw,
+            monthKey,
+            loai: 'THUOC',
+            maNhom,
+            tenNhom,
+            maHang: 'XML1_THUOC',
+            tenHang: tenThuoc,
+            donViTinh: 'Đợt',
+            soLuong: 1,
+            donGiaBv: partBv,
+            donGiaBh: partBh,
+            thanhTienBv: partBv,
+            thanhTienBh: partBh,
+            tienBhtt: partBhtt,
+            tienBntt: partBntt,
+            tienBncct: partBncct,
+            tienNgoaiDs: partNgoaiDs,
+            maBacSi: '',
+            nguoiThucHien: '',
+            maKhoa,
+            doiTuong,
+            sourceFile,
+          });
+        } else {
+          const isVtyt = pt.kind === 'VTYT';
+          const maNhom = isVtyt ? '10' : '13';
+          const tenNhom = getDvktGroupName(maNhom);
+          const maDichVu = isVtyt ? 'XML1_VTYT' : kcbCode;
+          const tenDichVu = isVtyt ? `Vật tư y tế (Tổng hợp XML1${suffixLabel})` : kcbName;
+
+          for (const role of ['BS_CHI_DINH', 'NV_THUC_HIEN'] as ChamCongRole[]) {
+            extracted.dvktRecords.push({
+              staffCode: role === 'BS_CHI_DINH' ? '(Chưa có BS chỉ định)' : '(Chưa có NV thực hiện)',
+              role,
+              monthKey,
+              dateKey,
+              maLk,
+              maKhoa,
+              maNhom,
+              tenNhom,
+              maDichVu,
+              tenDichVu,
+              soLuong: 1,
+              donGiaBv: partBv,
+              donGiaBh: partBh,
+              thanhTienBv: partBv,
+              thanhTienBh: partBh,
+              tienBhtt: partBhtt,
+              tienBncct: partBncct,
+              tienBntt: partBntt,
+              doiTuong,
+              sourceFile,
+            });
+          }
+
+          extracted.patientDetails.push({
+            maLk,
+            maBn: pat.maBn,
+            hoTen: pat.hoTen,
+            ngaySinh: pat.ngaySinh,
+            gioiTinh: pat.gioiTinh,
+            diaChi: pat.diaChi,
+            maTheBhyt: pat.maTheBhyt,
+            maDkbd: pat.maDkbd,
+            ngayVao: pat.ngayVao,
+            ngayRa: pat.ngayRa,
+            maBenhChinh: pat.maBenhChinh,
+            chanDoanVao: pat.chanDoanVao,
+            chanDoanRv: pat.chanDoanRv,
+            ngayYl: dateKey,
+            ngayYlRaw,
+            monthKey,
+            loai: 'DVKT',
+            maNhom,
+            tenNhom,
+            maHang: maDichVu,
+            tenHang: tenDichVu,
+            donViTinh: 'Lượt',
+            soLuong: 1,
+            donGiaBv: partBv,
+            donGiaBh: partBh,
+            thanhTienBv: partBv,
+            thanhTienBh: partBh,
+            tienBhtt: partBhtt,
+            tienBntt: partBntt,
+            tienBncct: partBncct,
+            tienNgoaiDs: partNgoaiDs,
+            maBacSi: '',
+            nguoiThucHien: '',
+            maKhoa,
+            doiTuong,
+            sourceFile,
+          });
+        }
+      }
+    }
+
     return {
       ...extracted,
+      totalRows: Math.max(extracted.totalRows, synthesizedRowCount),
       patients,
       xml4Records,
       xmlStandard: parsedDoc.detectedStandard,
@@ -2725,14 +3061,15 @@ function buildStaffRevenueSectionFromDvktReport(
 
     for (const svc of st.services) {
       const code = normalizeDvktGroupCode(svc.maNhom);
+      const svcAmt = svc.tongTienBh > 0 ? svc.tongTienBh : svc.tongTienBv;
       if (code === '1') {
-        xetNghiem = roundMoney2(xetNghiem + svc.tongTienBh);
+        xetNghiem = roundMoney2(xetNghiem + svcAmt);
       } else if (code === '2' || code === '3') {
-        cdha = roundMoney2(cdha + svc.tongTienBh);
+        cdha = roundMoney2(cdha + svcAmt);
       } else if (code === '13') {
-        congKham = roundMoney2(congKham + svc.tongTienBh);
+        congKham = roundMoney2(congKham + svcAmt);
       } else {
-        dvkt = roundMoney2(dvkt + svc.tongTienBh);
+        dvkt = roundMoney2(dvkt + svcAmt);
       }
     }
 
@@ -2774,6 +3111,7 @@ function buildStaffRevenueSectionFromDvktReport(
 
   rows.sort((a, b) => {
     if (b.tongTien !== a.tongTien) return b.tongTien - a.tongTien;
+    if (b.tongTienBv !== a.tongTienBv) return b.tongTienBv - a.tongTienBv;
     return a.staffCode.localeCompare(b.staffCode);
   });
 
@@ -2844,9 +3182,10 @@ export function computeStaffRevenueReport(
 
       for (const doc of drugRep.doctorReports) {
         const key = normalizeCchnKey(doc.staffCode);
+        const docDrugAmt = doc.tongTienBh > 0 ? doc.tongTienBh : doc.tongTienBv;
         const existing = rowByCchn.get(key);
         if (existing) {
-          existing.tienThuoc = roundMoney2(existing.tienThuoc + doc.tongTienBh);
+          existing.tienThuoc = roundMoney2(existing.tienThuoc + docDrugAmt);
           existing.tongTienBv = roundMoney2(existing.tongTienBv + doc.tongTienBv);
           existing.tongTien = roundMoney2(existing.tongTien + doc.tongTienBh);
           existing.tienBhThanhToan = roundMoney2(existing.tienBhThanhToan + doc.tongTienBhtt);
@@ -2866,7 +3205,7 @@ export function computeStaffRevenueReport(
             cdha: 0,
             congKham: 0,
             dvkt: 0,
-            tienThuoc: roundMoney2(doc.tongTienBh),
+            tienThuoc: roundMoney2(docDrugAmt),
             tongTienBv: roundMoney2(doc.tongTienBv),
             tongTien: roundMoney2(doc.tongTienBh),
             tienBhThanhToan: roundMoney2(doc.tongTienBhtt),
@@ -2905,6 +3244,7 @@ export function computeStaffRevenueReport(
       chiDinh.totals = recomputedTotals;
       chiDinh.rows.sort((a, b) => {
         if (b.tongTien !== a.tongTien) return b.tongTien - a.tongTien;
+        if (b.tongTienBv !== a.tongTienBv) return b.tongTienBv - a.tongTienBv;
         return a.staffCode.localeCompare(b.staffCode);
       });
     }

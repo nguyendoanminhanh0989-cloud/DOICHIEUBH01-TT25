@@ -37,6 +37,8 @@ import {
   StaffDirectoryItem,
   ChamCongRole,
   ChamCongRoleFilter,
+  PatientPaymentType,
+  PatientPaymentFilter,
   DayShiftMode,
   SaturdayMode,
   StaffRevenueSection,
@@ -153,11 +155,12 @@ export default function ChamCongModule() {
       name: string;
       rows: number;
       events: number;
-      kind?: 'XML3' | 'THUOC' | 'MIXED';
+      kind?: 'XML3' | 'THUOC' | 'MIXED' | 'XML1_VP';
       xmlStandard?: '3176' | '3556';
       patientsCount?: number;
     }>
   >([]);
+  const [patientTypeFilter, setPatientTypeFilter] = useState<PatientPaymentFilter>('ALL');
   const [appendMode, setAppendMode] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [exportingKind, setExportingKind] = useState<'all' | 'attendance' | 'kpi' | 'drug' | 'patient' | 'dvkt_groups' | null>(null);
@@ -217,7 +220,7 @@ export default function ChamCongModule() {
         name: string;
         rows: number;
         events: number;
-        kind?: 'XML3' | 'THUOC' | 'MIXED';
+        kind?: 'XML3' | 'THUOC' | 'MIXED' | 'XML1_VP';
         xmlStandard?: '3176' | '3556';
         patientsCount?: number;
       }> = [];
@@ -231,12 +234,16 @@ export default function ChamCongModule() {
         incomingPatients.push(...parsed.patients);
         incomingPatientDetails.push(...parsed.patientDetails);
         incomingXml4.push(...parsed.xml4Records);
-        const fileKind: 'XML3' | 'THUOC' | 'MIXED' =
-          parsed.drugRecords.length > 0 && parsed.dvktRecords.length > 0
-            ? 'MIXED'
-            : parsed.drugRecords.length > 0 && parsed.dvktRecords.length === 0
-              ? 'THUOC'
-              : 'XML3';
+        const fileKind: 'XML3' | 'THUOC' | 'MIXED' | 'XML1_VP' =
+          parsed.events.length === 0 &&
+          parsed.patients.length > 0 &&
+          parsed.patients.every(p => p.doiTuong === 'VIEN_PHI')
+            ? 'XML1_VP'
+            : parsed.drugRecords.length > 0 && parsed.dvktRecords.length > 0
+              ? 'MIXED'
+              : parsed.drugRecords.length > 0 && parsed.dvktRecords.length === 0
+                ? 'THUOC'
+                : 'XML3';
         incomingMeta.push({
           name: f.name,
           rows: parsed.totalRows,
@@ -266,9 +273,11 @@ export default function ChamCongModule() {
       }
 
       const hasIncomingXml3 =
-        incomingDvkt.length > 0 || incomingMeta.some(m => m.kind === 'XML3' || m.kind === 'MIXED');
+        incomingDvkt.length > 0 ||
+        incomingMeta.some(m => m.kind === 'XML3' || m.kind === 'MIXED' || m.kind === 'XML1_VP');
       const hasIncomingThuoc =
-        incomingDrugs.length > 0 || incomingMeta.some(m => m.kind === 'THUOC' || m.kind === 'MIXED');
+        incomingDrugs.length > 0 ||
+        incomingMeta.some(m => m.kind === 'THUOC' || m.kind === 'MIXED' || m.kind === 'XML1_VP');
 
       const nextEvents = appendMode
         ? [...events, ...incomingEvents]
@@ -311,7 +320,7 @@ export default function ChamCongModule() {
         : [
             ...loadedFiles.filter(f => {
               const fKind = f.kind || 'XML3';
-              if (fKind === 'MIXED' && (hasIncomingXml3 || hasIncomingThuoc)) return false;
+              if ((fKind === 'MIXED' || fKind === 'XML1_VP') && (hasIncomingXml3 || hasIncomingThuoc)) return false;
               if (fKind === 'XML3' && hasIncomingXml3) return false;
               if (fKind === 'THUOC' && hasIncomingThuoc) return false;
               return true;
@@ -334,7 +343,12 @@ export default function ChamCongModule() {
       if (sourceKind === 'drug' || (incomingDrugs.length > 0 && incomingDvkt.length === 0 && viewTab === 'setup')) {
         setViewTab('drug');
       } else if (viewTab === 'setup') {
-        setViewTab('matrix');
+        setViewTab(
+          incomingEvents.length === 0 &&
+            (incomingDvkt.length > 0 || incomingDrugs.length > 0 || incomingPatientDetails.length > 0)
+            ? 'revenue'
+            : 'matrix'
+        );
       }
     } catch (err: any) {
       setErrorMsg(`Lỗi đọc file: ${err?.message || String(err)}`);
@@ -383,23 +397,95 @@ export default function ChamCongModule() {
     setStaffSearch('');
   };
 
+  // Đếm hồ sơ theo đối tượng thanh toán (BHYT vs Viện phí / Không BH) & tạo các mảng dữ liệu đã lọc
+  const patientPaymentCounts = useMemo(() => {
+    const byMaLk = new Map<string, PatientPaymentType>();
+    for (const p of patients) {
+      if (p.maLk) byMaLk.set(p.maLk, p.doiTuong || 'BHYT');
+    }
+    for (const d of patientDetails) {
+      if (d.maLk && !byMaLk.has(d.maLk)) byMaLk.set(d.maLk, d.doiTuong || 'BHYT');
+    }
+    for (const r of dvktRecords) {
+      if (r.maLk && !byMaLk.has(r.maLk)) byMaLk.set(r.maLk, r.doiTuong || 'BHYT');
+    }
+    for (const r of drugRecords) {
+      if (r.maLk && !byMaLk.has(r.maLk)) byMaLk.set(r.maLk, r.doiTuong || 'BHYT');
+    }
+    let bhyt = 0;
+    let vienPhi = 0;
+    for (const dt of byMaLk.values()) {
+      if (dt === 'VIEN_PHI') vienPhi++;
+      else bhyt++;
+    }
+    return { all: byMaLk.size, bhyt, vienPhi };
+  }, [patients, patientDetails, dvktRecords, drugRecords]);
+
+  const scopedEvents = useMemo(
+    () =>
+      patientTypeFilter === 'ALL'
+        ? events
+        : events.filter(e => (e.doiTuong || 'BHYT') === patientTypeFilter),
+    [events, patientTypeFilter]
+  );
+
+  const scopedDvktRecords = useMemo(
+    () =>
+      patientTypeFilter === 'ALL'
+        ? dvktRecords
+        : dvktRecords.filter(r => (r.doiTuong || 'BHYT') === patientTypeFilter),
+    [dvktRecords, patientTypeFilter]
+  );
+
+  const scopedDrugRecords = useMemo(
+    () =>
+      patientTypeFilter === 'ALL'
+        ? drugRecords
+        : drugRecords.filter(r => (r.doiTuong || 'BHYT') === patientTypeFilter),
+    [drugRecords, patientTypeFilter]
+  );
+
+  const scopedPatients = useMemo(
+    () =>
+      patientTypeFilter === 'ALL'
+        ? patients
+        : patients.filter(p => (p.doiTuong || 'BHYT') === patientTypeFilter),
+    [patients, patientTypeFilter]
+  );
+
+  const scopedPatientDetails = useMemo(
+    () =>
+      patientTypeFilter === 'ALL'
+        ? patientDetails
+        : patientDetails.filter(d => (d.doiTuong || 'BHYT') === patientTypeFilter),
+    [patientDetails, patientTypeFilter]
+  );
+
+  const scopedXml4Records = useMemo(() => {
+    if (patientTypeFilter === 'ALL') return xml4Records;
+    const allowed = new Set<string>();
+    for (const p of scopedPatients) if (p.maLk) allowed.add(p.maLk);
+    for (const d of scopedPatientDetails) if (d.maLk) allowed.add(d.maLk);
+    return xml4Records.filter(x => x.maLk && allowed.has(x.maLk));
+  }, [xml4Records, patientTypeFilter, scopedPatients, scopedPatientDetails]);
+
   // Tập các CCHN đang xuất hiện trong XML3 để đánh dấu khớp trong bảng DS Nhân viên
   const xml3CchnSet = useMemo(() => {
     const s = new Set<string>();
-    for (const ev of events) s.add(normalizeCchnKey(ev.staffCode));
+    for (const ev of scopedEvents) s.add(normalizeCchnKey(ev.staffCode));
     return s;
-  }, [events]);
+  }, [scopedEvents]);
 
   const report = useMemo(() => {
     return computeAttendanceReport(
-      events,
+      scopedEvents,
       officeCfg,
       staffDirectory,
       roleFilter,
       selectedMonth || undefined,
       includeZeroWorkStaff
     );
-  }, [events, officeCfg, staffDirectory, roleFilter, selectedMonth, includeZeroWorkStaff]);
+  }, [scopedEvents, officeCfg, staffDirectory, roleFilter, selectedMonth, includeZeroWorkStaff]);
 
   const activeMonth = useMemo(() => {
     if (selectedMonth && report.availableMonths.includes(selectedMonth)) return selectedMonth;
@@ -408,11 +494,11 @@ export default function ChamCongModule() {
 
   const availableRevenueMonths = useMemo(() => {
     const set = new Set<string>(report.availableMonths);
-    for (const r of dvktRecords) if (r.monthKey) set.add(r.monthKey);
-    for (const r of drugRecords) if (r.monthKey) set.add(r.monthKey);
-    for (const d of patientDetails) if (d.monthKey) set.add(d.monthKey);
+    for (const r of scopedDvktRecords) if (r.monthKey) set.add(r.monthKey);
+    for (const r of scopedDrugRecords) if (r.monthKey) set.add(r.monthKey);
+    for (const d of scopedPatientDetails) if (d.monthKey) set.add(d.monthKey);
     return Array.from(set).sort();
-  }, [report.availableMonths, dvktRecords, drugRecords, patientDetails]);
+  }, [report.availableMonths, scopedDvktRecords, scopedDrugRecords, scopedPatientDetails]);
 
   const effectiveRevenueMonth = useMemo(() => {
     if (revenueMonthFilter === 'ALL') return 'ALL';
@@ -430,11 +516,11 @@ export default function ChamCongModule() {
     let tongBncct = 0;
     let totalRows = 0;
 
-    if (patientDetails.length > 0) {
+    if (scopedPatientDetails.length > 0) {
       const hasMonthMatch =
         effectiveRevenueMonth !== 'ALL' &&
-        patientDetails.some(d => d.monthKey === effectiveRevenueMonth);
-      const rows = patientDetails.filter(d =>
+        scopedPatientDetails.some(d => d.monthKey === effectiveRevenueMonth);
+      const rows = scopedPatientDetails.filter(d =>
         hasMonthMatch ? d.monthKey === effectiveRevenueMonth : true
       );
       totalRows = rows.length;
@@ -448,10 +534,10 @@ export default function ChamCongModule() {
       }
     } else {
       const useMonth = effectiveRevenueMonth !== 'ALL' ? effectiveRevenueMonth : '';
-      const dvktBs = dvktRecords.filter(
+      const dvktBs = scopedDvktRecords.filter(
         r => r.role === 'BS_CHI_DINH' && (!useMonth || r.monthKey === useMonth)
       );
-      const drugs = drugRecords.filter(r => !useMonth || r.monthKey === useMonth);
+      const drugs = scopedDrugRecords.filter(r => !useMonth || r.monthKey === useMonth);
       totalRows = dvktBs.length + drugs.length;
       for (const r of dvktBs) {
         if (r.maLk) maLkSet.add(r.maLk);
@@ -472,7 +558,7 @@ export default function ChamCongModule() {
     }
 
     if (effectiveRevenueMonth === 'ALL') {
-      for (const p of patients) {
+      for (const p of scopedPatients) {
         if (p.maLk) maLkSet.add(p.maLk);
       }
     }
@@ -486,7 +572,7 @@ export default function ChamCongModule() {
       tongBntt,
       tongBncct,
     };
-  }, [patientDetails, dvktRecords, drugRecords, patients, effectiveRevenueMonth]);
+  }, [scopedPatientDetails, scopedDvktRecords, scopedDrugRecords, scopedPatients, effectiveRevenueMonth]);
 
   const filteredDaily = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -637,8 +723,8 @@ export default function ChamCongModule() {
   }, [activeMonth, effectiveWorkDays]);
 
   const dvktBaseReport = useMemo(() => {
-    return computeDvktReport(dvktRecords, staffDirectory, dvktRole, effectiveRevenueMonth);
-  }, [dvktRecords, staffDirectory, dvktRole, effectiveRevenueMonth]);
+    return computeDvktReport(scopedDvktRecords, staffDirectory, dvktRole, effectiveRevenueMonth);
+  }, [scopedDvktRecords, staffDirectory, dvktRole, effectiveRevenueMonth]);
 
   const effectiveDvktSelectedStaff = useMemo(() => {
     if (!dvktSelectedStaff) return '';
@@ -650,13 +736,13 @@ export default function ChamCongModule() {
   }, [dvktSelectedStaff, dvktBaseReport.staffReports]);
 
   const dvktFilteredReport = useMemo(() => {
-    return computeDvktReport(dvktRecords, staffDirectory, dvktRole, effectiveRevenueMonth, {
+    return computeDvktReport(scopedDvktRecords, staffDirectory, dvktRole, effectiveRevenueMonth, {
       groupCodes: dvktSelectedGroups.length > 0 ? dvktSelectedGroups : undefined,
       staffCode: effectiveDvktSelectedStaff || undefined,
       searchQuery: dvktSearch || undefined,
     });
   }, [
-    dvktRecords,
+    scopedDvktRecords,
     staffDirectory,
     dvktRole,
     effectiveRevenueMonth,
@@ -706,22 +792,22 @@ export default function ChamCongModule() {
 
   const handleExportAll = async () => {
     if (
-      events.length === 0 &&
-      dvktRecords.length === 0 &&
-      drugRecords.length === 0 &&
-      patientDetails.length === 0
+      scopedEvents.length === 0 &&
+      scopedDvktRecords.length === 0 &&
+      scopedDrugRecords.length === 0 &&
+      scopedPatientDetails.length === 0
     ) {
       return;
     }
     setExportingKind('all');
     try {
       await exportChamCongWorkbook({
-        events,
-        dvktRecords,
-        drugRecords,
-        patientDetails,
-        patients,
-        xml4Records,
+        events: scopedEvents,
+        dvktRecords: scopedDvktRecords,
+        drugRecords: scopedDrugRecords,
+        patientDetails: scopedPatientDetails,
+        patients: scopedPatients,
+        xml4Records: scopedXml4Records,
         staffDirectory,
         monthKey: activeMonth,
         revenueMonthKey: effectiveRevenueMonth,
@@ -737,11 +823,11 @@ export default function ChamCongModule() {
   };
 
   const handleExportAttendanceOnly = async () => {
-    if (events.length === 0) return;
+    if (scopedEvents.length === 0) return;
     setExportingKind('attendance');
     try {
       await exportChamCongWorkbook({
-        events,
+        events: scopedEvents,
         dvktRecords: [],
         staffDirectory,
         monthKey: activeMonth,
@@ -757,13 +843,13 @@ export default function ChamCongModule() {
   };
 
   const handleExportKpiDvktRevenue = async () => {
-    if (dvktRecords.length === 0 && drugRecords.length === 0) return;
+    if (scopedDvktRecords.length === 0 && scopedDrugRecords.length === 0) return;
     setExportingKind('kpi');
     try {
       await exportDvktReportWorkbook({
-        dvktRecords,
-        drugRecords,
-        patientDetails,
+        dvktRecords: scopedDvktRecords,
+        drugRecords: scopedDrugRecords,
+        patientDetails: scopedPatientDetails,
         staffDirectory,
         monthKey: effectiveRevenueMonth,
         roleFilter: 'ALL',
@@ -776,12 +862,12 @@ export default function ChamCongModule() {
   };
 
   const handleExportPatientDetails = async () => {
-    if (patientDetails.length === 0) return;
+    if (scopedPatientDetails.length === 0) return;
     setExportingKind('patient');
     try {
       await exportPatientDetailRevenueWorkbook({
-        patientDetails,
-        patients,
+        patientDetails: scopedPatientDetails,
+        patients: scopedPatients,
         monthKey: effectiveRevenueMonth,
       });
     } catch (err: any) {
@@ -792,13 +878,13 @@ export default function ChamCongModule() {
   };
 
   const handleExportDvktGroupDetails = async () => {
-    if (!patientDetails.some(d => d.loai === 'DVKT')) return;
+    if (!scopedPatientDetails.some(d => d.loai === 'DVKT')) return;
     setExportingKind('dvkt_groups');
     try {
       await exportDvktGroupDetailWorkbook({
-        patientDetails,
-        patients,
-        xml4Records,
+        patientDetails: scopedPatientDetails,
+        patients: scopedPatients,
+        xml4Records: scopedXml4Records,
         staffDirectory,
         monthKey: effectiveRevenueMonth,
       });
@@ -810,13 +896,13 @@ export default function ChamCongModule() {
   };
 
   const handleExportDvktFiltered = async (overrideStaffCode?: string) => {
-    if (dvktRecords.length === 0) return;
+    if (scopedDvktRecords.length === 0) return;
     setIsExportingDvkt(true);
     try {
       const targetStaff = overrideStaffCode || effectiveDvktSelectedStaff || undefined;
       await exportDvktReportWorkbook({
-        dvktRecords,
-        patientDetails,
+        dvktRecords: scopedDvktRecords,
+        patientDetails: scopedPatientDetails,
         staffDirectory,
         monthKey: effectiveRevenueMonth,
         roleFilter: overrideStaffCode || hasActiveDvktFilter ? dvktRole : 'ALL',
@@ -832,12 +918,12 @@ export default function ChamCongModule() {
   };
 
   const handleExportDvktFull = async () => {
-    if (dvktRecords.length === 0) return;
+    if (scopedDvktRecords.length === 0) return;
     setIsExportingDvkt(true);
     try {
       await exportDvktReportWorkbook({
-        dvktRecords,
-        patientDetails,
+        dvktRecords: scopedDvktRecords,
+        patientDetails: scopedPatientDetails,
         staffDirectory,
         monthKey: effectiveRevenueMonth,
         roleFilter: 'ALL',
@@ -850,10 +936,10 @@ export default function ChamCongModule() {
   };
 
   const staffRevenueReport = useMemo(() => {
-    return computeStaffRevenueReport(dvktRecords, staffDirectory, effectiveRevenueMonth, {
-      drugRecords,
+    return computeStaffRevenueReport(scopedDvktRecords, staffDirectory, effectiveRevenueMonth, {
+      drugRecords: scopedDrugRecords,
     });
-  }, [dvktRecords, drugRecords, staffDirectory, effectiveRevenueMonth]);
+  }, [scopedDvktRecords, scopedDrugRecords, staffDirectory, effectiveRevenueMonth]);
 
   const filterRevenueSection = (sec: StaffRevenueSection): StaffRevenueSection => {
     const q = revenueSearch.trim().toLowerCase();
@@ -895,12 +981,12 @@ export default function ChamCongModule() {
   );
 
   const handleExportRevenueSheet = async () => {
-    if (dvktRecords.length === 0 && drugRecords.length === 0) return;
+    if (scopedDvktRecords.length === 0 && scopedDrugRecords.length === 0) return;
     setIsExportingRevenue(true);
     try {
       await exportStaffRevenueWorkbook({
-        dvktRecords,
-        drugRecords,
+        dvktRecords: scopedDvktRecords,
+        drugRecords: scopedDrugRecords,
         staffDirectory,
         monthKey: effectiveRevenueMonth,
         roleFilter: revenueScope,
@@ -913,8 +999,8 @@ export default function ChamCongModule() {
   };
 
   const drugBaseReport = useMemo(() => {
-    return computeDrugReport(drugRecords, staffDirectory, drugMonthFilter);
-  }, [drugRecords, staffDirectory, drugMonthFilter]);
+    return computeDrugReport(scopedDrugRecords, staffDirectory, drugMonthFilter);
+  }, [scopedDrugRecords, staffDirectory, drugMonthFilter]);
 
   const effectiveDrugSelectedStaff = useMemo(() => {
     if (!drugSelectedStaff) return '';
@@ -925,13 +1011,13 @@ export default function ChamCongModule() {
   }, [drugSelectedStaff, drugBaseReport.doctorReports]);
 
   const drugFilteredReport = useMemo(() => {
-    return computeDrugReport(drugRecords, staffDirectory, drugMonthFilter, {
+    return computeDrugReport(scopedDrugRecords, staffDirectory, drugMonthFilter, {
       groupCodes: drugSelectedGroups.length > 0 ? drugSelectedGroups : undefined,
       staffCode: effectiveDrugSelectedStaff || undefined,
       searchQuery: drugSearch || undefined,
     });
   }, [
-    drugRecords,
+    scopedDrugRecords,
     staffDirectory,
     drugMonthFilter,
     drugSelectedGroups,
@@ -960,12 +1046,12 @@ export default function ChamCongModule() {
   };
 
   const handleExportDrugReport = async (overrideStaffCode?: string, useFilters = false) => {
-    if (drugRecords.length === 0) return;
+    if (scopedDrugRecords.length === 0) return;
     setIsExportingDrug(true);
     setExportingKind('drug');
     try {
       await exportDrugReportWorkbook({
-        drugRecords,
+        drugRecords: scopedDrugRecords,
         staffDirectory,
         monthKey: useFilters || overrideStaffCode ? drugMonthFilter : 'ALL',
         groupCodes:
@@ -1014,7 +1100,7 @@ export default function ChamCongModule() {
                 onChange={e => setAppendMode(e.target.checked)}
                 className="rounded text-teal-600 focus:ring-teal-500"
               />
-              Gộp nhiều file XML3 / Thuốc
+              Gộp nhiều file (BHYT + Viện phí / XML2 / XML3)
             </label>
 
             <input
@@ -1029,21 +1115,21 @@ export default function ChamCongModule() {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={isLoading}
-              title="Nhập 1 hoặc nhiều file: Excel XML2 / XML3 (.xlsx/.xls) hoặc gói XML 3176 / 3556 (.xml — tự động đọc XML1 bệnh nhân, XML2 thuốc, XML3 DVKT)"
+              title="Nhập 1 hoặc nhiều file: Excel XML2 / XML3 (.xlsx/.xls), XML 3176 / 3556 có BHYT, hoặc XML Viện phí / Không bảo hiểm (.xml)"
               className="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-50"
             >
               <FileUp className="w-4 h-4" />
-              {isLoading ? 'Đang đọc file...' : 'Nhập Excel XML2/3 hoặc XML 3176/3556'}
+              {isLoading ? 'Đang đọc file...' : 'Nhập Excel XML2/3 hoặc XML (BHYT / Viện phí)'}
             </button>
 
             <button
               type="button"
               onClick={handleExportAll}
               disabled={
-                (events.length === 0 &&
-                  dvktRecords.length === 0 &&
-                  drugRecords.length === 0 &&
-                  patientDetails.length === 0) ||
+                (scopedEvents.length === 0 &&
+                  scopedDvktRecords.length === 0 &&
+                  scopedDrugRecords.length === 0 &&
+                  scopedPatientDetails.length === 0) ||
                 exportingKind !== null
               }
               title="1. Tải file Excel toàn bộ (đầy đủ tất cả các sheet: Chấm công NV + KPI DVKT + 5 sheet Báo cáo Thuốc + 4 sheet Doanh thu chi tiết BN & C79a/80a + Tổng hợp Doanh thu NV + Sổ từng nhóm DVKT)"
@@ -1056,7 +1142,7 @@ export default function ChamCongModule() {
             <button
               type="button"
               onClick={handleExportAttendanceOnly}
-              disabled={events.length === 0 || exportingKind !== null}
+              disabled={scopedEvents.length === 0 || exportingKind !== null}
               title="2. Tải riêng file Excel Chấm công nhân viên (Bảng chấm công tháng, Ngoài giờ HC, Chi tiết ngày, Tổng hợp nhân sự, DS nhân viên)"
               className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
@@ -1064,7 +1150,7 @@ export default function ChamCongModule() {
               {exportingKind === 'attendance' ? 'Đang xuất...' : '2. Tải chấm công NV'}
             </button>
 
-            {drugRecords.length > 0 && (
+            {scopedDrugRecords.length > 0 && (
               <button
                 type="button"
                 onClick={() => handleExportDrugReport(undefined, false)}
@@ -1080,7 +1166,7 @@ export default function ChamCongModule() {
             <button
               type="button"
               onClick={handleExportKpiDvktRevenue}
-              disabled={(dvktRecords.length === 0 && drugRecords.length === 0) || exportingKind !== null}
+              disabled={(scopedDvktRecords.length === 0 && scopedDrugRecords.length === 0) || exportingKind !== null}
               title="4. Tải file Excel Báo cáo KPI DVKT, Thuốc (nếu có) & Doanh thu (Chi tiết DVKT NV/BS, Tổng hợp theo nhóm DVKT, Tổng hợp theo từng loại DVKT, Thuốc, Tổng hợp Doanh thu 1 hàng/NV ở sheet cuối)"
               className="px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
@@ -1091,7 +1177,7 @@ export default function ChamCongModule() {
             <button
               type="button"
               onClick={handleExportPatientDetails}
-              disabled={patientDetails.length === 0 || exportingKind !== null}
+              disabled={scopedPatientDetails.length === 0 || exportingKind !== null}
               title="5. Tải riêng file Excel Doanh thu chi tiết Bệnh nhân (4 sheets: Chi tiết BN, Tổng hợp theo BN, Tổng hợp DVKT & Thuốc, Tổng hợp chi phí KCB theo nhóm C79a/80a)"
               className="px-3 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
@@ -1102,7 +1188,7 @@ export default function ChamCongModule() {
             <button
               type="button"
               onClick={handleExportDvktGroupDetails}
-              disabled={!patientDetails.some(d => d.loai === 'DVKT') || exportingKind !== null}
+              disabled={!scopedPatientDetails.some(d => d.loai === 'DVKT') || exportingKind !== null}
               title="6. Tải riêng file Excel Chi tiết từng nhóm DVKT (mỗi nhóm 1 sheet: Xét nghiệm, CĐHA, TDCN, Công khám, Thủ thuật/Phẫu thuật... kèm Kết quả XML4, BS chỉ định, Người TH, BS đọc KQ, Thời gian TH/KQ & chênh lệch)"
               className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
@@ -1227,14 +1313,14 @@ export default function ChamCongModule() {
             >
               <Pill className="w-3.5 h-3.5" />
               7. Báo Cáo Thuốc (XML2)
-              {drugRecords.length > 0 && (
+              {scopedDrugRecords.length > 0 && (
                 <span
                   className={cn(
                     'text-[10px] px-1.5 py-px rounded-full font-black',
                     viewTab === 'drug' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
                   )}
                 >
-                  {drugRecords.length}
+                  {scopedDrugRecords.length}
                 </span>
               )}
             </button>
@@ -1248,14 +1334,16 @@ export default function ChamCongModule() {
                   key={idx}
                   className={cn(
                     'px-2 py-0.5 rounded-lg border font-semibold',
-                    f.kind === 'MIXED'
-                      ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
-                      : f.kind === 'THUOC'
-                        ? 'bg-amber-50 text-amber-800 border-amber-200'
-                        : 'bg-teal-50 text-teal-800 border-teal-200'
+                    f.kind === 'XML1_VP'
+                      ? 'bg-rose-50 text-rose-800 border-rose-200'
+                      : f.kind === 'MIXED'
+                        ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                        : f.kind === 'THUOC'
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : 'bg-teal-50 text-teal-800 border-teal-200'
                   )}
                 >
-                  [{f.kind === 'MIXED' ? 'XML3+XML2' : f.kind === 'THUOC' ? 'XML2/THUỐC' : 'XML3'}] {f.name} ({f.rows} dòng{f.patientsCount ? ` • ${f.patientsCount} HS` : ''})
+                  [{f.kind === 'XML1_VP' ? 'VIỆN PHÍ XML1' : f.kind === 'MIXED' ? 'XML3+XML2' : f.kind === 'THUOC' ? 'XML2/THUỐC' : 'XML3'}] {f.name} ({f.rows} dòng{f.patientsCount ? ` • ${f.patientsCount} HS` : ''})
                 </span>
               ))}
             </div>
@@ -1263,47 +1351,88 @@ export default function ChamCongModule() {
         </div>
 
         {(patientDetails.length > 0 || dvktRecords.length > 0 || drugRecords.length > 0 || patients.length > 0) && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70">
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="font-bold text-slate-600">Tổng HS:</span>
-              <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-blue-700 tabular-nums shadow-2xs">
-                {headerMoneySummary.totalHoso.toLocaleString('vi-VN')}
-              </span>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <div className="flex items-center gap-1.5 text-xs">
+                <span className="font-bold text-slate-600">Tổng HS:</span>
+                <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-blue-700 tabular-nums shadow-2xs">
+                  {headerMoneySummary.totalHoso.toLocaleString('vi-VN')}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs">
+                <span className="font-bold text-slate-600">Tổng tiền BV:</span>
+                <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-slate-900 tabular-nums shadow-2xs">
+                  {formatMoneyVn(headerMoneySummary.tongTienBv)}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs">
+                <span className="font-bold text-slate-600">Tổng tiền BH:</span>
+                <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-blue-700 tabular-nums shadow-2xs">
+                  {formatMoneyVn(headerMoneySummary.tongTienBh)}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs">
+                <span className="font-bold text-slate-600">Tổng BHTT:</span>
+                <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-emerald-700 tabular-nums shadow-2xs">
+                  {formatMoneyVn(headerMoneySummary.tongBhtt)}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs">
+                <span className="font-bold text-slate-600">Tổng BNTT:</span>
+                <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-amber-700 tabular-nums shadow-2xs">
+                  {formatMoneyVn(headerMoneySummary.tongBntt)}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs">
+                <span className="font-bold text-slate-600">Tổng BNCCT:</span>
+                <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-rose-700 tabular-nums shadow-2xs">
+                  {formatMoneyVn(headerMoneySummary.tongBncct)}
+                </span>
+              </div>
             </div>
 
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="font-bold text-slate-600">Tổng tiền BV:</span>
-              <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-slate-900 tabular-nums shadow-2xs">
-                {formatMoneyVn(headerMoneySummary.tongTienBv)}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="font-bold text-slate-600">Tổng tiền BH:</span>
-              <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-blue-700 tabular-nums shadow-2xs">
-                {formatMoneyVn(headerMoneySummary.tongTienBh)}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="font-bold text-slate-600">Tổng BHTT:</span>
-              <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-emerald-700 tabular-nums shadow-2xs">
-                {formatMoneyVn(headerMoneySummary.tongBhtt)}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="font-bold text-slate-600">Tổng BNTT:</span>
-              <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-amber-700 tabular-nums shadow-2xs">
-                {formatMoneyVn(headerMoneySummary.tongBntt)}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="font-bold text-slate-600">Tổng BNCCT:</span>
-              <span className="px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white font-mono font-black text-sm text-rose-700 tabular-nums shadow-2xs">
-                {formatMoneyVn(headerMoneySummary.tongBncct)}
-              </span>
+            <div className="inline-flex items-center rounded-xl bg-white p-0.5 border border-slate-200 shadow-2xs gap-0.5">
+              <button
+                type="button"
+                onClick={() => setPatientTypeFilter('ALL')}
+                className={cn(
+                  'px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition cursor-pointer',
+                  patientTypeFilter === 'ALL'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                )}
+              >
+                Gộp chung ({patientPaymentCounts.all})
+              </button>
+              <button
+                type="button"
+                onClick={() => setPatientTypeFilter('BHYT')}
+                className={cn(
+                  'px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition cursor-pointer',
+                  patientTypeFilter === 'BHYT'
+                    ? 'bg-blue-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                )}
+              >
+                BHYT ({patientPaymentCounts.bhyt})
+              </button>
+              <button
+                type="button"
+                onClick={() => setPatientTypeFilter('VIEN_PHI')}
+                className={cn(
+                  'px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition cursor-pointer',
+                  patientTypeFilter === 'VIEN_PHI'
+                    ? 'bg-rose-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                )}
+              >
+                Viện phí / Không BH ({patientPaymentCounts.vienPhi})
+              </button>
             </div>
           </div>
         )}
@@ -1638,7 +1767,7 @@ export default function ChamCongModule() {
                     <span className="px-2 py-1 rounded-lg bg-blue-50 text-blue-800 font-bold">
                       Bác sĩ: {staffStats.doctors}
                     </span>
-                    {events.length > 0 && (
+                    {scopedEvents.length > 0 && (
                       <span className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
                         Khớp XML3: {staffStats.matchedXml3}
                       </span>
@@ -1722,7 +1851,7 @@ export default function ChamCongModule() {
       {/* ===================================================================== */}
       {viewTab === 'dvkt' && (
         <>
-          {dvktRecords.length === 0 ? (
+          {scopedDvktRecords.length === 0 ? (
             <div
               onClick={() => fileInputRef.current?.click()}
               className="bg-white rounded-2xl border-2 border-dashed border-purple-300 hover:border-purple-500 p-12 text-center cursor-pointer transition group"
@@ -2223,7 +2352,7 @@ export default function ChamCongModule() {
       {/* ===================================================================== */}
       {viewTab === 'revenue' && (
         <>
-          {dvktRecords.length === 0 && drugRecords.length === 0 ? (
+          {scopedDvktRecords.length === 0 && scopedDrugRecords.length === 0 ? (
             <div
               onClick={() => fileInputRef.current?.click()}
               className="bg-white rounded-2xl border-2 border-dashed border-emerald-300 hover:border-emerald-500 p-12 text-center cursor-pointer transition group"
@@ -2388,7 +2517,7 @@ export default function ChamCongModule() {
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-extrabold text-slate-700 uppercase">
                         Cơ cấu Doanh thu{' '}
-                        {dvktRecords.length > 0 && staffRevenueReport.hasDrugRevenue
+                        {scopedDvktRecords.length > 0 && staffRevenueReport.hasDrugRevenue
                           ? 'XML3 + Thuốc (XML2)'
                           : staffRevenueReport.hasDrugRevenue
                             ? 'Thuốc (XML2)'
@@ -2733,7 +2862,7 @@ export default function ChamCongModule() {
       {/* ===================================================================== */}
       {viewTab === 'drug' && (
         <>
-          {drugRecords.length === 0 ? (
+          {scopedDrugRecords.length === 0 ? (
             <div
               onClick={() => fileInputRef.current?.click()}
               className="bg-white rounded-2xl border-2 border-dashed border-amber-300 hover:border-amber-500 p-12 text-center cursor-pointer transition group"
@@ -3161,7 +3290,7 @@ export default function ChamCongModule() {
       {/* ===================================================================== */}
       {viewTab !== 'setup' && viewTab !== 'dvkt' && viewTab !== 'revenue' && viewTab !== 'drug' && (
         <>
-          {events.length === 0 ? (
+          {scopedEvents.length === 0 ? (
             <div
               onClick={() => fileInputRef.current?.click()}
               className="bg-white rounded-2xl border-2 border-dashed border-teal-300 hover:border-teal-500 p-10 text-center cursor-pointer transition group"
