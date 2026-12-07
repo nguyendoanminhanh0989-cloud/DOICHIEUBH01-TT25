@@ -272,6 +272,7 @@ export default function ChamCongModule() {
         }
       }
 
+      const incomingFileNames = new Set(incomingMeta.map(m => m.name));
       const hasIncomingXml3 =
         incomingDvkt.length > 0 ||
         incomingMeta.some(m => m.kind === 'XML3' || m.kind === 'MIXED' || m.kind === 'XML1_VP');
@@ -280,7 +281,7 @@ export default function ChamCongModule() {
         incomingMeta.some(m => m.kind === 'THUOC' || m.kind === 'MIXED' || m.kind === 'XML1_VP');
 
       const nextEvents = appendMode
-        ? [...events, ...incomingEvents]
+        ? [...events.filter(e => !incomingFileNames.has(e.sourceFile)), ...incomingEvents]
         : [
             ...events.filter(e => {
               const evKind = e.sourceKind === 'XML2' ? 'THUOC' : 'XML3';
@@ -291,22 +292,22 @@ export default function ChamCongModule() {
             ...incomingEvents,
           ];
       const nextDvkt = appendMode
-        ? [...dvktRecords, ...incomingDvkt]
+        ? [...dvktRecords.filter(r => !incomingFileNames.has(r.sourceFile)), ...incomingDvkt]
         : hasIncomingXml3
           ? incomingDvkt
           : dvktRecords;
       const nextDrugs = appendMode
-        ? [...drugRecords, ...incomingDrugs]
+        ? [...drugRecords.filter(r => !incomingFileNames.has(r.sourceFile)), ...incomingDrugs]
         : hasIncomingThuoc
           ? incomingDrugs
           : drugRecords;
       const nextPatients = appendMode
-        ? [...patients, ...incomingPatients]
+        ? [...patients.filter(p => !incomingFileNames.has(p.sourceFile)), ...incomingPatients]
         : incomingPatients.length > 0
           ? incomingPatients
           : patients;
       const nextPatientDetails = appendMode
-        ? [...patientDetails, ...incomingPatientDetails]
+        ? [...patientDetails.filter(d => !incomingFileNames.has(d.sourceFile)), ...incomingPatientDetails]
         : [
             ...patientDetails.filter(d => {
               if (d.loai === 'DVKT' && hasIncomingXml3) return false;
@@ -316,7 +317,7 @@ export default function ChamCongModule() {
             ...incomingPatientDetails,
           ];
       const nextFiles = appendMode
-        ? [...loadedFiles, ...incomingMeta]
+        ? [...loadedFiles.filter(f => !incomingFileNames.has(f.name)), ...incomingMeta]
         : [
             ...loadedFiles.filter(f => {
               const fKind = f.kind || 'XML3';
@@ -332,12 +333,37 @@ export default function ChamCongModule() {
       setDrugRecords(nextDrugs);
       setPatients(nextPatients);
       setPatientDetails(nextPatientDetails);
-      setXml4Records(appendMode ? [...xml4Records, ...incomingXml4] : incomingXml4.length > 0 ? incomingXml4 : xml4Records);
+      setXml4Records(
+        appendMode
+          ? [...xml4Records.filter(x => !incomingFileNames.has(x.sourceFile)), ...incomingXml4]
+          : incomingXml4.length > 0
+            ? incomingXml4
+            : xml4Records
+      );
       setLoadedFiles(nextFiles);
 
-      const months = Array.from(new Set(nextEvents.map(e => e.monthKey))).sort();
+      const daysByMonth = new Map<string, Set<string>>();
+      for (const e of nextEvents) {
+        if (!e.monthKey) continue;
+        let s = daysByMonth.get(e.monthKey);
+        if (!s) {
+          s = new Set<string>();
+          daysByMonth.set(e.monthKey, s);
+        }
+        if (e.dateKey) s.add(e.dateKey);
+      }
+      const months = Array.from(daysByMonth.keys()).sort();
       if (months.length > 0 && (!selectedMonth || !months.includes(selectedMonth))) {
-        setSelectedMonth(months[months.length - 1]);
+        let bestMonth = months[months.length - 1];
+        let maxDays = -1;
+        for (const m of months) {
+          const dayCount = daysByMonth.get(m)?.size || 0;
+          if (dayCount > maxDays || (dayCount === maxDays && m > bestMonth)) {
+            maxDays = dayCount;
+            bestMonth = m;
+          }
+        }
+        setSelectedMonth(bestMonth);
       }
 
       if (sourceKind === 'drug' || (incomingDrugs.length > 0 && incomingDvkt.length === 0 && viewTab === 'setup')) {
@@ -3291,36 +3317,96 @@ export default function ChamCongModule() {
       {viewTab !== 'setup' && viewTab !== 'dvkt' && viewTab !== 'revenue' && viewTab !== 'drug' && (
         <>
           {scopedEvents.length === 0 ? (
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className="bg-white rounded-2xl border-2 border-dashed border-teal-300 hover:border-teal-500 p-10 text-center cursor-pointer transition group"
-            >
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mb-4 group-hover:scale-105 transition">
-                <FileUp className="w-8 h-8" />
+            scopedPatients.length > 0 ||
+            scopedPatientDetails.length > 0 ||
+            scopedDvktRecords.length > 0 ||
+            scopedDrugRecords.length > 0 ? (
+              <div className="bg-amber-50/80 rounded-2xl border border-amber-200 p-8 text-center space-y-4">
+                <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                  <AlertTriangle className="w-7 h-7" />
+                </div>
+                <div className="space-y-1.5 max-w-2xl mx-auto">
+                  <h3 className="text-base font-black text-slate-900">
+                    Dữ liệu đang chọn chỉ chứa XML1 (&lt;TONG_HOP&gt;), chưa có XML2/XML3 để chấm công từng nhân viên
+                  </h3>
+                  <p className="text-xs text-slate-700 leading-relaxed">
+                    Đã nạp thành công <b>{headerMoneySummary.totalHoso.toLocaleString('vi-VN')} hồ sơ</b> (Tổng tiền BV:{' '}
+                    <b>{formatMoneyVn(headerMoneySummary.tongTienBv)} đ</b>), nhưng file XML1 tổng hợp không chứa thẻ{' '}
+                    <code>MA_BAC_SI</code>, <code>NGUOI_THUC_HIEN</code>, <code>NGAY_YL</code>, <code>NGAY_TH_YL</code> nên
+                    không tính được giờ công từng nhân sự. Nếu cần chấm công cả bệnh nhân không BHYT, vui lòng xuất từ HIS file XML kèm{' '}
+                    <b>XML2/XML3</b> hoặc nạp thêm <b>Excel XML2/XML3</b>.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setViewTab('revenue')}
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+                  >
+                    <TrendingUp className="w-4 h-4" />
+                    Xem Tab 6. Tổng hợp Doanh thu
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewTab('dvkt')}
+                    className="px-3.5 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+                  >
+                    <Coins className="w-4 h-4" />
+                    Xem Tab 5. Thống kê DVKT
+                  </button>
+                  {scopedDrugRecords.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setViewTab('drug')}
+                      className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+                    >
+                      <Pill className="w-4 h-4" />
+                      Xem Tab 7. Báo cáo Thuốc
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleExportPatientDetails}
+                    disabled={scopedPatientDetails.length === 0 || exportingKind !== null}
+                    className="px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+                  >
+                    <Download className="w-4 h-4" />
+                    Tải Doanh thu chi tiết BN
+                  </button>
+                </div>
               </div>
-              <h3 className="text-lg font-black text-slate-800">
-                Bấm để chọn 1 hoặc nhiều file XML3 & XML2 (.xlsx / .xls / .xml)
-              </h3>
-              <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-1.5 mt-2 inline-block">
-                Ghi chú: Có thể chọn nhiều file XML3 và XML2 cùng một lần hoặc chọn nhiều file riêng lẻ.
-              </p>
-              <p className="text-sm text-slate-500 mt-2 max-w-2xl mx-auto">
-                Dữ liệu chấm công sẽ tự động ghép với <b>Danh sách nhân viên</b> ({staffDirectory.length} NV đã nạp) và tính 100% theo <b>Giờ hành chính đã setup</b> (Sáng {officeCfg.morningStart}–{officeCfg.morningEnd}, Chiều {officeCfg.afternoonStart}–{officeCfg.afternoonEnd}).
-              </p>
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={e => {
-                    e.stopPropagation();
-                    fileInputRef.current?.click();
-                  }}
-                  className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition"
-                >
-                  <FileUp className="w-4 h-4" />
-                  Chọn file Excel XML2/3 hoặc XML 3176/3556 (.xlsx / .xls / .xml)
-                </button>
+            ) : (
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                className="bg-white rounded-2xl border-2 border-dashed border-teal-300 hover:border-teal-500 p-10 text-center cursor-pointer transition group"
+              >
+                <div className="w-16 h-16 mx-auto rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mb-4 group-hover:scale-105 transition">
+                  <FileUp className="w-8 h-8" />
+                </div>
+                <h3 className="text-lg font-black text-slate-800">
+                  Bấm để chọn 1 hoặc nhiều file XML3 & XML2 (.xlsx / .xls / .xml)
+                </h3>
+                <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-1.5 mt-2 inline-block">
+                  Ghi chú: Có thể chọn nhiều file XML3 và XML2 cùng một lần hoặc chọn nhiều file riêng lẻ.
+                </p>
+                <p className="text-sm text-slate-500 mt-2 max-w-2xl mx-auto">
+                  Dữ liệu chấm công sẽ tự động ghép với <b>Danh sách nhân viên</b> ({staffDirectory.length} NV đã nạp) và tính 100% theo <b>Giờ hành chính đã setup</b> (Sáng {officeCfg.morningStart}–{officeCfg.morningEnd}, Chiều {officeCfg.afternoonStart}–{officeCfg.afternoonEnd}).
+                </p>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={e => {
+                      e.stopPropagation();
+                      fileInputRef.current?.click();
+                    }}
+                    className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+                  >
+                    <FileUp className="w-4 h-4" />
+                    Chọn file Excel XML2/3 hoặc XML 3176/3556 (.xlsx / .xls / .xml)
+                  </button>
+                </div>
               </div>
-            </div>
+            )
           ) : (
             <>
               {/* Thẻ KPI tổng quan */}
@@ -3375,20 +3461,45 @@ export default function ChamCongModule() {
               <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   {report.availableMonths.length > 0 && (
-                    <select
-                      value={activeMonth}
-                      onChange={e => setSelectedMonth(e.target.value)}
-                      className="px-3 py-1.5 bg-teal-50 border border-teal-300 text-teal-900 rounded-xl text-xs font-extrabold outline-none cursor-pointer"
-                    >
-                      {report.availableMonths.map(m => {
-                        const [yy, mm] = m.split('-');
-                        return (
-                          <option key={m} value={m}>
-                            Tháng {mm}/{yy}
-                          </option>
-                        );
-                      })}
-                    </select>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <select
+                        value={activeMonth}
+                        onChange={e => setSelectedMonth(e.target.value)}
+                        className="px-3 py-1.5 bg-teal-50 border border-teal-300 text-teal-900 rounded-xl text-xs font-extrabold outline-none cursor-pointer"
+                      >
+                        {report.availableMonths.map(m => {
+                          const [yy, mm] = m.split('-');
+                          return (
+                            <option key={m} value={m}>
+                              Tháng {mm}/{yy}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      {report.availableMonths.length > 1 && (
+                        <div className="inline-flex flex-wrap items-center gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200">
+                          {report.availableMonths.map(m => {
+                            const [yy, mm] = m.split('-');
+                            const isActive = m === activeMonth;
+                            return (
+                              <button
+                                key={m}
+                                type="button"
+                                onClick={() => setSelectedMonth(m)}
+                                className={cn(
+                                  'px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition cursor-pointer',
+                                  isActive
+                                    ? 'bg-teal-600 text-white shadow-2xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                )}
+                              >
+                                T{mm}/{yy}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   )}
 
                   <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200">
