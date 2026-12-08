@@ -3878,24 +3878,26 @@ export function buildChamCongWorkbook(params: {
       ws.getCell(4, col).border = thinBorder;
     });
 
+    ws.mergeCells(3, fixedHeaders.length + 1, 3, fixedHeaders.length + daysInMonth);
+    const cDaysGroup = ws.getCell(3, fixedHeaders.length + 1);
+    cDaysGroup.value = 'Ngày trong tháng';
+    cDaysGroup.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+    cDaysGroup.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
+    cDaysGroup.alignment = { horizontal: 'center', vertical: 'middle' };
+
     for (let d = 1; d <= daysInMonth; d++) {
       const col = fixedHeaders.length + d;
       const dow = new Date(yearNum, monthNum - 1, d).getDay();
       const isWknd = dow === 0 || dow === 6;
 
-      const cTop = ws.getCell(3, col);
-      cTop.value = String(d).padStart(2, '0');
-      cTop.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: isWknd ? 'B91C1C' : 'FFFFFF' } };
-      cTop.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isWknd ? 'FEE2E2' : headerColorHex } };
-      cTop.alignment = { horizontal: 'center', vertical: 'middle' };
-      cTop.border = thinBorder;
+      ws.getCell(3, col).border = thinBorder;
 
-      const cBot = ws.getCell(4, col);
-      cBot.value = DOW_LABELS[dow];
-      cBot.font = { name: 'Times New Roman', size: 9, bold: true, color: { argb: isWknd ? 'B91C1C' : '1E3A8A' } };
-      cBot.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isWknd ? 'FEF2F2' : 'DBEAFE' } };
-      cBot.alignment = { horizontal: 'center', vertical: 'middle' };
-      cBot.border = thinBorder;
+      const cDay = ws.getCell(4, col);
+      cDay.value = `${DOW_LABELS[dow]}\n${String(d).padStart(2, '0')}/${mmPad}`;
+      cDay.font = { name: 'Times New Roman', size: 9.5, bold: true, color: { argb: isWknd ? 'B91C1C' : '1E3A8A' } };
+      cDay.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isWknd ? 'FEE2E2' : 'DBEAFE' } };
+      cDay.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cDay.border = thinBorder;
     }
 
     tailHeaders.forEach((h, idx) => {
@@ -3911,7 +3913,7 @@ export function buildChamCongWorkbook(params: {
     });
 
     ws.getRow(3).height = 20;
-    ws.getRow(4).height = 18;
+    ws.getRow(4).height = 30;
 
     summaries.forEach((st, idx) => {
       const rIdx = 5 + idx;

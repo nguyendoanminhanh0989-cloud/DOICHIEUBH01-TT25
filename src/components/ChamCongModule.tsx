@@ -3596,15 +3596,50 @@ export default function ChamCongModule() {
                     <table className="w-full min-w-max border-collapse text-xs">
                       <thead>
                         <tr className="bg-slate-800 text-white">
-                          <th className="sticky left-0 z-20 bg-slate-800 px-2 py-2 border border-slate-700 text-center w-10">
+                          <th
+                            rowSpan={2}
+                            className="sticky left-0 z-20 bg-slate-800 px-2 py-2 border border-slate-700 text-center w-10"
+                          >
                             STT
                           </th>
-                          <th className="sticky left-10 z-20 bg-slate-800 px-3 py-2 border border-slate-700 text-left min-w-[230px]">
+                          <th
+                            rowSpan={2}
+                            className="sticky left-10 z-20 bg-slate-800 px-3 py-2 border border-slate-700 text-left min-w-[230px]"
+                          >
                             CCHN • Tên nhân viên / Bác sĩ
                           </th>
-                          <th className="px-2.5 py-2 border border-slate-700 text-center min-w-[130px]">
+                          <th
+                            rowSpan={2}
+                            className="px-2.5 py-2 border border-slate-700 text-center min-w-[130px]"
+                          >
                             Chức danh / Vai trò
                           </th>
+                          <th
+                            colSpan={monthDaysInfo.days.length}
+                            className="px-2 py-1.5 border border-slate-700 text-center bg-slate-800 font-bold"
+                          >
+                            Ngày trong tháng
+                          </th>
+                          <th rowSpan={2} className="px-2 py-2 border border-slate-700 text-center bg-teal-800">
+                            Ngày làm
+                          </th>
+                          <th rowSpan={2} className="px-2 py-2 border border-slate-700 text-center bg-teal-800">
+                            Ngày NG
+                          </th>
+                          <th rowSpan={2} className="px-2 py-2 border border-slate-700 text-center bg-teal-800">
+                            Giờ HC
+                          </th>
+                          <th rowSpan={2} className="px-2 py-2 border border-slate-700 text-center bg-teal-800">
+                            Giờ NG
+                          </th>
+                          <th
+                            rowSpan={2}
+                            className="px-2.5 py-2 border border-slate-700 text-left bg-amber-800 min-w-[300px]"
+                          >
+                            Chi tiết ngoài giờ (Ngày • Giờ • Tên DVKT)
+                          </th>
+                        </tr>
+                        <tr className="bg-slate-800 text-white">
                           {monthDaysInfo.days.map(d => (
                             <th
                               key={d.day}
@@ -3613,17 +3648,12 @@ export default function ChamCongModule() {
                                 d.isWeekend ? 'bg-rose-900/80 text-rose-100' : 'bg-slate-800'
                               )}
                             >
-                              <div className="font-black text-[11px]">{String(d.day).padStart(2, '0')}</div>
-                              <div className="text-[9.5px] opacity-80">{DOW_LABELS[d.dow]}</div>
+                              <div className="text-[10px] font-bold opacity-90">{DOW_LABELS[d.dow]}</div>
+                              <div className="font-black text-[11px]">
+                                {String(d.day).padStart(2, '0')}/{String(monthDaysInfo.month).padStart(2, '0')}
+                              </div>
                             </th>
                           ))}
-                          <th className="px-2 py-2 border border-slate-700 text-center bg-teal-800">Ngày làm</th>
-                          <th className="px-2 py-2 border border-slate-700 text-center bg-teal-800">Ngày NG</th>
-                          <th className="px-2 py-2 border border-slate-700 text-center bg-teal-800">Giờ HC</th>
-                          <th className="px-2 py-2 border border-slate-700 text-center bg-teal-800">Giờ NG</th>
-                          <th className="px-2.5 py-2 border border-slate-700 text-left bg-amber-800 min-w-[300px]">
-                            Chi tiết ngoài giờ (Ngày • Giờ • Tên DVKT)
-                          </th>
                         </tr>
                       </thead>
                       <tbody>
