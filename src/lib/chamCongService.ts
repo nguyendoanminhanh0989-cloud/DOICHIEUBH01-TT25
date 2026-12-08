@@ -167,6 +167,7 @@ export interface PatientXml1Info {
   tBhtt?: number;
   tBntt?: number;
   tBncct?: number;
+  caseMonthKey?: string; // YYYY-MM (NAM_QT/THANG_QT -> NGAY_RA -> NGAY_TTOAN -> NGAY_VAO)
   sourceFile: string;
 }
 
@@ -474,6 +475,19 @@ export interface StaffMonthlySummary {
   kqCount: number;
   hoSoCount: number;
   dailyMap: Record<number, DailyStaffRecord>; // dayOfMonth -> DailyStaffRecord
+  dailyByDate: Record<string, DailyStaffRecord>; // dateKey (YYYY-MM-DD) -> DailyStaffRecord
+}
+
+export interface AttendanceMatrixDay {
+  dateKey: string; // YYYY-MM-DD
+  year: number;
+  month: number;   // 1..12
+  day: number;     // 1..31
+  dow: number;     // 0=CN..6=T7
+  dowLabel: string;
+  ddMm: string;    // dd/MM
+  isWeekend: boolean;
+  isSatSun: boolean;
 }
 
 export function normalizeCchnKey(raw: string): string {
@@ -887,6 +901,115 @@ export function formatAdmissionDischargeRangeLabel(params: {
   return '';
 }
 
+/**
+ * Lập bản đồ MA_LK -> Tháng quyết toán/ra viện của hồ sơ (YYYY-MM).
+ * Ưu tiên: caseMonthKey (NAM_QT/THANG_QT / NGAY_RA / NGAY_TTOAN / NGAY_VAO từ XML1) -> NGAY_RA/NGAY_VAO từ chi tiết -> tháng muộn nhất trong các dòng thuộc MA_LK đó.
+ * Đảm bảo khi lọc theo tháng hoặc xem toàn bộ, MỌI dòng thuộc hồ sơ đó (kể cả ngày vào viện ở tháng trước) đều đi theo trọn vẹn số hồ sơ.
+ */
+export function buildCaseMonthMap(params: {
+  patients?: PatientXml1Info[];
+  patientDetails?: PatientDetailRevenueRow[];
+  events?: RawAttendanceEvent[];
+  dvktRecords?: RawDvktRecord[];
+  drugRecords?: RawDrugRecord[];
+}): Map<string, string> {
+  const {
+    patients = [],
+    patientDetails = [],
+    events = [],
+    dvktRecords = [],
+    drugRecords = [],
+  } = params;
+  const map = new Map<string, string>();
+  const ym = (raw?: string): string => {
+    const d = extractDateKeyFromRaw(raw);
+    return d && /^\d{4}-\d{2}/.test(d) ? d.slice(0, 7) : '';
+  };
+
+  for (const p of patients) {
+    if (!p.maLk) continue;
+    const mk = p.caseMonthKey || ym(p.ngayRa) || ym(p.ngayVao);
+    if (mk) map.set(p.maLk, mk);
+  }
+
+  for (const d of patientDetails) {
+    if (!d.maLk || map.has(d.maLk)) continue;
+    const mk = ym(d.ngayRa) || ym(d.ngayVao);
+    if (mk) map.set(d.maLk, mk);
+  }
+
+  const fallbackMax = new Map<string, string>();
+  const pushFallback = (maLk?: string, mk?: string) => {
+    if (!maLk || map.has(maLk) || !mk || !/^\d{4}-\d{2}$/.test(mk)) return;
+    const prev = fallbackMax.get(maLk);
+    if (!prev || mk > prev) fallbackMax.set(maLk, mk);
+  };
+  for (const d of patientDetails) pushFallback(d.maLk, d.monthKey);
+  for (const ev of events) pushFallback(ev.maLk, ev.monthKey);
+  for (const r of dvktRecords) pushFallback(r.maLk, r.monthKey);
+  for (const r of drugRecords) pushFallback(r.maLk, r.monthKey);
+
+  for (const [k, v] of fallbackMax.entries()) {
+    if (!map.has(k)) map.set(k, v);
+  }
+  return map;
+}
+
+/**
+ * Lọc danh sách bản ghi theo tháng hồ sơ (MA_LK). Nếu không truyền tháng hoặc là 'ALL' thì trả về nguyên vẹn 100%.
+ */
+export function filterByCaseMonth<T extends { maLk?: string; monthKey?: string }>(
+  items: T[],
+  monthFilter?: string,
+  caseMonthMap?: Map<string, string>
+): T[] {
+  if (!monthFilter || monthFilter === 'ALL') return items;
+  return items.filter(r => {
+    if (r.maLk && caseMonthMap?.has(r.maLk)) {
+      return caseMonthMap.get(r.maLk) === monthFilter;
+    }
+    return r.monthKey === monthFilter;
+  });
+}
+
+/**
+ * Thu thập danh sách các tháng hồ sơ (YYYY-MM) duy nhất từ dữ liệu đã nạp.
+ */
+export function collectAvailableCaseMonths(params: {
+  patients?: PatientXml1Info[];
+  patientDetails?: PatientDetailRevenueRow[];
+  events?: RawAttendanceEvent[];
+  dvktRecords?: RawDvktRecord[];
+  drugRecords?: RawDrugRecord[];
+}): string[] {
+  const {
+    patients = [],
+    patientDetails = [],
+    events = [],
+    dvktRecords = [],
+    drugRecords = [],
+  } = params;
+  const caseMonthMap = buildCaseMonthMap(params);
+  const set = new Set<string>();
+  for (const v of caseMonthMap.values()) {
+    if (v && /^\d{4}-\d{2}$/.test(v)) set.add(v);
+  }
+  const addUnmapped = (maLk?: string, mk?: string) => {
+    if (maLk && caseMonthMap.has(maLk)) return;
+    if (mk && /^\d{4}-\d{2}$/.test(mk)) set.add(mk);
+  };
+  for (const ev of events) addUnmapped(ev.maLk, ev.monthKey);
+  for (const r of dvktRecords) addUnmapped(r.maLk, r.monthKey);
+  for (const r of drugRecords) addUnmapped(r.maLk, r.monthKey);
+  for (const d of patientDetails) addUnmapped(d.maLk, d.monthKey);
+  for (const p of patients) {
+    if (p.maLk && !caseMonthMap.has(p.maLk) && p.caseMonthKey && /^\d{4}-\d{2}$/.test(p.caseMonthKey)) {
+      set.add(p.caseMonthKey);
+    }
+  }
+  return Array.from(set).sort();
+}
+
 export function splitStaffCodes(raw: unknown): string[] {
   if (raw === null || raw === undefined) return [];
   return Array.from(
@@ -1106,7 +1229,7 @@ export function extractAttendanceEventsFromRows(
     let rowProduced = 0;
     const eventServiceLabel = isDrugRow ? tenThuoc || maThuoc : tenDichVu;
     const sourceKind: 'XML2' | 'XML3' = isDrugRow ? 'XML2' : 'XML3';
-    const docEventTime = isDrugRow ? ylTime || thTime : ylTime;
+    const docEventTime = refTimeForDoc;
 
     if (docEventTime && doctors.length > 0) {
       for (const code of doctors) {
@@ -1155,6 +1278,24 @@ export function extractAttendanceEventsFromRows(
           maLk,
           maKhoa,
           tenDichVu,
+          doiTuong: rowDoiTuong,
+          sourceFile,
+        });
+        rowProduced++;
+      }
+    }
+
+    if (!thTime && !kqTime && ylTime && performers.length > 0) {
+      for (const code of performers) {
+        events.push({
+          staffCode: code,
+          role: 'NV_THUC_HIEN',
+          eventType: 'TH_YL',
+          sourceKind,
+          ...ylTime,
+          maLk,
+          maKhoa,
+          tenDichVu: eventServiceLabel,
           doiTuong: rowDoiTuong,
           sourceFile,
         });
@@ -1554,6 +1695,18 @@ export function parseAttendanceXmlText(
       const tBhtt = parseMoneyNumber(f.T_BHTT);
       const tBntt = parseMoneyNumber(f.T_BNTT);
       const tBncct = parseMoneyNumber(f.T_BNCCT);
+      const namQt = String(f.NAM_QT || '').trim();
+      const thangQtNum = Number(String(f.THANG_QT || '').trim());
+      const qtMonthKey =
+        /^\d{4}$/.test(namQt) && thangQtNum >= 1 && thangQtNum <= 12
+          ? `${namQt}-${String(thangQtNum).padStart(2, '0')}`
+          : '';
+      const caseMonthKey =
+        qtMonthKey ||
+        parseXml3DateTime(f.NGAY_RA)?.monthKey ||
+        parseXml3DateTime(f.NGAY_TTOAN)?.monthKey ||
+        parseXml3DateTime(f.NGAY_VAO)?.monthKey ||
+        '';
       const p: PatientXml1Info = {
         maLk,
         maBn: String(f.MA_BN || '').trim(),
@@ -1584,6 +1737,7 @@ export function parseAttendanceXmlText(
         tBhtt,
         tBntt,
         tBncct,
+        caseMonthKey,
         sourceFile,
       };
       patients.push(p);
@@ -2103,6 +2257,169 @@ function subtractIntervals(
 }
 
 /**
+ * Xây dựng danh sách cột ngày cho ma trận chấm công (hỗ trợ 1 tháng cụ thể hoặc đầy đủ nhiều tháng từ ngày đầu tiên đến ngày cuối cùng trong hồ sơ).
+ */
+export function buildAttendanceMatrixDays(params: {
+  monthKey?: string;
+  events?: RawAttendanceEvent[];
+  dailyRecords?: DailyStaffRecord[];
+  officeCfg?: OfficeHoursConfig;
+}): {
+  days: AttendanceMatrixDay[];
+  isMultiMonth: boolean;
+  singleMonthKey: string;
+} {
+  const { monthKey, events = [], dailyRecords = [], officeCfg } = params;
+  const workDays = officeCfg ? getEffectiveWorkDays(officeCfg) : new Set([1, 2, 3, 4, 5]);
+
+  const makeDay = (year: number, month: number, day: number): AttendanceMatrixDay => {
+    const dow = new Date(year, month - 1, day).getDay();
+    const mmStr = String(month).padStart(2, '0');
+    const ddStr = String(day).padStart(2, '0');
+    return {
+      dateKey: `${year}-${mmStr}-${ddStr}`,
+      year,
+      month,
+      day,
+      dow,
+      dowLabel: DOW_LABELS[dow],
+      ddMm: `${ddStr}/${mmStr}`,
+      isWeekend: !workDays.has(dow),
+      isSatSun: dow === 0 || dow === 6,
+    };
+  };
+
+  const buildWholeMonth = (y: number, m: number) => {
+    const count = new Date(y, m, 0).getDate();
+    const days: AttendanceMatrixDay[] = [];
+    for (let d = 1; d <= count; d++) {
+      days.push(makeDay(y, m, d));
+    }
+    return days;
+  };
+
+  if (monthKey && monthKey !== 'ALL' && /^\d{4}-\d{2}$/.test(monthKey)) {
+    const [y, m] = monthKey.split('-').map(Number);
+    const count = new Date(y, m, 0).getDate();
+    const mmPad = String(m).padStart(2, '0');
+    const baseMin = `${monthKey}-01`;
+    const baseMax = `${monthKey}-${String(count).padStart(2, '0')}`;
+
+    const actualDateSet = new Set<string>();
+    for (const rec of dailyRecords) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(rec.dateKey)) actualDateSet.add(rec.dateKey);
+    }
+    for (const ev of events) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(ev.dateKey)) actualDateSet.add(ev.dateKey);
+    }
+    const sortedActual = Array.from(actualDateSet).sort();
+    const minKey =
+      sortedActual.length > 0 && sortedActual[0] < baseMin ? sortedActual[0] : baseMin;
+    const maxKey =
+      sortedActual.length > 0 && sortedActual[sortedActual.length - 1] > baseMax
+        ? sortedActual[sortedActual.length - 1]
+        : baseMax;
+
+    if (minKey === baseMin && maxKey === baseMax) {
+      return {
+        days: buildWholeMonth(y, m),
+        isMultiMonth: false,
+        singleMonthKey: monthKey,
+      };
+    }
+
+    const [y1, m1, d1] = minKey.split('-').map(Number);
+    const [y2, m2, d2] = maxKey.split('-').map(Number);
+    const minUtc = Date.UTC(y1, m1 - 1, d1);
+    const maxUtc = Date.UTC(y2, m2 - 1, d2);
+    const spanDays = Math.round((maxUtc - minUtc) / 86400000) + 1;
+
+    const days: AttendanceMatrixDay[] = [];
+    if (spanDays <= 120) {
+      for (let t = minUtc; t <= maxUtc; t += 86400000) {
+        const dt = new Date(t);
+        days.push(makeDay(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate()));
+      }
+    } else {
+      const unionSet = new Set<string>(sortedActual);
+      for (let d = 1; d <= count; d++) {
+        unionSet.add(`${y}-${mmPad}-${String(d).padStart(2, '0')}`);
+      }
+      for (const dk of Array.from(unionSet).sort()) {
+        const [yy, mm, dd] = dk.split('-').map(Number);
+        days.push(makeDay(yy, mm, dd));
+      }
+    }
+
+    return {
+      days,
+      isMultiMonth: true,
+      singleMonthKey: '',
+    };
+  }
+
+  const dateKeySet = new Set<string>();
+  for (const rec of dailyRecords) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(rec.dateKey)) dateKeySet.add(rec.dateKey);
+  }
+  for (const ev of events) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(ev.dateKey)) dateKeySet.add(ev.dateKey);
+  }
+
+  const sorted = Array.from(dateKeySet).sort();
+  if (sorted.length === 0) {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth() + 1;
+    const singleKey = `${y}-${String(m).padStart(2, '0')}`;
+    return {
+      days: buildWholeMonth(y, m),
+      isMultiMonth: false,
+      singleMonthKey: singleKey,
+    };
+  }
+
+  const minKey = sorted[0];
+  const maxKey = sorted[sorted.length - 1];
+  const minMonth = minKey.slice(0, 7);
+  const maxMonth = maxKey.slice(0, 7);
+
+  if (minMonth === maxMonth) {
+    const [y, m] = minMonth.split('-').map(Number);
+    return {
+      days: buildWholeMonth(y, m),
+      isMultiMonth: false,
+      singleMonthKey: minMonth,
+    };
+  }
+
+  const [y1, m1, d1] = minKey.split('-').map(Number);
+  const [y2, m2, d2] = maxKey.split('-').map(Number);
+  const minUtc = Date.UTC(y1, m1 - 1, d1);
+  const maxUtc = Date.UTC(y2, m2 - 1, d2);
+  const spanDays = Math.round((maxUtc - minUtc) / 86400000) + 1;
+
+  const days: AttendanceMatrixDay[] = [];
+  if (spanDays <= 120) {
+    for (let t = minUtc; t <= maxUtc; t += 86400000) {
+      const dt = new Date(t);
+      days.push(makeDay(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate()));
+    }
+  } else {
+    for (const dk of sorted) {
+      const [yy, mm, dd] = dk.split('-').map(Number);
+      days.push(makeDay(yy, mm, dd));
+    }
+  }
+
+  return {
+    days,
+    isMultiMonth: true,
+    singleMonthKey: '',
+  };
+}
+
+/**
  * Tổng hợp dữ liệu chấm công 100% dựa trên cấu hình thời gian setup & danh sách nhân viên đã import.
  */
 export function computeAttendanceReport(
@@ -2111,7 +2428,8 @@ export function computeAttendanceReport(
   staffDirectory: StaffDirectoryItem[],
   roleFilter: ChamCongRoleFilter = 'ALL',
   monthFilter?: string,
-  includeDirectoryStaffWithZeroWork = false
+  includeDirectoryStaffWithZeroWork = false,
+  patients?: PatientXml1Info[]
 ): {
   dailyRecords: DailyStaffRecord[];
   staffSummaries: StaffMonthlySummary[];
@@ -2126,15 +2444,12 @@ export function computeAttendanceReport(
     }
   }
 
-  const monthSet = new Set<string>();
-  for (const ev of events) monthSet.add(ev.monthKey);
-  const availableMonths = Array.from(monthSet).sort();
+  const caseMonthMap = buildCaseMonthMap({ patients, events });
+  const availableMonths = collectAvailableCaseMonths({ patients, events });
 
-  const filtered = events.filter(ev => {
-    if (roleFilter !== 'ALL' && ev.role !== roleFilter) return false;
-    if (monthFilter && ev.monthKey !== monthFilter) return false;
-    return true;
-  });
+  const effectiveMonthFilter = monthFilter && monthFilter !== 'ALL' ? monthFilter : '';
+  const roleScoped = events.filter(ev => roleFilter === 'ALL' || ev.role === roleFilter);
+  const filtered = filterByCaseMonth(roleScoped, effectiveMonthFilter, caseMonthMap);
 
   const mStart = parseHHMMToMinutes(officeCfg.morningStart, 420);
   const mEnd = parseHHMMToMinutes(officeCfg.morningEnd, 690);
@@ -2446,6 +2761,7 @@ export function computeAttendanceReport(
     const roleSet = new Set<ChamCongRole>();
     const deptSet = new Set<string>();
     const dailyMap: Record<number, DailyStaffRecord> = {};
+    const dailyByDate: Record<string, DailyStaffRecord> = {};
     let earliestMin = 1440;
     let latestMin = 0;
     let totalMinutes = 0;
@@ -2463,6 +2779,7 @@ export function computeAttendanceReport(
       r.roles.forEach(rl => roleSet.add(rl));
       r.departments.forEach(dp => deptSet.add(dp));
       dailyMap[r.dayOfMonth] = r;
+      dailyByDate[r.dateKey] = r;
       if (r.firstMinute < earliestMin) earliestMin = r.firstMinute;
       if (r.lastMinute > latestMin) latestMin = r.lastMinute;
       totalMinutes += r.totalMinutes;
@@ -2522,6 +2839,7 @@ export function computeAttendanceReport(
       kqCount,
       hoSoCount,
       dailyMap,
+      dailyByDate,
     });
   }
 
@@ -2560,6 +2878,7 @@ export function computeAttendanceReport(
         kqCount: 0,
         hoSoCount: 0,
         dailyMap: {},
+        dailyByDate: {},
       });
     }
   }
@@ -2628,6 +2947,8 @@ export function computeDvktReport(
     groupCodes?: string[];
     staffCode?: string;
     searchQuery?: string;
+    patients?: PatientXml1Info[];
+    patientDetails?: PatientDetailRevenueRow[];
   }
 ): DvktReportResult {
   const dirByCchn = new Map<string, StaffDirectoryItem>();
@@ -2637,11 +2958,16 @@ export function computeDvktReport(
   }
 
   const useMonth = monthFilter && monthFilter !== 'ALL' ? monthFilter : '';
-  const baseForRoleAndMonth = dvktRecords.filter(r => {
-    if (r.role !== role) return false;
-    if (useMonth && r.monthKey !== useMonth) return false;
-    return true;
+  const caseMonthMap = buildCaseMonthMap({
+    patients: options?.patients,
+    patientDetails: options?.patientDetails,
+    dvktRecords,
   });
+  const baseForRoleAndMonth = filterByCaseMonth(
+    dvktRecords.filter(r => r.role === role),
+    useMonth,
+    caseMonthMap
+  );
 
   const availGroupCounts = new Map<string, number>();
   for (const rec of baseForRoleAndMonth) {
@@ -3279,10 +3605,11 @@ function buildStaffRevenueSectionFromDvktReport(
  */
 export function resolveEffectiveDrugMonth(
   drugRecords: RawDrugRecord[],
-  monthFilter?: string
+  monthFilter?: string,
+  caseMonthMap?: Map<string, string>
 ): string | undefined {
   if (!monthFilter || monthFilter === 'ALL') return undefined;
-  return drugRecords.some(r => r.monthKey === monthFilter) ? monthFilter : undefined;
+  return filterByCaseMonth(drugRecords, monthFilter, caseMonthMap).length > 0 ? monthFilter : undefined;
 }
 
 /**
@@ -3297,8 +3624,17 @@ export function computeStaffRevenueReport(
     staffCode?: string;
     searchQuery?: string;
     drugRecords?: RawDrugRecord[];
+    patients?: PatientXml1Info[];
+    patientDetails?: PatientDetailRevenueRow[];
   }
 ): StaffRevenueReport {
+  const drugRecords = options?.drugRecords || [];
+  const caseMonthMap = buildCaseMonthMap({
+    patients: options?.patients,
+    patientDetails: options?.patientDetails,
+    dvktRecords,
+    drugRecords,
+  });
   const thucHienDvkt = computeDvktReport(
     dvktRecords,
     staffDirectory,
@@ -3317,15 +3653,16 @@ export function computeStaffRevenueReport(
   const thucHien = buildStaffRevenueSectionFromDvktReport(thucHienDvkt, 'NV_THUC_HIEN');
   const chiDinh = buildStaffRevenueSectionFromDvktReport(chiDinhDvkt, 'BS_CHI_DINH');
 
-  const drugRecords = options?.drugRecords || [];
   let hasDrugRevenue = false;
 
   if (drugRecords.length > 0) {
-    const effectiveDrugMonth = resolveEffectiveDrugMonth(drugRecords, monthFilter);
+    const effectiveDrugMonth = resolveEffectiveDrugMonth(drugRecords, monthFilter, caseMonthMap);
     const drugRep = computeDrugReport(drugRecords, staffDirectory, effectiveDrugMonth, {
       groupCodes: options?.groupCodes,
       staffCode: options?.staffCode,
       searchQuery: options?.searchQuery,
+      patients: options?.patients,
+      patientDetails: options?.patientDetails,
     });
 
     if (drugRep.doctorReports.length > 0) {
@@ -3716,61 +4053,80 @@ export function buildChamCongWorkbook(params: {
     includeZeroWorkStaff = false,
     exportMode = 'ALL',
   } = params;
+  const caseMonthMap = buildCaseMonthMap({
+    patients,
+    patientDetails,
+    events,
+    dvktRecords,
+    drugRecords,
+  });
   const effectiveRevMonth = revenueMonthKey !== undefined ? revenueMonthKey : monthKey;
   const isRevAllMonths = !effectiveRevMonth || effectiveRevMonth === 'ALL';
   const [revYearNum, revMonthNum] = !isRevAllMonths
     ? effectiveRevMonth.split('-').map(Number)
     : [new Date().getFullYear(), new Date().getMonth() + 1];
+  const revScopedDetails = isRevAllMonths
+    ? patientDetails
+    : filterByCaseMonth(patientDetails, effectiveRevMonth, caseMonthMap);
+  const revScopedDvkt = isRevAllMonths
+    ? dvktRecords
+    : filterByCaseMonth(dvktRecords, effectiveRevMonth, caseMonthMap);
+  const revScopedDrugs = isRevAllMonths
+    ? drugRecords
+    : filterByCaseMonth(drugRecords, effectiveRevMonth, caseMonthMap);
   const revAllowedMaLk = new Set<string>();
   if (!isRevAllMonths) {
-    for (const r of dvktRecords) if (r.monthKey === effectiveRevMonth && r.maLk) revAllowedMaLk.add(r.maLk);
-    for (const r of drugRecords) if (r.monthKey === effectiveRevMonth && r.maLk) revAllowedMaLk.add(r.maLk);
-    for (const d of patientDetails) if (d.monthKey === effectiveRevMonth && d.maLk) revAllowedMaLk.add(d.maLk);
+    for (const r of revScopedDvkt) if (r.maLk) revAllowedMaLk.add(r.maLk);
+    for (const r of revScopedDrugs) if (r.maLk) revAllowedMaLk.add(r.maLk);
+    for (const d of revScopedDetails) if (d.maLk) revAllowedMaLk.add(d.maLk);
+    for (const [lk, cm] of caseMonthMap.entries()) {
+      if (cm === effectiveRevMonth) revAllowedMaLk.add(lk);
+    }
   }
   const revRangeSuffix = formatAdmissionDischargeRangeLabel({
     patients,
-    patientDetails: isRevAllMonths
-      ? patientDetails
-      : patientDetails.filter(d => d.monthKey === effectiveRevMonth),
-    dvktRecords: isRevAllMonths
-      ? dvktRecords
-      : dvktRecords.filter(r => r.monthKey === effectiveRevMonth),
-    drugRecords: isRevAllMonths
-      ? drugRecords
-      : drugRecords.filter(r => r.monthKey === effectiveRevMonth),
-    allowedMaLk: revAllowedMaLk.size > 0 ? revAllowedMaLk : undefined,
+    patientDetails: revScopedDetails,
+    dvktRecords: revScopedDvkt,
+    drugRecords: revScopedDrugs,
+    allowedMaLk: !isRevAllMonths && revAllowedMaLk.size > 0 ? revAllowedMaLk : undefined,
   });
   const revPeriodLabel = `${
     isRevAllMonths
-      ? 'TẤT CẢ THÁNG'
+      ? 'TOÀN BỘ HỒ SƠ'
       : `THÁNG ${String(revMonthNum).padStart(2, '0')}/${revYearNum}`
   }${revRangeSuffix}`;
   const now = new Date();
   const realTime = formatRealDateTime(now);
+
+  const isAttAllMonths = !monthKey || monthKey === 'ALL';
+  const attMonthFilter = isAttAllMonths ? undefined : monthKey;
 
   const repAll = computeAttendanceReport(
     events,
     officeCfg,
     staffDirectory,
     'ALL',
-    monthKey || undefined,
-    includeZeroWorkStaff
+    attMonthFilter,
+    includeZeroWorkStaff,
+    patients
   );
   const repBs = computeAttendanceReport(
     events,
     officeCfg,
     staffDirectory,
     'BS_CHI_DINH',
-    monthKey || undefined,
-    includeZeroWorkStaff
+    attMonthFilter,
+    includeZeroWorkStaff,
+    patients
   );
   const repNv = computeAttendanceReport(
     events,
     officeCfg,
     staffDirectory,
     'NV_THUC_HIEN',
-    monthKey || undefined,
-    false
+    attMonthFilter,
+    false,
+    patients
   );
   const overtimeDaily = repAll.dailyRecords.filter(r => r.hasOvertime);
 
@@ -3778,20 +4134,42 @@ export function buildChamCongWorkbook(params: {
   wb.creator = 'Check Cham Cong XML3';
   wb.created = now;
 
-  const [yearNum, monthNum] = monthKey
-    ? monthKey.split('-').map(Number)
-    : [now.getFullYear(), now.getMonth() + 1];
-  const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
-  const mmPad = String(monthNum).padStart(2, '0');
-  const attEvents = monthKey ? events.filter(e => e.monthKey === monthKey) : events;
+  const attEvents = isAttAllMonths ? events : filterByCaseMonth(events, monthKey, caseMonthMap);
   const attMaLk = new Set(attEvents.map(e => e.maLk).filter(Boolean));
+  if (!isAttAllMonths) {
+    for (const [lk, cm] of caseMonthMap.entries()) {
+      if (cm === monthKey) attMaLk.add(lk);
+    }
+  }
   const attRangeSuffix = formatAdmissionDischargeRangeLabel({
     patients,
     patientDetails,
     events: attEvents,
-    allowedMaLk: attMaLk.size > 0 ? attMaLk : undefined,
+    allowedMaLk: !isAttAllMonths && attMaLk.size > 0 ? attMaLk : undefined,
   });
-  const attPeriodLabel = `THÁNG ${mmPad}/${yearNum}${attRangeSuffix}`;
+  const matrixMeta = buildAttendanceMatrixDays({
+    monthKey: isAttAllMonths ? 'ALL' : monthKey,
+    events: attEvents,
+    dailyRecords: repAll.dailyRecords,
+    officeCfg,
+  });
+  const matrixDays = matrixMeta.days;
+
+  let attPeriodLabel = '';
+  let periodFileTag = 'ToanBoHoSo';
+  if (!isAttAllMonths) {
+    const [yearNum, monthNum] = monthKey.split('-').map(Number);
+    const mmPad = String(monthNum).padStart(2, '0');
+    attPeriodLabel = `THÁNG ${mmPad}/${yearNum}${attRangeSuffix}`;
+    periodFileTag = `T${mmPad}_${yearNum}`;
+  } else if (matrixMeta.singleMonthKey) {
+    const [sy, sm] = matrixMeta.singleMonthKey.split('-');
+    attPeriodLabel = `THÁNG ${sm}/${sy}${attRangeSuffix}`;
+    periodFileTag = `T${sm}_${sy}`;
+  } else {
+    attPeriodLabel = attRangeSuffix ? `TOÀN BỘ HỒ SƠ${attRangeSuffix}` : 'TẤT CẢ THÁNG';
+    periodFileTag = 'ToanBoHoSo';
+  }
 
   const weekOrder = [1, 2, 3, 4, 5, 6, 0];
   const hcDaysList: string[] = [];
@@ -3857,7 +4235,7 @@ export function buildChamCongWorkbook(params: {
       'Giờ ngoài HC',
       'Chi tiết ngoài giờ (Ngày • Giờ • Tên DVKT)',
     ];
-    const totalCols = fixedHeaders.length + daysInMonth + tailHeaders.length;
+    const totalCols = fixedHeaders.length + matrixDays.length + tailHeaders.length;
 
     ws.mergeCells(1, 1, 1, totalCols);
     ws.getCell(1, 1).value = title;
@@ -3878,30 +4256,29 @@ export function buildChamCongWorkbook(params: {
       ws.getCell(4, col).border = thinBorder;
     });
 
-    ws.mergeCells(3, fixedHeaders.length + 1, 3, fixedHeaders.length + daysInMonth);
+    ws.mergeCells(3, fixedHeaders.length + 1, 3, fixedHeaders.length + matrixDays.length);
     const cDaysGroup = ws.getCell(3, fixedHeaders.length + 1);
-    cDaysGroup.value = 'Ngày trong tháng';
+    cDaysGroup.value = matrixMeta.isMultiMonth ? 'Ngày chấm công (Đầy đủ theo hồ sơ)' : 'Ngày trong tháng';
     cDaysGroup.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
     cDaysGroup.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
     cDaysGroup.alignment = { horizontal: 'center', vertical: 'middle' };
 
-    for (let d = 1; d <= daysInMonth; d++) {
-      const col = fixedHeaders.length + d;
-      const dow = new Date(yearNum, monthNum - 1, d).getDay();
-      const isWknd = dow === 0 || dow === 6;
+    matrixDays.forEach((dayInfo, dIdx) => {
+      const col = fixedHeaders.length + 1 + dIdx;
+      const isWknd = dayInfo.isSatSun;
 
       ws.getCell(3, col).border = thinBorder;
 
       const cDay = ws.getCell(4, col);
-      cDay.value = `${DOW_LABELS[dow]}\n${String(d).padStart(2, '0')}/${mmPad}`;
+      cDay.value = `${dayInfo.dowLabel}\n${dayInfo.ddMm}`;
       cDay.font = { name: 'Times New Roman', size: 9.5, bold: true, color: { argb: isWknd ? 'B91C1C' : '1E3A8A' } };
       cDay.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isWknd ? 'FEE2E2' : 'DBEAFE' } };
       cDay.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
       cDay.border = thinBorder;
-    }
+    });
 
     tailHeaders.forEach((h, idx) => {
-      const col = fixedHeaders.length + daysInMonth + 1 + idx;
+      const col = fixedHeaders.length + matrixDays.length + 1 + idx;
       ws.mergeCells(3, col, 4, col);
       const cell = ws.getCell(3, col);
       cell.value = h;
@@ -3941,11 +4318,10 @@ export function buildChamCongWorkbook(params: {
         c.border = thinBorder;
       });
 
-      for (let d = 1; d <= daysInMonth; d++) {
-        const col = fixedHeaders.length + d;
+      matrixDays.forEach((dayInfo, dIdx) => {
+        const col = fixedHeaders.length + 1 + dIdx;
         const cell = row.getCell(col);
-        const dow = new Date(yearNum, monthNum - 1, d).getDay();
-        const rec = st.dailyMap[d];
+        const rec = st.dailyByDate[dayInfo.dateKey];
 
         if (rec) {
           const rangeTxt = rec.firstTime === rec.lastTime ? rec.firstTime : `${rec.firstTime}\n${rec.lastTime}`;
@@ -3971,13 +4347,13 @@ export function buildChamCongWorkbook(params: {
           };
         } else {
           cell.value = '';
-          if (dow === 0 || dow === 6) {
+          if (dayInfo.isSatSun) {
             cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'F8FAFC' } };
           }
         }
         cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
         cell.border = thinBorder;
-      }
+      });
 
       const tailVals = [
         st.totalWorkDays,
@@ -3988,7 +4364,7 @@ export function buildChamCongWorkbook(params: {
         ovDetailsText,
       ];
       tailVals.forEach((v, tIdx) => {
-        const col = fixedHeaders.length + daysInMonth + 1 + tIdx;
+        const col = fixedHeaders.length + matrixDays.length + 1 + tIdx;
         const cell = row.getCell(col);
         cell.value = v;
         cell.font = {
@@ -4014,8 +4390,8 @@ export function buildChamCongWorkbook(params: {
     ws.getCell(footerRow, totalCols - 6).alignment = { horizontal: 'center' };
 
     [5, 20, 12, 24, 20, 20].forEach((w, i) => (ws.getColumn(i + 1).width = w));
-    for (let d = 1; d <= daysInMonth; d++) ws.getColumn(fixedHeaders.length + d).width = 10;
-    [12, 10, 10, 12, 12, 60].forEach((w, t) => (ws.getColumn(fixedHeaders.length + daysInMonth + 1 + t).width = w));
+    for (let dIdx = 0; dIdx < matrixDays.length; dIdx++) ws.getColumn(fixedHeaders.length + 1 + dIdx).width = 10;
+    [12, 10, 10, 12, 12, 60].forEach((w, t) => (ws.getColumn(fixedHeaders.length + matrixDays.length + 1 + t).width = w));
   };
 
   // Helper: Tạo sheet chi tiết theo ngày (dùng cho cả Sheet Ngoài giờ & Sheet Chi tiết tất cả)
@@ -4350,8 +4726,14 @@ export function buildChamCongWorkbook(params: {
 
   // SHEET 8 - 12: THỐNG KÊ SỐ LƯỢNG, NHÓM DVKT & TỔNG HỢP DOANH THU NV (chỉ xuất khi exportMode === 'ALL')
   if (exportMode !== 'ATTENDANCE_ONLY' && dvktRecords.length > 0) {
-    const dvktNv = computeDvktReport(dvktRecords, staffDirectory, 'NV_THUC_HIEN', effectiveRevMonth || undefined);
-    const dvktBs = computeDvktReport(dvktRecords, staffDirectory, 'BS_CHI_DINH', effectiveRevMonth || undefined);
+    const dvktNv = computeDvktReport(dvktRecords, staffDirectory, 'NV_THUC_HIEN', effectiveRevMonth || undefined, {
+      patients,
+      patientDetails,
+    });
+    const dvktBs = computeDvktReport(dvktRecords, staffDirectory, 'BS_CHI_DINH', effectiveRevMonth || undefined, {
+      patients,
+      patientDetails,
+    });
 
     addDvktReportSheet(
       wb,
@@ -4406,7 +4788,7 @@ export function buildChamCongWorkbook(params: {
       patientDetails,
       dvktRecords,
       effectiveRevMonth || undefined,
-      undefined,
+      { patients },
       '0F766E',
       realTime,
       thinBorder
@@ -4414,18 +4796,24 @@ export function buildChamCongWorkbook(params: {
   }
 
   if (exportMode !== 'ATTENDANCE_ONLY' && drugRecords.length > 0) {
-    const effectiveDrugMonth = resolveEffectiveDrugMonth(drugRecords, effectiveRevMonth || undefined);
-    const drugMaLkSet = new Set(drugRecords.map(r => r.maLk).filter(Boolean));
+    const effectiveDrugMonth = resolveEffectiveDrugMonth(drugRecords, effectiveRevMonth || undefined, caseMonthMap);
+    const scopedDrugsForRange = effectiveDrugMonth
+      ? filterByCaseMonth(drugRecords, effectiveDrugMonth, caseMonthMap)
+      : drugRecords;
+    const drugMaLkSet = new Set(scopedDrugsForRange.map(r => r.maLk).filter(Boolean));
     const drugAllRangeSuffix = formatAdmissionDischargeRangeLabel({
       patients,
       patientDetails,
-      drugRecords,
+      drugRecords: scopedDrugsForRange,
       allowedMaLk: drugMaLkSet.size > 0 ? drugMaLkSet : undefined,
     });
     const drugPeriodNote = effectiveDrugMonth
       ? revPeriodLabel
       : `TOÀN BỘ FILE THUỐC ĐÃ NẠP${drugAllRangeSuffix}`;
-    const drugRep = computeDrugReport(drugRecords, staffDirectory, effectiveDrugMonth);
+    const drugRep = computeDrugReport(drugRecords, staffDirectory, effectiveDrugMonth, {
+      patients,
+      patientDetails,
+    });
     addDrugDetailSheet(
       wb,
       `${wb.worksheets.length + 1}_ChiTiet_Thuoc_TheoBS`,
@@ -4480,10 +4868,15 @@ export function buildChamCongWorkbook(params: {
   }
 
   if (exportMode !== 'ATTENDANCE_ONLY' && patientDetails.length > 0) {
-    const hasMonthMatch = Boolean(effectiveRevMonth && effectiveRevMonth !== 'ALL' && patientDetails.some(d => d.monthKey === effectiveRevMonth));
-    const enrichedDetails = enrichPatientDetails(patientDetails, patients).filter(d =>
-      hasMonthMatch ? d.monthKey === effectiveRevMonth : true
-    );
+    const matchedDetailsByCase =
+      effectiveRevMonth && effectiveRevMonth !== 'ALL'
+        ? filterByCaseMonth(patientDetails, effectiveRevMonth, caseMonthMap)
+        : patientDetails;
+    const hasMonthMatch = Boolean(effectiveRevMonth && effectiveRevMonth !== 'ALL' && matchedDetailsByCase.length > 0);
+    const enrichedAllDetails = enrichPatientDetails(patientDetails, patients);
+    const enrichedDetails = hasMonthMatch
+      ? filterByCaseMonth(enrichedAllDetails, effectiveRevMonth, caseMonthMap)
+      : enrichedAllDetails;
     const sortedDetails = sortPatientDetails(enrichedDetails);
     const allPatMaLk = new Set(sortedDetails.map(d => d.maLk).filter(Boolean));
     const allPatRangeSuffix = formatAdmissionDischargeRangeLabel({
@@ -4491,7 +4884,7 @@ export function buildChamCongWorkbook(params: {
       patientDetails: sortedDetails,
       allowedMaLk: allPatMaLk.size > 0 ? allPatMaLk : undefined,
     });
-    const periodNote = hasMonthMatch ? revPeriodLabel : `TẤT CẢ THÁNG${allPatRangeSuffix}`;
+    const periodNote = hasMonthMatch ? revPeriodLabel : `TOÀN BỘ HỒ SƠ${allPatRangeSuffix}`;
 
     addPatientDetailRevenueSheet(
       wb,
@@ -4531,6 +4924,8 @@ export function buildChamCongWorkbook(params: {
   if (exportMode !== 'ATTENDANCE_ONLY' && (dvktRecords.length > 0 || drugRecords.length > 0)) {
     const revenueReport = computeStaffRevenueReport(dvktRecords, staffDirectory, effectiveRevMonth || undefined, {
       drugRecords,
+      patients,
+      patientDetails,
     });
     const revIdx = wb.worksheets.length + 1;
     addStaffRevenueSummarySheet(
@@ -4561,8 +4956,8 @@ export function buildChamCongWorkbook(params: {
 
   const fileName =
     exportMode === 'ATTENDANCE_ONLY'
-      ? `ChamCong_NhanVien_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`
-      : `ChamCong_ToanBo_T${mmPad}_${yearNum}_xuat_${realTime.fileStamp}.xlsx`;
+      ? `ChamCong_NhanVien_${periodFileTag}_xuat_${realTime.fileStamp}.xlsx`
+      : `ChamCong_ToanBo_${periodFileTag}_xuat_${realTime.fileStamp}.xlsx`;
   const sheetNames = wb.worksheets.map(s => s.name);
   return { wb, fileName, sheetNames };
 }
@@ -4630,15 +5025,26 @@ export function buildDvktReportWorkbook(params: {
     ? monthKey.split('-').map(Number)
     : [now.getFullYear(), now.getMonth() + 1];
   const mmPad = String(monthNum).padStart(2, '0');
-  const scopedDvkt = isAllMonths ? dvktRecords : dvktRecords.filter(r => r.monthKey === monthKey);
-  const scopedDrugs = isAllMonths ? drugRecords : drugRecords.filter(r => r.monthKey === monthKey);
+  const caseMonthMap = buildCaseMonthMap({
+    patients,
+    patientDetails,
+    dvktRecords,
+    drugRecords,
+  });
+  const scopedDvkt = isAllMonths ? dvktRecords : filterByCaseMonth(dvktRecords, monthKey, caseMonthMap);
+  const scopedDrugs = isAllMonths ? drugRecords : filterByCaseMonth(drugRecords, monthKey, caseMonthMap);
   const scopedDetails = isAllMonths
     ? patientDetails
-    : patientDetails.filter(d => d.monthKey === monthKey);
+    : filterByCaseMonth(patientDetails, monthKey, caseMonthMap);
   const allowedMaLk = new Set<string>();
   for (const r of scopedDvkt) if (r.maLk) allowedMaLk.add(r.maLk);
   for (const r of scopedDrugs) if (r.maLk) allowedMaLk.add(r.maLk);
   for (const d of scopedDetails) if (d.maLk) allowedMaLk.add(d.maLk);
+  if (!isAllMonths) {
+    for (const [lk, cm] of caseMonthMap.entries()) {
+      if (cm === monthKey) allowedMaLk.add(lk);
+    }
+  }
   const rangeSuffix = formatAdmissionDischargeRangeLabel({
     patients,
     patientDetails: scopedDetails,
@@ -4646,8 +5052,8 @@ export function buildDvktReportWorkbook(params: {
     drugRecords: scopedDrugs,
     allowedMaLk: !isAllMonths && allowedMaLk.size > 0 ? allowedMaLk : undefined,
   });
-  const periodLabel = `${isAllMonths ? 'TẤT CẢ THÁNG' : `THÁNG ${mmPad}/${yearNum}`}${rangeSuffix}`;
-  const fileTag = isAllMonths ? 'TatCa' : `T${mmPad}_${yearNum}`;
+  const periodLabel = `${isAllMonths ? 'TOÀN BỘ HỒ SƠ' : `THÁNG ${mmPad}/${yearNum}`}${rangeSuffix}`;
+  const fileTag = isAllMonths ? 'ToanBoHoSo' : `T${mmPad}_${yearNum}`;
 
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Bao Cao DVKT XML3 & Thuoc XML2';
@@ -4671,7 +5077,7 @@ export function buildDvktReportWorkbook(params: {
       .reduce((sum, line) => sum + Math.max(1, Math.ceil((line.length || 1) / charsPerLine)), 0);
   };
 
-  const filterOpts = { groupCodes, staffCode, searchQuery };
+  const filterOpts = { groupCodes, staffCode, searchQuery, patients, patientDetails };
   const filterParts: string[] = [];
   if (groupCodes && groupCodes.length > 0) {
     filterParts.push(
@@ -4775,13 +5181,16 @@ export function buildDvktReportWorkbook(params: {
   }
 
   if (drugRecords.length > 0 && roleFilter !== 'NV_THUC_HIEN') {
-    const effectiveDrugMonth = resolveEffectiveDrugMonth(drugRecords, monthKey || undefined);
+    const effectiveDrugMonth = resolveEffectiveDrugMonth(drugRecords, monthKey || undefined, caseMonthMap);
+    const scopedDrugForRange = effectiveDrugMonth
+      ? filterByCaseMonth(drugRecords, effectiveDrugMonth, caseMonthMap)
+      : drugRecords;
     const allDrugRangeSuffix = formatAdmissionDischargeRangeLabel({
       patients,
       patientDetails,
-      drugRecords,
+      drugRecords: scopedDrugForRange,
       allowedMaLk: (() => {
-        const s = new Set(drugRecords.map(r => r.maLk).filter(Boolean));
+        const s = new Set(scopedDrugForRange.map(r => r.maLk).filter(Boolean));
         return s.size > 0 ? s : undefined;
       })(),
     });
@@ -4895,15 +5304,26 @@ export function buildStaffRevenueWorkbook(params: {
     ? monthKey.split('-').map(Number)
     : [now.getFullYear(), now.getMonth() + 1];
   const mmPad = String(monthNum).padStart(2, '0');
-  const scopedDvkt = isAllMonths ? dvktRecords : dvktRecords.filter(r => r.monthKey === monthKey);
-  const scopedDrugs = isAllMonths ? drugRecords : drugRecords.filter(r => r.monthKey === monthKey);
+  const caseMonthMap = buildCaseMonthMap({
+    patients,
+    patientDetails,
+    dvktRecords,
+    drugRecords,
+  });
+  const scopedDvkt = isAllMonths ? dvktRecords : filterByCaseMonth(dvktRecords, monthKey, caseMonthMap);
+  const scopedDrugs = isAllMonths ? drugRecords : filterByCaseMonth(drugRecords, monthKey, caseMonthMap);
   const scopedDetails = isAllMonths
     ? patientDetails
-    : patientDetails.filter(d => d.monthKey === monthKey);
+    : filterByCaseMonth(patientDetails, monthKey, caseMonthMap);
   const allowedMaLk = new Set<string>();
   for (const r of scopedDvkt) if (r.maLk) allowedMaLk.add(r.maLk);
   for (const r of scopedDrugs) if (r.maLk) allowedMaLk.add(r.maLk);
   for (const d of scopedDetails) if (d.maLk) allowedMaLk.add(d.maLk);
+  if (!isAllMonths) {
+    for (const [lk, cm] of caseMonthMap.entries()) {
+      if (cm === monthKey) allowedMaLk.add(lk);
+    }
+  }
   const rangeSuffix = formatAdmissionDischargeRangeLabel({
     patients,
     patientDetails: scopedDetails,
@@ -4911,8 +5331,8 @@ export function buildStaffRevenueWorkbook(params: {
     drugRecords: scopedDrugs,
     allowedMaLk: !isAllMonths && allowedMaLk.size > 0 ? allowedMaLk : undefined,
   });
-  const periodLabel = `${isAllMonths ? 'TẤT CẢ THÁNG' : `THÁNG ${mmPad}/${yearNum}`}${rangeSuffix}`;
-  const fileTag = isAllMonths ? 'TatCa' : `T${mmPad}_${yearNum}`;
+  const periodLabel = `${isAllMonths ? 'TOÀN BỘ HỒ SƠ' : `THÁNG ${mmPad}/${yearNum}`}${rangeSuffix}`;
+  const fileTag = isAllMonths ? 'ToanBoHoSo' : `T${mmPad}_${yearNum}`;
 
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Tong Hop Doanh Thu NV XML3 & XML2';
@@ -4940,7 +5360,7 @@ export function buildStaffRevenueWorkbook(params: {
     dvktRecords,
     staffDirectory,
     monthKey || undefined,
-    { drugRecords }
+    { drugRecords, patients, patientDetails }
   );
   addStaffRevenueSummarySheet(
     wb,
@@ -5026,6 +5446,8 @@ export function computeDrugReport(
     groupCodes?: string[];
     staffCode?: string;
     searchQuery?: string;
+    patients?: PatientXml1Info[];
+    patientDetails?: PatientDetailRevenueRow[];
   }
 ): DrugReportResult {
   const dirByCchn = new Map<string, StaffDirectoryItem>();
@@ -5034,12 +5456,19 @@ export function computeDrugReport(
     if (key && !dirByCchn.has(key)) dirByCchn.set(key, item);
   }
 
-  const availableMonths = Array.from(
-    new Set(drugRecords.map(r => r.monthKey).filter(Boolean))
-  ).sort();
+  const caseMonthMap = buildCaseMonthMap({
+    patients: options?.patients,
+    patientDetails: options?.patientDetails,
+    drugRecords,
+  });
+  const availableMonths = collectAvailableCaseMonths({
+    patients: options?.patients,
+    patientDetails: options?.patientDetails,
+    drugRecords,
+  });
 
   const useMonth = monthFilter && monthFilter !== 'ALL' ? monthFilter : '';
-  const baseForMonth = drugRecords.filter(r => (!useMonth ? true : r.monthKey === useMonth));
+  const baseForMonth = filterByCaseMonth(drugRecords, useMonth, caseMonthMap);
 
   const availGroupCounts = new Map<string, number>();
   for (const rec of baseForMonth) {
@@ -6489,6 +6918,8 @@ export function buildDrugReportWorkbook(params: {
     groupCodes,
     staffCode,
     searchQuery,
+    patients,
+    patientDetails,
   });
 
   const drugMaLkSet = new Set(report.filteredRecords.map(r => r.maLk).filter(Boolean));
@@ -6501,7 +6932,7 @@ export function buildDrugReportWorkbook(params: {
   const periodLabel = `${
     monthKey && monthKey !== 'ALL'
       ? `THÁNG ${monthKey.split('-')[1]}/${monthKey.split('-')[0]}`
-      : 'TẤT CẢ THÁNG'
+      : 'TOÀN BỘ HỒ SƠ'
   }${drugRangeSuffix}`;
 
   const filterParts: string[] = [];
@@ -6626,7 +7057,7 @@ function addDvktTypeSummarySheet(
   patientDetails: PatientDetailRevenueRow[],
   dvktRecordsFallback: RawDvktRecord[],
   monthKey: string | undefined,
-  filterOpts: { groupCodes?: string[]; staffCode?: string; searchQuery?: string } | undefined,
+  filterOpts: { groupCodes?: string[]; staffCode?: string; searchQuery?: string; patients?: PatientXml1Info[] } | undefined,
   headerColorHex: string,
   realTime: ReturnType<typeof formatRealDateTime>,
   thinBorder: Partial<ExcelJS.Borders>
@@ -6694,11 +7125,15 @@ function addDvktTypeSummarySheet(
   }
 
   let sourceItems: DvktTypeSource[] = [];
+  const caseMonthMap = buildCaseMonthMap({
+    patients: filterOpts?.patients,
+    patientDetails,
+    dvktRecords: dvktRecordsFallback,
+  });
   const rawDvktDetails = patientDetails.filter(d => d.loai === 'DVKT');
   if (rawDvktDetails.length > 0) {
-    sourceItems = rawDvktDetails
+    sourceItems = filterByCaseMonth(rawDvktDetails, monthKey, caseMonthMap)
       .filter(d => {
-        if (monthKey && monthKey !== 'ALL' && d.monthKey && d.monthKey !== monthKey) return false;
         const normG = normalizeDvktGroupCode(d.maNhom);
         if (groupSet && !groupSet.has(normG)) return false;
         if (staffNorm) {
@@ -6728,10 +7163,12 @@ function addDvktTypeSummarySheet(
   } else {
     const hasNv = dvktRecordsFallback.some(r => r.role === 'NV_THUC_HIEN');
     const chosenRole: ChamCongRole = hasNv ? 'NV_THUC_HIEN' : 'BS_CHI_DINH';
-    sourceItems = dvktRecordsFallback
+    sourceItems = filterByCaseMonth(
+      dvktRecordsFallback.filter(r => r.role === chosenRole),
+      monthKey,
+      caseMonthMap
+    )
       .filter(r => {
-        if (r.role !== chosenRole) return false;
-        if (monthKey && monthKey !== 'ALL' && r.monthKey !== monthKey) return false;
         const normG = normalizeDvktGroupCode(r.maNhom);
         if (groupSet && !groupSet.has(normG)) return false;
         if (staffNorm && normalizeCchnKey(r.staffCode) !== staffNorm) return false;
@@ -7892,10 +8329,8 @@ export function buildPatientDetailRevenueWorkbook(params: {
   const now = new Date();
   const realTime = formatRealDateTime(now);
 
-  const enriched = enrichPatientDetails(patientDetails, patients).filter(d => {
-    if (monthKey && monthKey !== 'ALL' && d.monthKey && d.monthKey !== monthKey) return false;
-    return true;
-  });
+  const caseMonthMap = buildCaseMonthMap({ patients, patientDetails });
+  const enriched = filterByCaseMonth(enrichPatientDetails(patientDetails, patients), monthKey, caseMonthMap);
 
   const sorted = sortPatientDetails(enriched);
   const patMaLk = new Set(sorted.map(d => d.maLk).filter(Boolean));
@@ -7908,7 +8343,7 @@ export function buildPatientDetailRevenueWorkbook(params: {
   const periodLabel = `${
     monthKey && monthKey !== 'ALL'
       ? `THÁNG ${monthKey.split('-')[1]}/${monthKey.split('-')[0]}`
-      : 'TẤT CẢ THÁNG'
+      : 'TOÀN BỘ HỒ SƠ'
   }${rangeSuffix}`;
 
   const wb = new ExcelJS.Workbook();
@@ -8222,9 +8657,14 @@ function addDvktGroupDetailSheets(params: {
     else xml4Map.set(k, [rec]);
   }
 
+  const caseMonthMap = buildCaseMonthMap({ patients, patientDetails });
   const enrichedAll = enrichPatientDetails(patientDetails, patients).filter(d => d.loai === 'DVKT');
-  const hasMonthMatch = Boolean(monthKey && monthKey !== 'ALL' && enrichedAll.some(d => d.monthKey === monthKey));
-  const filtered = enrichedAll.filter(d => (hasMonthMatch ? d.monthKey === monthKey : true));
+  const monthFiltered =
+    monthKey && monthKey !== 'ALL'
+      ? filterByCaseMonth(enrichedAll, monthKey, caseMonthMap)
+      : enrichedAll;
+  const hasMonthMatch = Boolean(monthKey && monthKey !== 'ALL' && monthFiltered.length > 0);
+  const filtered = hasMonthMatch ? monthFiltered : enrichedAll;
 
   const groupBuckets = new Map<string, PatientDetailRevenueRow[]>();
   for (const d of filtered) {
@@ -8254,7 +8694,7 @@ function addDvktGroupDetailSheets(params: {
   const periodLabel = `${
     hasMonthMatch
       ? `THÁNG ${monthKey.split('-')[1]}/${monthKey.split('-')[0]}`
-      : 'TẤT CẢ THÁNG'
+      : 'TOÀN BỘ HỒ SƠ'
   }${groupRangeSuffix}`;
 
   const usedSheetNames = new Set<string>(wb.worksheets.map(s => s.name));

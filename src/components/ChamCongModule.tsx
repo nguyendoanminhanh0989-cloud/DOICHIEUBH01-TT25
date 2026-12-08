@@ -51,6 +51,10 @@ import {
   parseAttendanceFile,
   parseStaffDirectoryExcel,
   computeAttendanceReport,
+  buildAttendanceMatrixDays,
+  buildCaseMonthMap,
+  filterByCaseMonth,
+  collectAvailableCaseMonths,
   computeDvktReport,
   computeStaffRevenueReport,
   computeDrugReport,
@@ -190,7 +194,7 @@ export default function ChamCongModule() {
   const [drugSelectedStaff, setDrugSelectedStaff] = useState<string>('');
   const [drugSelectedGroups, setDrugSelectedGroups] = useState<string[]>([]);
   const [drugSearch, setDrugSearch] = useState<string>('');
-  const [selectedMonth, setSelectedMonth] = useState<string>('');
+  const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
   const [onlyOvertime, setOnlyOvertime] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewTab, setViewTab] = useState<ViewTab>('setup');
@@ -342,28 +346,21 @@ export default function ChamCongModule() {
       );
       setLoadedFiles(nextFiles);
 
-      const daysByMonth = new Map<string, Set<string>>();
-      for (const e of nextEvents) {
-        if (!e.monthKey) continue;
-        let s = daysByMonth.get(e.monthKey);
-        if (!s) {
-          s = new Set<string>();
-          daysByMonth.set(e.monthKey, s);
-        }
-        if (e.dateKey) s.add(e.dateKey);
+      const months = collectAvailableCaseMonths({
+        patients: nextPatients,
+        patientDetails: nextPatientDetails,
+        events: nextEvents,
+        dvktRecords: nextDvkt,
+        drugRecords: nextDrugs,
+      });
+      if (months.length > 0 && selectedMonth && selectedMonth !== 'ALL' && !months.includes(selectedMonth)) {
+        setSelectedMonth('ALL');
       }
-      const months = Array.from(daysByMonth.keys()).sort();
-      if (months.length > 0 && (!selectedMonth || !months.includes(selectedMonth))) {
-        let bestMonth = months[months.length - 1];
-        let maxDays = -1;
-        for (const m of months) {
-          const dayCount = daysByMonth.get(m)?.size || 0;
-          if (dayCount > maxDays || (dayCount === maxDays && m > bestMonth)) {
-            maxDays = dayCount;
-            bestMonth = m;
-          }
-        }
-        setSelectedMonth(bestMonth);
+      if (months.length > 0 && revenueMonthFilter && revenueMonthFilter !== 'ALL' && !months.includes(revenueMonthFilter)) {
+        setRevenueMonthFilter('ALL');
+      }
+      if (months.length > 0 && drugMonthFilter && drugMonthFilter !== 'ALL' && !months.includes(drugMonthFilter)) {
+        setDrugMonthFilter('ALL');
       }
 
       if (sourceKind === 'drug' || (incomingDrugs.length > 0 && incomingDvkt.length === 0 && viewTab === 'setup')) {
@@ -413,7 +410,9 @@ export default function ChamCongModule() {
     setPatientDetails([]);
     setXml4Records([]);
     setLoadedFiles([]);
-    setSelectedMonth('');
+    setSelectedMonth('ALL');
+    setRevenueMonthFilter('ALL');
+    setDrugMonthFilter('ALL');
     setErrorMsg('');
   };
 
@@ -502,29 +501,43 @@ export default function ChamCongModule() {
     return s;
   }, [scopedEvents]);
 
+  const caseMonthMap = useMemo(() => {
+    return buildCaseMonthMap({
+      patients: scopedPatients,
+      patientDetails: scopedPatientDetails,
+      events: scopedEvents,
+      dvktRecords: scopedDvktRecords,
+      drugRecords: scopedDrugRecords,
+    });
+  }, [scopedPatients, scopedPatientDetails, scopedEvents, scopedDvktRecords, scopedDrugRecords]);
+
   const report = useMemo(() => {
     return computeAttendanceReport(
       scopedEvents,
       officeCfg,
       staffDirectory,
       roleFilter,
-      selectedMonth || undefined,
-      includeZeroWorkStaff
+      selectedMonth && selectedMonth !== 'ALL' ? selectedMonth : undefined,
+      includeZeroWorkStaff,
+      scopedPatients
     );
-  }, [scopedEvents, officeCfg, staffDirectory, roleFilter, selectedMonth, includeZeroWorkStaff]);
+  }, [scopedEvents, officeCfg, staffDirectory, roleFilter, selectedMonth, includeZeroWorkStaff, scopedPatients]);
 
   const activeMonth = useMemo(() => {
-    if (selectedMonth && report.availableMonths.includes(selectedMonth)) return selectedMonth;
-    return report.availableMonths[report.availableMonths.length - 1] || '';
+    if (!selectedMonth || selectedMonth === 'ALL') return 'ALL';
+    if (report.availableMonths.includes(selectedMonth)) return selectedMonth;
+    return 'ALL';
   }, [selectedMonth, report.availableMonths]);
 
   const availableRevenueMonths = useMemo(() => {
-    const set = new Set<string>(report.availableMonths);
-    for (const r of scopedDvktRecords) if (r.monthKey) set.add(r.monthKey);
-    for (const r of scopedDrugRecords) if (r.monthKey) set.add(r.monthKey);
-    for (const d of scopedPatientDetails) if (d.monthKey) set.add(d.monthKey);
-    return Array.from(set).sort();
-  }, [report.availableMonths, scopedDvktRecords, scopedDrugRecords, scopedPatientDetails]);
+    return collectAvailableCaseMonths({
+      patients: scopedPatients,
+      patientDetails: scopedPatientDetails,
+      events: scopedEvents,
+      dvktRecords: scopedDvktRecords,
+      drugRecords: scopedDrugRecords,
+    });
+  }, [scopedPatients, scopedPatientDetails, scopedEvents, scopedDvktRecords, scopedDrugRecords]);
 
   const effectiveRevenueMonth = useMemo(() => {
     if (revenueMonthFilter === 'ALL') return 'ALL';
@@ -541,14 +554,13 @@ export default function ChamCongModule() {
     let tongBntt = 0;
     let tongBncct = 0;
     let totalRows = 0;
+    const useMonth = effectiveRevenueMonth !== 'ALL' ? effectiveRevenueMonth : undefined;
 
     if (scopedPatientDetails.length > 0) {
-      const hasMonthMatch =
-        effectiveRevenueMonth !== 'ALL' &&
-        scopedPatientDetails.some(d => d.monthKey === effectiveRevenueMonth);
-      const rows = scopedPatientDetails.filter(d =>
-        hasMonthMatch ? d.monthKey === effectiveRevenueMonth : true
-      );
+      const matched = useMonth
+        ? filterByCaseMonth(scopedPatientDetails, useMonth, caseMonthMap)
+        : scopedPatientDetails;
+      const rows = useMonth && matched.length > 0 ? matched : scopedPatientDetails;
       totalRows = rows.length;
       for (const d of rows) {
         if (d.maLk) maLkSet.add(d.maLk);
@@ -559,11 +571,12 @@ export default function ChamCongModule() {
         tongBncct = round2(tongBncct + d.tienBncct);
       }
     } else {
-      const useMonth = effectiveRevenueMonth !== 'ALL' ? effectiveRevenueMonth : '';
-      const dvktBs = scopedDvktRecords.filter(
-        r => r.role === 'BS_CHI_DINH' && (!useMonth || r.monthKey === useMonth)
+      const dvktBs = filterByCaseMonth(
+        scopedDvktRecords.filter(r => r.role === 'BS_CHI_DINH'),
+        useMonth,
+        caseMonthMap
       );
-      const drugs = scopedDrugRecords.filter(r => !useMonth || r.monthKey === useMonth);
+      const drugs = filterByCaseMonth(scopedDrugRecords, useMonth, caseMonthMap);
       totalRows = dvktBs.length + drugs.length;
       for (const r of dvktBs) {
         if (r.maLk) maLkSet.add(r.maLk);
@@ -583,9 +596,13 @@ export default function ChamCongModule() {
       }
     }
 
-    if (effectiveRevenueMonth === 'ALL') {
+    if (!useMonth) {
       for (const p of scopedPatients) {
         if (p.maLk) maLkSet.add(p.maLk);
+      }
+    } else {
+      for (const p of scopedPatients) {
+        if (p.maLk && caseMonthMap.get(p.maLk) === useMonth) maLkSet.add(p.maLk);
       }
     }
 
@@ -598,7 +615,7 @@ export default function ChamCongModule() {
       tongBntt,
       tongBncct,
     };
-  }, [scopedPatientDetails, scopedDvktRecords, scopedDrugRecords, scopedPatients, effectiveRevenueMonth]);
+  }, [scopedPatientDetails, scopedDvktRecords, scopedDrugRecords, scopedPatients, effectiveRevenueMonth, caseMonthMap]);
 
   const filteredDaily = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -734,23 +751,42 @@ export default function ChamCongModule() {
   };
 
   const monthDaysInfo = useMemo(() => {
-    const now = new Date();
-    if (!activeMonth) {
-      return { year: now.getFullYear(), month: now.getMonth() + 1, days: [] as Array<{ day: number; dow: number; isWeekend: boolean }> };
+    const scopedMonthEvents =
+      activeMonth === 'ALL'
+        ? scopedEvents
+        : filterByCaseMonth(scopedEvents, activeMonth, caseMonthMap);
+    const meta = buildAttendanceMatrixDays({
+      monthKey: activeMonth,
+      events: scopedMonthEvents,
+      dailyRecords: report.dailyRecords,
+      officeCfg,
+    });
+    let titleLabel = 'Tất cả ngày';
+    if (activeMonth !== 'ALL') {
+      const [yy, mm] = activeMonth.split('-');
+      titleLabel = `Hồ sơ Tháng ${mm}/${yy}`;
+    } else if (meta.singleMonthKey) {
+      const [sy, sm] = meta.singleMonthKey.split('-');
+      titleLabel = `Tháng ${sm}/${sy}`;
+    } else if (meta.days.length > 0) {
+      const firstDay = meta.days[0];
+      const lastDay = meta.days[meta.days.length - 1];
+      titleLabel = `Toàn bộ hồ sơ (${firstDay.ddMm}/${firstDay.year} – ${lastDay.ddMm}/${lastDay.year})`;
     }
-    const [y, m] = activeMonth.split('-').map(Number);
-    const count = new Date(y, m, 0).getDate();
-    const days = [];
-    for (let d = 1; d <= count; d++) {
-      const dow = new Date(y, m - 1, d).getDay();
-      days.push({ day: d, dow, isWeekend: !effectiveWorkDays.has(dow) });
-    }
-    return { year: y, month: m, days };
-  }, [activeMonth, effectiveWorkDays]);
+    return {
+      days: meta.days,
+      isMultiMonth: meta.isMultiMonth,
+      singleMonthKey: meta.singleMonthKey,
+      titleLabel,
+    };
+  }, [activeMonth, scopedEvents, report.dailyRecords, officeCfg, caseMonthMap]);
 
   const dvktBaseReport = useMemo(() => {
-    return computeDvktReport(scopedDvktRecords, staffDirectory, dvktRole, effectiveRevenueMonth);
-  }, [scopedDvktRecords, staffDirectory, dvktRole, effectiveRevenueMonth]);
+    return computeDvktReport(scopedDvktRecords, staffDirectory, dvktRole, effectiveRevenueMonth, {
+      patients: scopedPatients,
+      patientDetails: scopedPatientDetails,
+    });
+  }, [scopedDvktRecords, staffDirectory, dvktRole, effectiveRevenueMonth, scopedPatients, scopedPatientDetails]);
 
   const effectiveDvktSelectedStaff = useMemo(() => {
     if (!dvktSelectedStaff) return '';
@@ -766,6 +802,8 @@ export default function ChamCongModule() {
       groupCodes: dvktSelectedGroups.length > 0 ? dvktSelectedGroups : undefined,
       staffCode: effectiveDvktSelectedStaff || undefined,
       searchQuery: dvktSearch || undefined,
+      patients: scopedPatients,
+      patientDetails: scopedPatientDetails,
     });
   }, [
     scopedDvktRecords,
@@ -775,6 +813,8 @@ export default function ChamCongModule() {
     dvktSelectedGroups,
     effectiveDvktSelectedStaff,
     dvktSearch,
+    scopedPatients,
+    scopedPatientDetails,
   ]);
 
   const dvktGroupOptions = useMemo(() => {
@@ -969,8 +1009,10 @@ export default function ChamCongModule() {
   const staffRevenueReport = useMemo(() => {
     return computeStaffRevenueReport(scopedDvktRecords, staffDirectory, effectiveRevenueMonth, {
       drugRecords: scopedDrugRecords,
+      patients: scopedPatients,
+      patientDetails: scopedPatientDetails,
     });
-  }, [scopedDvktRecords, scopedDrugRecords, staffDirectory, effectiveRevenueMonth]);
+  }, [scopedDvktRecords, scopedDrugRecords, staffDirectory, effectiveRevenueMonth, scopedPatients, scopedPatientDetails]);
 
   const filterRevenueSection = (sec: StaffRevenueSection): StaffRevenueSection => {
     const q = revenueSearch.trim().toLowerCase();
@@ -1032,8 +1074,11 @@ export default function ChamCongModule() {
   };
 
   const drugBaseReport = useMemo(() => {
-    return computeDrugReport(scopedDrugRecords, staffDirectory, drugMonthFilter);
-  }, [scopedDrugRecords, staffDirectory, drugMonthFilter]);
+    return computeDrugReport(scopedDrugRecords, staffDirectory, drugMonthFilter, {
+      patients: scopedPatients,
+      patientDetails: scopedPatientDetails,
+    });
+  }, [scopedDrugRecords, staffDirectory, drugMonthFilter, scopedPatients, scopedPatientDetails]);
 
   const effectiveDrugSelectedStaff = useMemo(() => {
     if (!drugSelectedStaff) return '';
@@ -1048,6 +1093,8 @@ export default function ChamCongModule() {
       groupCodes: drugSelectedGroups.length > 0 ? drugSelectedGroups : undefined,
       staffCode: effectiveDrugSelectedStaff || undefined,
       searchQuery: drugSearch || undefined,
+      patients: scopedPatients,
+      patientDetails: scopedPatientDetails,
     });
   }, [
     scopedDrugRecords,
@@ -1056,6 +1103,8 @@ export default function ChamCongModule() {
     drugSelectedGroups,
     effectiveDrugSelectedStaff,
     drugSearch,
+    scopedPatients,
+    scopedPatientDetails,
   ]);
 
   const hasActiveDrugFilter =
@@ -1972,12 +2021,12 @@ export default function ChamCongModule() {
                         onChange={e => setRevenueMonthFilter(e.target.value)}
                         className="px-3 py-1.5 bg-purple-50 border border-purple-300 text-purple-900 rounded-xl text-xs font-extrabold outline-none cursor-pointer"
                       >
-                        <option value="ALL">Tất cả tháng (Toàn bộ dữ liệu import)</option>
+                        <option value="ALL">Tất cả hồ sơ (Toàn bộ dữ liệu import)</option>
                         {availableRevenueMonths.map(m => {
                           const [yy, mm] = m.split('-');
                           return (
                             <option key={m} value={m}>
-                              Tháng {mm}/{yy}
+                              Hồ sơ Tháng {mm}/{yy}
                             </option>
                           );
                         })}
@@ -2413,12 +2462,12 @@ export default function ChamCongModule() {
                       onChange={e => setRevenueMonthFilter(e.target.value)}
                       className="px-3 py-1.5 bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl text-xs font-extrabold outline-none cursor-pointer"
                     >
-                      <option value="ALL">Tất cả tháng (Toàn bộ dữ liệu import)</option>
+                      <option value="ALL">Tất cả hồ sơ (Toàn bộ dữ liệu import)</option>
                       {availableRevenueMonths.map(m => {
                         const [yy, mm] = m.split('-');
                         return (
                           <option key={m} value={m}>
-                            Tháng {mm}/{yy}
+                            Hồ sơ Tháng {mm}/{yy}
                           </option>
                         );
                       })}
@@ -2980,13 +3029,13 @@ export default function ChamCongModule() {
                       className="px-3 py-1.5 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl text-xs font-extrabold outline-none cursor-pointer"
                     >
                       <option value="ALL">
-                        Tất cả tháng ({drugBaseReport.availableMonths.length})
+                        Tất cả hồ sơ ({drugBaseReport.availableMonths.length} tháng)
                       </option>
                       {drugBaseReport.availableMonths.map(m => {
                         const [yy, mm] = m.split('-');
                         return (
                           <option key={m} value={m}>
-                            Tháng {mm}/{yy}
+                            Hồ sơ Tháng {mm}/{yy}
                           </option>
                         );
                       })}
@@ -3476,17 +3525,32 @@ export default function ChamCongModule() {
                         onChange={e => setSelectedMonth(e.target.value)}
                         className="px-3 py-1.5 bg-teal-50 border border-teal-300 text-teal-900 rounded-xl text-xs font-extrabold outline-none cursor-pointer"
                       >
+                        <option value="ALL">
+                          Tất cả hồ sơ (Toàn bộ dữ liệu import)
+                        </option>
                         {report.availableMonths.map(m => {
                           const [yy, mm] = m.split('-');
                           return (
                             <option key={m} value={m}>
-                              Tháng {mm}/{yy}
+                              Hồ sơ Tháng {mm}/{yy}
                             </option>
                           );
                         })}
                       </select>
                       {report.availableMonths.length > 1 && (
                         <div className="inline-flex flex-wrap items-center gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedMonth('ALL')}
+                            className={cn(
+                              'px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition cursor-pointer',
+                              activeMonth === 'ALL'
+                                ? 'bg-teal-600 text-white shadow-2xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            )}
+                          >
+                            Tất cả
+                          </button>
                           {report.availableMonths.map(m => {
                             const [yy, mm] = m.split('-');
                             const isActive = m === activeMonth;
@@ -3578,7 +3642,7 @@ export default function ChamCongModule() {
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
                   <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="font-extrabold text-slate-800">
-                      Bảng chấm công Tháng {String(monthDaysInfo.month).padStart(2, '0')}/{monthDaysInfo.year} — Di chuột vào ô ngày để xem chi tiết ca sáng/chiều & ghi chú ngoài giờ
+                      Bảng chấm công {monthDaysInfo.titleLabel} — Di chuột vào ô ngày để xem chi tiết ca sáng/chiều & ghi chú ngoài giờ
                     </div>
                     <div className="flex items-center gap-3 text-[11px] font-bold">
                       <span className="flex items-center gap-1">
@@ -3618,7 +3682,7 @@ export default function ChamCongModule() {
                             colSpan={monthDaysInfo.days.length}
                             className="px-2 py-1.5 border border-slate-700 text-center bg-slate-800 font-bold"
                           >
-                            Ngày trong tháng
+                            {monthDaysInfo.isMultiMonth ? 'Ngày chấm công (Đầy đủ theo hồ sơ)' : 'Ngày trong tháng'}
                           </th>
                           <th rowSpan={2} className="px-2 py-2 border border-slate-700 text-center bg-teal-800">
                             Ngày làm
@@ -3642,16 +3706,14 @@ export default function ChamCongModule() {
                         <tr className="bg-slate-800 text-white">
                           {monthDaysInfo.days.map(d => (
                             <th
-                              key={d.day}
+                              key={d.dateKey}
                               className={cn(
                                 'px-1 py-1 border border-slate-700 text-center min-w-[56px]',
                                 d.isWeekend ? 'bg-rose-900/80 text-rose-100' : 'bg-slate-800'
                               )}
                             >
-                              <div className="text-[10px] font-bold opacity-90">{DOW_LABELS[d.dow]}</div>
-                              <div className="font-black text-[11px]">
-                                {String(d.day).padStart(2, '0')}/{String(monthDaysInfo.month).padStart(2, '0')}
-                              </div>
+                              <div className="text-[10px] font-bold opacity-90">{d.dowLabel}</div>
+                              <div className="font-black text-[11px]">{d.ddMm}</div>
                             </th>
                           ))}
                         </tr>
@@ -3691,11 +3753,11 @@ export default function ChamCongModule() {
                               </span>
                             </td>
                             {monthDaysInfo.days.map(d => {
-                              const rec = st.dailyMap[d.day];
+                              const rec = st.dailyByDate[d.dateKey];
                               if (!rec) {
                                 return (
                                   <td
-                                    key={d.day}
+                                    key={d.dateKey}
                                     className={cn(
                                       'px-1 py-1.5 border-r border-slate-100 text-center text-slate-300',
                                       d.isWeekend && 'bg-slate-50'
@@ -3720,7 +3782,7 @@ export default function ChamCongModule() {
 
                               return (
                                 <td
-                                  key={d.day}
+                                  key={d.dateKey}
                                   title={tooltip}
                                   className={cn(
                                     'px-1 py-1 border-r border-slate-200 text-center leading-tight font-mono text-[10px] cursor-help',
