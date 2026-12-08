@@ -855,6 +855,8 @@ export default function ChamCongModule() {
       await exportChamCongWorkbook({
         events: scopedEvents,
         dvktRecords: [],
+        patientDetails: scopedPatientDetails,
+        patients: scopedPatients,
         staffDirectory,
         monthKey: activeMonth,
         officeCfg,
@@ -876,6 +878,7 @@ export default function ChamCongModule() {
         dvktRecords: scopedDvktRecords,
         drugRecords: scopedDrugRecords,
         patientDetails: scopedPatientDetails,
+        patients: scopedPatients,
         staffDirectory,
         monthKey: effectiveRevenueMonth,
         roleFilter: 'ALL',
@@ -929,6 +932,7 @@ export default function ChamCongModule() {
       await exportDvktReportWorkbook({
         dvktRecords: scopedDvktRecords,
         patientDetails: scopedPatientDetails,
+        patients: scopedPatients,
         staffDirectory,
         monthKey: effectiveRevenueMonth,
         roleFilter: overrideStaffCode || hasActiveDvktFilter ? dvktRole : 'ALL',
@@ -950,6 +954,7 @@ export default function ChamCongModule() {
       await exportDvktReportWorkbook({
         dvktRecords: scopedDvktRecords,
         patientDetails: scopedPatientDetails,
+        patients: scopedPatients,
         staffDirectory,
         monthKey: effectiveRevenueMonth,
         roleFilter: 'ALL',
@@ -1013,6 +1018,8 @@ export default function ChamCongModule() {
       await exportStaffRevenueWorkbook({
         dvktRecords: scopedDvktRecords,
         drugRecords: scopedDrugRecords,
+        patientDetails: scopedPatientDetails,
+        patients: scopedPatients,
         staffDirectory,
         monthKey: effectiveRevenueMonth,
         roleFilter: revenueScope,
@@ -1078,6 +1085,8 @@ export default function ChamCongModule() {
     try {
       await exportDrugReportWorkbook({
         drugRecords: scopedDrugRecords,
+        patientDetails: scopedPatientDetails,
+        patients: scopedPatients,
         staffDirectory,
         monthKey: useFilters || overrideStaffCode ? drugMonthFilter : 'ALL',
         groupCodes:
