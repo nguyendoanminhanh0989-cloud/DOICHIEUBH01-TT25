@@ -2196,7 +2196,7 @@ export function computeAttendanceReport(
       }
     }
 
-    const describeOvertimeServices = (ovS: number, ovE: number): string => {
+    const describeOvertimeServices = (ovS: number, ovE: number): string[] => {
       const svcRanges = new Map<string, { min: number; max: number }>();
       const addRange = (label: string, sMin: number, eMin: number) => {
         const cur = svcRanges.get(label);
@@ -2223,23 +2223,24 @@ export function computeAttendanceReport(
         }
       }
 
-      if (svcRanges.size === 0) return '';
+      if (svcRanges.size === 0) return [];
       return Array.from(svcRanges.entries())
         .sort((a, b) => a[1].min - b[1].min || a[1].max - b[1].max || a[0].localeCompare(b[0]))
         .map(([label, r]) =>
           r.min < r.max
             ? `${label} (${minutesToHHMM(r.min)}–${minutesToHHMM(r.max)})`
             : `${label} (${minutesToHHMM(r.min)})`
-        )
-        .join(', ');
+        );
     };
 
     for (const [ovS, ovE] of ovIntervals) {
       const rangeStr = `${minutesToHHMM(ovS)}–${minutesToHHMM(ovE)}`;
-      const svcDetail = describeOvertimeServices(ovS, ovE);
+      const svcItems = describeOvertimeServices(ovS, ovE);
       overtimeRanges.push(rangeStr);
       overtimeNotes.push(
-        `${dateShort}: ${rangeStr} (${classifyOvertimeReason(ovS, ovE)})${svcDetail ? ` — ${svcDetail}` : ''}`
+        svcItems.length > 0
+          ? `${dateShort}: ${rangeStr} (${classifyOvertimeReason(ovS, ovE)})\n${svcItems.map(s => `  - ${s}`).join('\n')}`
+          : `${dateShort}: ${rangeStr} (${classifyOvertimeReason(ovS, ovE)})`
       );
     }
 
@@ -2249,10 +2250,12 @@ export function computeAttendanceReport(
       if (!covered) {
         const tStr = minutesToHHMM(m);
         if (!overtimeRanges.includes(tStr)) {
-          const svcDetail = describeOvertimeServices(m, m);
+          const svcItems = describeOvertimeServices(m, m);
           overtimeRanges.push(tStr);
           overtimeNotes.push(
-            `${dateShort}: ${tStr} (${classifyOvertimeReason(m, m)}, 1 mốc đơn lẻ)${svcDetail ? ` — ${svcDetail}` : ''}`
+            svcItems.length > 0
+              ? `${dateShort}: ${tStr} (${classifyOvertimeReason(m, m)}, 1 mốc đơn lẻ)\n${svcItems.map(s => `  - ${s}`).join('\n')}`
+              : `${dateShort}: ${tStr} (${classifyOvertimeReason(m, m)}, 1 mốc đơn lẻ)`
           );
         }
       }

@@ -3718,7 +3718,7 @@ export default function ChamCongModule() {
                               {st.overtimeDetailsList.length > 0 ? (
                                 <div className="space-y-0.5 font-medium">
                                   {st.overtimeDetailsList.map((note, nIdx) => (
-                                    <div key={nIdx} className="leading-snug">
+                                    <div key={nIdx} className="leading-snug whitespace-pre-line">
                                       • {note}
                                     </div>
                                   ))}
@@ -3823,7 +3823,7 @@ export default function ChamCongModule() {
                                 {rec.overtimeNotes.length > 0 && (
                                   <div className="text-[11px] text-amber-900 mt-1 space-y-0.5 font-medium">
                                     {rec.overtimeNotes.map((note, nIdx) => (
-                                      <div key={nIdx} className="leading-snug">
+                                      <div key={nIdx} className="leading-snug whitespace-pre-line">
                                         • {note}
                                       </div>
                                     ))}
@@ -3897,7 +3897,7 @@ export default function ChamCongModule() {
                               {st.overtimeDetailsList.length > 0 ? (
                                 <div className="space-y-0.5 font-semibold">
                                   {st.overtimeDetailsList.map((note, nIdx) => (
-                                    <div key={nIdx} className="leading-snug">• {note}</div>
+                                    <div key={nIdx} className="leading-snug whitespace-pre-line">• {note}</div>
                                   ))}
                                 </div>
                               ) : (
