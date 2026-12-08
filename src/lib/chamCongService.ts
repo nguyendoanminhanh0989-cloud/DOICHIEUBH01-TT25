@@ -2178,10 +2178,69 @@ export function computeAttendanceReport(
       return 'Ngoài giờ HC';
     };
 
+    const getEventServiceLabel = (ev: RawAttendanceEvent): string =>
+      ev.sourceKind === 'XML2' ? 'Kê đơn thuốc' : (ev.tenDichVu || '').trim() || 'DVKT (không rõ tên)';
+
+    // Theo dõi toàn bộ khoảng thời gian (min..max) của từng DVKT trong cùng 1 hồ sơ (maLk) + vai trò
+    // để trường hợp bắt đầu trong giờ HC nhưng kết thúc ngoài giờ (VD: TH 16:45 -> KQ 17:36) vẫn hiện rõ 17:00–17:36.
+    const visitServiceSpans = new Map<string, { label: string; min: number; max: number }>();
+    for (const ev of list) {
+      const label = getEventServiceLabel(ev);
+      const spanKey = `${ev.maLk || ''}|${ev.role}|${label}`;
+      const existing = visitServiceSpans.get(spanKey);
+      if (existing) {
+        if (ev.minuteOfDay < existing.min) existing.min = ev.minuteOfDay;
+        if (ev.minuteOfDay > existing.max) existing.max = ev.minuteOfDay;
+      } else {
+        visitServiceSpans.set(spanKey, { label, min: ev.minuteOfDay, max: ev.minuteOfDay });
+      }
+    }
+
+    const describeOvertimeServices = (ovS: number, ovE: number): string => {
+      const svcRanges = new Map<string, { min: number; max: number }>();
+      const addRange = (label: string, sMin: number, eMin: number) => {
+        const cur = svcRanges.get(label);
+        if (cur) {
+          if (sMin < cur.min) cur.min = sMin;
+          if (eMin > cur.max) cur.max = eMin;
+        } else {
+          svcRanges.set(label, { min: sMin, max: eMin });
+        }
+      };
+
+      for (const ev of list) {
+        if (ev.minuteOfDay >= ovS && ev.minuteOfDay <= ovE) {
+          addRange(getEventServiceLabel(ev), ev.minuteOfDay, ev.minuteOfDay);
+        }
+      }
+      for (const sp of visitServiceSpans.values()) {
+        if (sp.max > sp.min && sp.max >= ovS && sp.min <= ovE) {
+          const clippedS = Math.max(ovS, sp.min);
+          const clippedE = Math.min(ovE, sp.max);
+          if (clippedE >= clippedS) {
+            addRange(sp.label, clippedS, clippedE);
+          }
+        }
+      }
+
+      if (svcRanges.size === 0) return '';
+      return Array.from(svcRanges.entries())
+        .sort((a, b) => a[1].min - b[1].min || a[1].max - b[1].max || a[0].localeCompare(b[0]))
+        .map(([label, r]) =>
+          r.min < r.max
+            ? `${label} (${minutesToHHMM(r.min)}–${minutesToHHMM(r.max)})`
+            : `${label} (${minutesToHHMM(r.min)})`
+        )
+        .join(', ');
+    };
+
     for (const [ovS, ovE] of ovIntervals) {
       const rangeStr = `${minutesToHHMM(ovS)}–${minutesToHHMM(ovE)}`;
+      const svcDetail = describeOvertimeServices(ovS, ovE);
       overtimeRanges.push(rangeStr);
-      overtimeNotes.push(`${dateShort}: ${rangeStr} (${classifyOvertimeReason(ovS, ovE)})`);
+      overtimeNotes.push(
+        `${dateShort}: ${rangeStr} (${classifyOvertimeReason(ovS, ovE)})${svcDetail ? ` — ${svcDetail}` : ''}`
+      );
     }
 
     // Xử lý mốc đơn lẻ nằm ngoài giờ HC nhưng đoạn có độ dài 0p (chưa thuộc bất kỳ ovInterval nào)
@@ -2190,8 +2249,11 @@ export function computeAttendanceReport(
       if (!covered) {
         const tStr = minutesToHHMM(m);
         if (!overtimeRanges.includes(tStr)) {
+          const svcDetail = describeOvertimeServices(m, m);
           overtimeRanges.push(tStr);
-          overtimeNotes.push(`${dateShort}: ${tStr} (${classifyOvertimeReason(m, m)}, 1 mốc đơn lẻ)`);
+          overtimeNotes.push(
+            `${dateShort}: ${tStr} (${classifyOvertimeReason(m, m)}, 1 mốc đơn lẻ)${svcDetail ? ` — ${svcDetail}` : ''}`
+          );
         }
       }
     }
@@ -3633,6 +3695,17 @@ export function buildChamCongWorkbook(params: {
     right: { style: 'thin', color: { argb: 'CBD5E1' } },
   };
 
+  const formatExcelOvertimeCell = (notes: string[]): string => {
+    const text = notes.join('\n');
+    return text.length > 32000 ? `${text.slice(0, 32000)}...(rút gọn)` : text;
+  };
+  const calcWrappedLineCount = (text: string, charsPerLine: number): number => {
+    if (!text) return 1;
+    return text
+      .split('\n')
+      .reduce((sum, line) => sum + Math.max(1, Math.ceil((line.length || 1) / charsPerLine)), 0);
+  };
+
   // Helper: Tạo 1 sheet ma trận chấm công theo tháng
   const addMonthlyMatrixSheet = (
     sheetName: string,
@@ -3659,7 +3732,7 @@ export function buildChamCongWorkbook(params: {
       'Ngày có NG',
       'Giờ trong HC',
       'Giờ ngoài HC',
-      'Chi tiết ngoài giờ (Ngày • Từ giờ–Đến giờ)',
+      'Chi tiết ngoài giờ (Ngày • Giờ • Tên DVKT)',
     ];
     const totalCols = fixedHeaders.length + daysInMonth + tailHeaders.length;
 
@@ -3720,8 +3793,8 @@ export function buildChamCongWorkbook(params: {
     summaries.forEach((st, idx) => {
       const rIdx = 5 + idx;
       const row = ws.getRow(rIdx);
-      const ovDetailsText = st.overtimeDetailsList.join('; ');
-      row.height = Math.max(38, 14 + Math.ceil((ovDetailsText.length || 1) / 36) * 14);
+      const ovDetailsText = formatExcelOvertimeCell(st.overtimeDetailsList);
+      row.height = Math.min(409, Math.max(38, 12 + calcWrappedLineCount(ovDetailsText, 56) * 14));
 
       const baseVals = [
         idx + 1,
@@ -3787,7 +3860,7 @@ export function buildChamCongWorkbook(params: {
         st.overtimeDays,
         roundHours(st.inOfficeMinutes),
         roundHours(st.overtimeMinutes),
-        st.overtimeDetailsList.join('; '),
+        ovDetailsText,
       ];
       tailVals.forEach((v, tIdx) => {
         const col = fixedHeaders.length + daysInMonth + 1 + tIdx;
@@ -3817,7 +3890,7 @@ export function buildChamCongWorkbook(params: {
 
     [5, 20, 12, 24, 20, 20].forEach((w, i) => (ws.getColumn(i + 1).width = w));
     for (let d = 1; d <= daysInMonth; d++) ws.getColumn(fixedHeaders.length + d).width = 10;
-    [12, 10, 10, 12, 12, 38].forEach((w, t) => (ws.getColumn(fixedHeaders.length + daysInMonth + 1 + t).width = w));
+    [12, 10, 10, 12, 12, 60].forEach((w, t) => (ws.getColumn(fixedHeaders.length + daysInMonth + 1 + t).width = w));
   };
 
   // Helper: Tạo sheet chi tiết theo ngày (dùng cho cả Sheet Ngoài giờ & Sheet Chi tiết tất cả)
@@ -3854,7 +3927,7 @@ export function buildChamCongWorkbook(params: {
       'Giờ trong HC',
       'Giờ ngoài HC',
       'Phân loại',
-      'Chi tiết ngoài giờ (Ngày • Từ giờ–Đến giờ)',
+      'Chi tiết ngoài giờ (Ngày • Giờ • Tên DVKT)',
     ];
 
     ws.mergeCells(1, 1, 1, headers.length);
@@ -3879,8 +3952,8 @@ export function buildChamCongWorkbook(params: {
     records.forEach((rec, idx) => {
       const [y, m, d] = rec.dateKey.split('-');
       const row = ws.getRow(4 + idx);
-      const ovNotesText = rec.overtimeNotes.join('; ');
-      row.height = Math.max(22, 10 + Math.ceil((ovNotesText.length || 1) / 34) * 13);
+      const ovNotesText = formatExcelOvertimeCell(rec.overtimeNotes);
+      row.height = Math.min(409, Math.max(22, 10 + calcWrappedLineCount(ovNotesText, 56) * 14));
       const vals = [
         idx + 1,
         `${d}/${m}/${y}`,
@@ -3903,7 +3976,7 @@ export function buildChamCongWorkbook(params: {
         roundHours(rec.inOfficeMinutes),
         roundHours(rec.overtimeMinutes),
         rec.statusLabel,
-        rec.overtimeNotes.join('; '),
+        ovNotesText,
       ];
       vals.forEach((v, i) => {
         const c = row.getCell(i + 1);
@@ -3932,7 +4005,7 @@ export function buildChamCongWorkbook(params: {
       });
     });
 
-    const widths = [5, 12, 6, 20, 12, 24, 20, 22, 10, 9, 9, 15, 15, 8, 8, 8, 8, 11, 12, 12, 18, 38];
+    const widths = [5, 12, 6, 20, 12, 24, 20, 22, 10, 9, 9, 15, 15, 8, 8, 8, 8, 11, 12, 12, 18, 60];
     widths.forEach((w, i) => (ws.getColumn(i + 1).width = w));
   };
 
@@ -4008,7 +4081,7 @@ export function buildChamCongWorkbook(params: {
     'Lượt TH',
     'Lượt KQ',
     'Danh sách ngày làm việc',
-    'Chi tiết ngoài giờ (Ngày • Từ giờ–Đến giờ)',
+    'Chi tiết ngoài giờ (Ngày • Giờ • Tên DVKT)',
   ];
 
   ws6.mergeCells(1, 1, 1, headers6.length);
@@ -4033,8 +4106,11 @@ export function buildChamCongWorkbook(params: {
   repAll.staffSummaries.forEach((st, idx) => {
     const row = ws6.getRow(4 + idx);
     const workText = st.workDatesList.join(', ');
-    const ovText = st.overtimeDetailsList.join('; ');
-    row.height = Math.max(24, 10 + Math.ceil(Math.max(workText.length / 26, ovText.length / 36, 1)) * 13);
+    const ovText = formatExcelOvertimeCell(st.overtimeDetailsList);
+    row.height = Math.min(
+      409,
+      Math.max(24, 10 + Math.max(calcWrappedLineCount(workText, 26), calcWrappedLineCount(ovText, 56), 1) * 14)
+    );
     const vals = [
       idx + 1,
       st.staffCode,
@@ -4057,7 +4133,7 @@ export function buildChamCongWorkbook(params: {
       st.thCount,
       st.kqCount,
       st.workDatesList.join(', '),
-      st.overtimeDetailsList.join('; '),
+      ovText,
     ];
     vals.forEach((v, i) => {
       const c = row.getCell(i + 1);
@@ -4076,7 +4152,7 @@ export function buildChamCongWorkbook(params: {
     });
   });
 
-  const widths6 = [5, 20, 12, 24, 20, 14, 22, 10, 11, 11, 11, 10, 10, 10, 12, 12, 12, 9, 9, 9, 28, 42];
+  const widths6 = [5, 20, 12, 24, 20, 14, 22, 10, 11, 11, 11, 10, 10, 10, 12, 12, 12, 9, 9, 9, 28, 60];
   widths6.forEach((w, i) => (ws6.getColumn(i + 1).width = w));
 
   // SHEET 7: DANH SÁCH NHÂN VIÊN ĐÃ IMPORT (nếu có)
@@ -4426,6 +4502,17 @@ export function buildDvktReportWorkbook(params: {
     right: { style: 'thin', color: { argb: 'CBD5E1' } },
   };
 
+  const formatExcelOvertimeCell = (notes: string[]): string => {
+    const text = notes.join('\n');
+    return text.length > 32000 ? `${text.slice(0, 32000)}...(rút gọn)` : text;
+  };
+  const calcWrappedLineCount = (text: string, charsPerLine: number): number => {
+    if (!text) return 1;
+    return text
+      .split('\n')
+      .reduce((sum, line) => sum + Math.max(1, Math.ceil((line.length || 1) / charsPerLine)), 0);
+  };
+
   const filterOpts = { groupCodes, staffCode, searchQuery };
   const filterParts: string[] = [];
   if (groupCodes && groupCodes.length > 0) {
@@ -4643,6 +4730,17 @@ export function buildStaffRevenueWorkbook(params: {
     left: { style: 'thin', color: { argb: 'CBD5E1' } },
     bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
     right: { style: 'thin', color: { argb: 'CBD5E1' } },
+  };
+
+  const formatExcelOvertimeCell = (notes: string[]): string => {
+    const text = notes.join('\n');
+    return text.length > 32000 ? `${text.slice(0, 32000)}...(rút gọn)` : text;
+  };
+  const calcWrappedLineCount = (text: string, charsPerLine: number): number => {
+    if (!text) return 1;
+    return text
+      .split('\n')
+      .reduce((sum, line) => sum + Math.max(1, Math.ceil((line.length || 1) / charsPerLine)), 0);
   };
 
   const revenueReport = computeStaffRevenueReport(
@@ -6176,6 +6274,17 @@ export function buildDrugReportWorkbook(params: {
     right: { style: 'thin', color: { argb: 'CBD5E1' } },
   };
 
+  const formatExcelOvertimeCell = (notes: string[]): string => {
+    const text = notes.join('\n');
+    return text.length > 32000 ? `${text.slice(0, 32000)}...(rút gọn)` : text;
+  };
+  const calcWrappedLineCount = (text: string, charsPerLine: number): number => {
+    if (!text) return 1;
+    return text
+      .split('\n')
+      .reduce((sum, line) => sum + Math.max(1, Math.ceil((line.length || 1) / charsPerLine)), 0);
+  };
+
   const report = computeDrugReport(drugRecords, staffDirectory, monthKey || undefined, {
     groupCodes,
     staffCode,
@@ -7596,6 +7705,17 @@ export function buildPatientDetailRevenueWorkbook(params: {
     right: { style: 'thin', color: { argb: 'CBD5E1' } },
   };
 
+  const formatExcelOvertimeCell = (notes: string[]): string => {
+    const text = notes.join('\n');
+    return text.length > 32000 ? `${text.slice(0, 32000)}...(rút gọn)` : text;
+  };
+  const calcWrappedLineCount = (text: string, charsPerLine: number): number => {
+    if (!text) return 1;
+    return text
+      .split('\n')
+      .reduce((sum, line) => sum + Math.max(1, Math.ceil((line.length || 1) / charsPerLine)), 0);
+  };
+
   addPatientDetailRevenueSheet(
     wb,
     '1_ChiTiet_DoanhThu_BN',
@@ -8224,6 +8344,17 @@ export function buildDvktGroupDetailWorkbook(params: {
     left: { style: 'thin', color: { argb: 'CBD5E1' } },
     bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
     right: { style: 'thin', color: { argb: 'CBD5E1' } },
+  };
+
+  const formatExcelOvertimeCell = (notes: string[]): string => {
+    const text = notes.join('\n');
+    return text.length > 32000 ? `${text.slice(0, 32000)}...(rút gọn)` : text;
+  };
+  const calcWrappedLineCount = (text: string, charsPerLine: number): number => {
+    if (!text) return 1;
+    return text
+      .split('\n')
+      .reduce((sum, line) => sum + Math.max(1, Math.ceil((line.length || 1) / charsPerLine)), 0);
   };
 
   const { hasMonthMatch } = addDvktGroupDetailSheets({

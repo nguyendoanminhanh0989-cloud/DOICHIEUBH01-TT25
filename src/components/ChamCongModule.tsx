@@ -3612,8 +3612,8 @@ export default function ChamCongModule() {
                           <th className="px-2 py-2 border border-slate-700 text-center bg-teal-800">Ngày NG</th>
                           <th className="px-2 py-2 border border-slate-700 text-center bg-teal-800">Giờ HC</th>
                           <th className="px-2 py-2 border border-slate-700 text-center bg-teal-800">Giờ NG</th>
-                          <th className="px-2.5 py-2 border border-slate-700 text-left bg-amber-800 min-w-[230px]">
-                            Chi tiết ngoài giờ (Ngày • Từ–Đến)
+                          <th className="px-2.5 py-2 border border-slate-700 text-left bg-amber-800 min-w-[300px]">
+                            Chi tiết ngoài giờ (Ngày • Giờ • Tên DVKT)
                           </th>
                         </tr>
                       </thead>
@@ -3714,11 +3714,11 @@ export default function ChamCongModule() {
                             <td className="px-2 py-2 border-l border-slate-200 text-center font-bold text-rose-700 bg-teal-50/40">
                               {roundHours(st.overtimeMinutes).toFixed(2)}
                             </td>
-                            <td className="px-2.5 py-2 border-l border-slate-200 text-[10.5px] text-amber-900 bg-amber-50/30">
+                            <td className="px-2.5 py-2 border-l border-slate-200 text-[10.5px] text-amber-900 bg-amber-50/30 min-w-[300px] max-w-[460px]">
                               {st.overtimeDetailsList.length > 0 ? (
                                 <div className="space-y-0.5 font-medium">
                                   {st.overtimeDetailsList.map((note, nIdx) => (
-                                    <div key={nIdx} className="whitespace-nowrap">
+                                    <div key={nIdx} className="leading-snug">
                                       • {note}
                                     </div>
                                   ))}
@@ -3754,7 +3754,7 @@ export default function ChamCongModule() {
                           <th className="px-2 py-2.5 text-center">YL / TH / KQ</th>
                           <th className="px-2 py-2.5 text-center">Giờ HC</th>
                           <th className="px-2 py-2.5 text-center">Giờ NG</th>
-                          <th className="px-3 py-2.5">Phân loại & Ghi chú ngoài giờ</th>
+                          <th className="px-3 py-2.5 min-w-[280px]">Phân loại &amp; Chi tiết ngoài giờ (Giờ • Tên DVKT)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
@@ -3821,8 +3821,12 @@ export default function ChamCongModule() {
                                   {rec.statusLabel}
                                 </span>
                                 {rec.overtimeNotes.length > 0 && (
-                                  <div className="text-[11px] text-amber-800 mt-0.5">
-                                    {rec.overtimeNotes.join(' • ')}
+                                  <div className="text-[11px] text-amber-900 mt-1 space-y-0.5 font-medium">
+                                    {rec.overtimeNotes.map((note, nIdx) => (
+                                      <div key={nIdx} className="leading-snug">
+                                        • {note}
+                                      </div>
+                                    ))}
                                   </div>
                                 )}
                               </td>
@@ -3854,7 +3858,7 @@ export default function ChamCongModule() {
                           <th className="px-2.5 py-2.5 text-center">Tổng giờ HC</th>
                           <th className="px-2.5 py-2.5 text-center">Tổng giờ NG</th>
                           <th className="px-3 py-2.5">Các ngày làm việc</th>
-                          <th className="px-3 py-2.5 bg-amber-800">Chi tiết ngoài giờ (Ngày • Từ giờ–Đến giờ)</th>
+                          <th className="px-3 py-2.5 bg-amber-800 min-w-[280px]">Chi tiết ngoài giờ (Ngày • Giờ • Tên DVKT)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
@@ -3889,11 +3893,11 @@ export default function ChamCongModule() {
                             <td className="px-3 py-2 text-[11px] text-slate-600 max-w-xs">
                               {st.workDatesList.length > 0 ? st.workDatesList.join(', ') : '—'}
                             </td>
-                            <td className="px-3 py-2 text-[11px] text-amber-900 bg-amber-50/30 max-w-sm">
+                            <td className="px-3 py-2 text-[11px] text-amber-900 bg-amber-50/30 min-w-[280px] max-w-md">
                               {st.overtimeDetailsList.length > 0 ? (
                                 <div className="space-y-0.5 font-semibold">
                                   {st.overtimeDetailsList.map((note, nIdx) => (
-                                    <div key={nIdx}>• {note}</div>
+                                    <div key={nIdx} className="leading-snug">• {note}</div>
                                   ))}
                                 </div>
                               ) : (
