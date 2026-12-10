@@ -2070,7 +2070,7 @@ export default function App() {
               href="/HUONG_DAN_SU_DUNG_6_PHAN.txt"
               download="HUONG_DAN_SU_DUNG_6_PHAN.txt"
               className="px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-all cursor-pointer whitespace-nowrap"
-              title="Tải file Hướng dẫn sử dụng chi tiết 6 phần (File Note .txt nhẹ)"
+              title="Tải file Hướng dẫn sử dụng chi tiết đầy đủ 7 phần (File Note .txt)"
             >
               <Download className="w-3.5 h-3.5" />
               <span>HDSD (.txt)</span>
@@ -2318,10 +2318,10 @@ export default function App() {
                 href="/HUONG_DAN_SU_DUNG_6_PHAN.txt"
                 download="HUONG_DAN_SU_DUNG_6_PHAN.txt"
                 className="text-emerald-300 hover:text-emerald-200 font-bold underline underline-offset-2 flex items-center gap-1 cursor-pointer"
-                title="Tải file Hướng dẫn sử dụng chi tiết 6 phần (File Note .txt nhẹ)"
+                title="Tải file Hướng dẫn sử dụng chi tiết đầy đủ 7 phần (File Note .txt)"
               >
                 <Download className="w-3.5 h-3.5" />
-                Tải HDSD 6 phần (.txt)
+                Tải HDSD đầy đủ (.txt)
               </a>
               <span className="text-white/30">|</span>
               <button
