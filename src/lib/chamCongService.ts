@@ -4965,6 +4965,7 @@ export function buildChamCongWorkbook(params: {
       patientDetails,
       patients,
       monthKey: effectiveRevMonth,
+      filterOpts: { officeCfg },
       realTime,
       thinBorder,
       prefixWithSheetIndex: true,
@@ -9119,6 +9120,15 @@ export type MachineConflictType =
   | 'DIFF_PATIENT_OVERLAP'
   | 'SAME_PATIENT_OVERLAP';
 
+export type MachineLabScope = 'ALL' | 'EXCLUDE_LAB' | 'ONLY_LAB';
+
+export type MachineCapacityModality = 'XQUANG' | 'SIEUAM' | 'OTHER';
+
+const MACHINE_QUOTA_8H: Record<'XQUANG' | 'SIEUAM', number> = {
+  XQUANG: 58,
+  SIEUAM: 48,
+};
+
 export interface MachineUsageDetailRow {
   maMay: string;
   maLk: string;
@@ -9141,6 +9151,7 @@ export interface MachineUsageDetailRow {
   endFormatted: string;
   startTimeOnly: string;
   endTimeOnly: string;
+  startMinuteOfDay: number;
   startEpochMin: number;
   endEpochMin: number;
   durationMinutes: number;
@@ -9162,6 +9173,7 @@ export interface MachineSummaryRow {
   maNhom: string;
   tenNhom: string;
   mainGroupName: string;
+  capacityModality: MachineCapacityModality;
   activeDays: number;
   patientCount: number;
   usageCount: number;
@@ -9171,6 +9183,9 @@ export interface MachineSummaryRow {
   avgMinutesPerUse: number;
   conflictDiffPatientCount: number;
   conflictSamePatientCount: number;
+  conflictSamePatientCases: number;
+  capacityExceedCases: number;
+  capacityExceedDays: number;
   tongTienBv: number;
   tongTienBh: number;
   tienBhtt: number;
@@ -9207,6 +9222,7 @@ export interface MachineDailySummaryRow {
   maMay: string;
   maNhom: string;
   tenNhom: string;
+  capacityModality: MachineCapacityModality;
   patientCount: number;
   usageCount: number;
   totalQuantity: number;
@@ -9215,6 +9231,12 @@ export interface MachineDailySummaryRow {
   rawTotalMinutes: number;
   actualActiveMinutes: number;
   conflictDiffPatientCount: number;
+  inOfficeCases: number;
+  inOfficeQuota: number;
+  overtimeCases: number;
+  overtimeWorkMinutes: number;
+  overtimeQuota: number;
+  capacityExceedCases: number;
   tongTienBv: number;
   tongTienBh: number;
   tienBhtt: number;
@@ -9229,6 +9251,7 @@ export interface MachineMonthlySummaryRow {
   maMay: string;
   maNhom: string;
   tenNhom: string;
+  capacityModality: MachineCapacityModality;
   activeDays: number;
   patientCount: number;
   usageCount: number;
@@ -9236,6 +9259,7 @@ export interface MachineMonthlySummaryRow {
   rawTotalMinutes: number;
   actualActiveMinutes: number;
   conflictDiffPatientCount: number;
+  capacityExceedCases: number;
   tongTienBv: number;
   tongTienBh: number;
   tienBhtt: number;
@@ -9259,6 +9283,8 @@ export interface MachineCapacityReportResult {
     actualActiveMinutes: number;
     conflictDiffPatientCount: number;
     conflictSamePatientCount: number;
+    conflictSamePatientCases: number;
+    capacityExceedCases: number;
     tongTienBv: number;
     tongTienBh: number;
     tienBhtt: number;
@@ -9272,6 +9298,7 @@ function parseDateTimeToEpochInfo(raw?: string): {
   monthKey: string;
   timeStr: string;
   formatted: string;
+  minuteOfDay: number;
   epochMin: number;
 } | null {
   const parsed = parseXml3DateTime(raw);
@@ -9285,6 +9312,7 @@ function parseDateTimeToEpochInfo(raw?: string): {
     monthKey: parsed.monthKey,
     timeStr: parsed.timeStr,
     formatted: `${dd}/${mm}/${y} ${parsed.timeStr}`,
+    minuteOfDay: parsed.minuteOfDay,
     epochMin,
   };
 }
@@ -9308,6 +9336,71 @@ function mergeEpochIntervalsMinutes(intervals: Array<[number, number]>): number 
   }
   total += curE - curS;
   return total;
+}
+
+function isLabGroupCode(maNhom: string): boolean {
+  return normalizeDvktGroupCode(maNhom) === '1';
+}
+
+function detectMachineModality(
+  maMay: string,
+  maNhom: string,
+  serviceNames: Iterable<string>
+): MachineCapacityModality {
+  const code = String(maMay || '').trim().toUpperCase();
+  if (/^(XQ|XQUANG|DR|CR)\b|^XQ\./.test(code)) return 'XQUANG';
+  if (/^(SA|SIEUAM|US)\b|^SA\./.test(code)) return 'SIEUAM';
+  const normGrp = normalizeDvktGroupCode(maNhom);
+  if (normGrp === '2' || normGrp.split(',').some(g => g.trim() === '2')) {
+    for (const rawName of serviceNames) {
+      const low = String(rawName || '').toLowerCase();
+      if (low.includes('x-quang') || low.includes('x quang') || low.includes('xquang')) return 'XQUANG';
+      if (low.includes('siêu âm') || low.includes('sieu am')) return 'SIEUAM';
+    }
+  }
+  return 'OTHER';
+}
+
+function getOfficeMinutesForDay(dayOfWeek: number, cfg: OfficeHoursConfig): number {
+  const dayMode = getEffectiveDayShiftMode(dayOfWeek, cfg);
+  if (dayMode === 'OFF_DAY') return 0;
+  const mStart = parseHHMMToMinutes(cfg.morningStart, 420);
+  const mEnd = parseHHMMToMinutes(cfg.morningEnd, 690);
+  const aStart = parseHHMMToMinutes(cfg.afternoonStart, 810);
+  const aEnd = parseHHMMToMinutes(cfg.afternoonEnd, 1020);
+  if (dayMode === 'MORNING_ONLY') return Math.max(0, mEnd - mStart);
+  if (dayMode === 'AFTERNOON_ONLY') return Math.max(0, aEnd - aStart);
+  return Math.max(0, mEnd - mStart) + Math.max(0, aEnd - aStart);
+}
+
+function computeClusteredOvertimeMinutes(intervals: Array<[number, number]>, maxGapMin = 30): number {
+  const valid = intervals
+    .filter(([s, e]) => s > 0 && e >= s)
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (valid.length === 0) return 0;
+  let total = 0;
+  let [curS, curE] = valid[0];
+  for (let i = 1; i < valid.length; i++) {
+    const [s, e] = valid[i];
+    if (s <= curE + maxGapMin) {
+      if (e > curE) curE = e;
+    } else {
+      total += Math.max(1, curE - curS);
+      curS = s;
+      curE = e;
+    }
+  }
+  total += Math.max(1, curE - curS);
+  return total;
+}
+
+function compareGroupCode(a: string, b: string): number {
+  const firstA = String(a || '').split(',')[0].trim();
+  const firstB = String(b || '').split(',')[0].trim();
+  const na = firstA ? Number(firstA) : Number.MAX_SAFE_INTEGER;
+  const nb = firstB ? Number(firstB) : Number.MAX_SAFE_INTEGER;
+  if (!Number.isNaN(na) && !Number.isNaN(nb) && na !== nb) return na - nb;
+  return firstA.localeCompare(firstB);
 }
 
 function formatDistinctGroups(groupMap: Map<string, string>): { maNhom: string; tenNhom: string } {
@@ -9348,8 +9441,11 @@ export function computeMachineCapacityReport(
     machineCode?: string;
     onlyConflicts?: boolean;
     searchQuery?: string;
+    labScope?: MachineLabScope;
+    officeCfg?: OfficeHoursConfig;
   }
 ): MachineCapacityReportResult {
+  const effectiveOfficeCfg = options?.officeCfg || DEFAULT_OFFICE_HOURS;
   const enrichedAll = enrichPatientDetails(patientDetails, patients).filter(
     d => d.loai === 'DVKT' && Boolean((d.maMay || '').trim())
   );
@@ -9359,7 +9455,14 @@ export function computeMachineCapacityReport(
     patientDetails: enrichedAll,
   });
   const useMonth = monthFilter && monthFilter !== 'ALL' ? monthFilter : undefined;
-  const scoped = filterByCaseMonth(enrichedAll, useMonth, caseMonthMap);
+  const monthScoped = filterByCaseMonth(enrichedAll, useMonth, caseMonthMap);
+  const labScope: MachineLabScope = options?.labScope || 'ALL';
+  const scoped = monthScoped.filter(d => {
+    const isLab = isLabGroupCode(d.maNhom);
+    if (labScope === 'EXCLUDE_LAB') return !isLab;
+    if (labScope === 'ONLY_LAB') return isLab;
+    return true;
+  });
 
   const rawDetails: MachineUsageDetailRow[] = scoped.map(d => {
     const maMay = String(d.maMay || '').trim();
@@ -9400,6 +9503,7 @@ export function computeMachineCapacityReport(
       endFormatted: endInfo?.formatted || d.ngayKqRaw || '',
       startTimeOnly: startInfo?.timeStr || '',
       endTimeOnly: endInfo?.timeStr || '',
+      startMinuteOfDay: startInfo?.minuteOfDay ?? -1,
       startEpochMin,
       endEpochMin,
       durationMinutes,
@@ -9483,8 +9587,8 @@ export function computeMachineCapacityReport(
             hasDiffOverlap[j] = true;
           }
           const tag = isEqual ? 'TRÙNG GIỜ (= nhau)' : `CHỒNG CHÉO ${ovMin}p`;
-          diffNotes[i].push(`${tag} với ${peerLabel(b)}`);
-          diffNotes[j].push(`${tag} với ${peerLabel(a)}`);
+          diffNotes[i].push(`- ${tag} với ${peerLabel(b)}`);
+          diffNotes[j].push(`- ${tag} với ${peerLabel(a)}`);
         } else {
           const spanB =
             b.startTimeOnly && b.endTimeOnly && b.startTimeOnly !== b.endTimeOnly
@@ -9494,8 +9598,8 @@ export function computeMachineCapacityReport(
             a.startTimeOnly && a.endTimeOnly && a.startTimeOnly !== a.endTimeOnly
               ? `${a.startTimeOnly}–${a.endTimeOnly}`
               : a.startTimeOnly;
-          sameNotes[i].push(`${b.tenDichVu} (${spanB})`);
-          sameNotes[j].push(`${a.tenDichVu} (${spanA})`);
+          sameNotes[i].push(`- Cùng HS chạy đồng thời: ${b.tenDichVu} (${spanB})`);
+          sameNotes[j].push(`- Cùng HS chạy đồng thời: ${a.tenDichVu} (${spanA})`);
         }
       }
     }
@@ -9508,16 +9612,16 @@ export function computeMachineCapacityReport(
           ? 'TRÙNG GIỜ (Khác BN)'
           : 'CHỒNG CHÉO GIỜ (Khác BN)';
         r.conflictPeerCount = diffNotes[i].length;
-        const shown = diffNotes[i].slice(0, 3);
-        const extra = diffNotes[i].length > 3 ? ` (+${diffNotes[i].length - 3} lượt khác)` : '';
-        r.conflictNote = shown.join(' | ') + extra;
+        const shown = diffNotes[i].slice(0, 6);
+        const extra = diffNotes[i].length > 6 ? `\n- (+${diffNotes[i].length - 6} lượt khác)` : '';
+        r.conflictNote = shown.join('\n') + extra;
       } else if (sameNotes[i].length > 0) {
         r.conflictType = 'SAME_PATIENT_OVERLAP';
-        r.conflictLabel = 'Chạy đồng thời (Cùng BN)';
+        r.conflictLabel = 'Đồng thời (Cùng HS)';
         r.conflictPeerCount = sameNotes[i].length;
-        const shown = sameNotes[i].slice(0, 3);
-        const extra = sameNotes[i].length > 3 ? ` (+${sameNotes[i].length - 3} DVKT)` : '';
-        r.conflictNote = `Cùng 1 BN chạy đồng thời: ${shown.join('; ')}${extra}`;
+        const shown = sameNotes[i].slice(0, 6);
+        const extra = sameNotes[i].length > 6 ? `\n- (+${sameNotes[i].length - 6} DVKT khác)` : '';
+        r.conflictNote = shown.join('\n') + extra;
       }
     }
   }
@@ -9567,6 +9671,7 @@ export function computeMachineCapacityReport(
     })
     .sort(
       (a, b) =>
+        compareGroupCode(a.maNhom, b.maNhom) ||
         a.maMay.localeCompare(b.maMay) ||
         a.startEpochMin - b.startEpochMin ||
         a.endEpochMin - b.endEpochMin ||
@@ -9588,12 +9693,13 @@ export function computeMachineCapacityReport(
       rawTotalMinutes: number;
       conflictDiffPatientCount: number;
       conflictSamePatientCount: number;
+      samePatientCases: Set<string>;
       tongTienBv: number;
       tongTienBh: number;
       tienBhtt: number;
       tienBntt: number;
       tienBncct: number;
-      conflictDays: Set<string>;
+      conflictDayCounts: Map<string, number>;
     }
   >();
 
@@ -9629,6 +9735,7 @@ export function computeMachineCapacityReport(
       dowLabel: string;
       maMay: string;
       groups: Map<string, string>;
+      serviceNames: Set<string>;
       patients: Set<string>;
       intervals: Array<[number, number]>;
       usageCount: number;
@@ -9639,6 +9746,9 @@ export function computeMachineCapacityReport(
       latestTime: string;
       rawTotalMinutes: number;
       conflictDiffPatientCount: number;
+      inOfficeCases: number;
+      overtimeCases: number;
+      overtimeIntervals: Array<[number, number]>;
       tongTienBv: number;
       tongTienBh: number;
       tienBhtt: number;
@@ -9671,6 +9781,7 @@ export function computeMachineCapacityReport(
   >();
 
   const allPatientsSet = new Set<string>();
+  const allSamePatientCases = new Set<string>();
 
   for (const r of detailRows) {
     const mKey = r.maMay.toUpperCase();
@@ -9679,6 +9790,7 @@ export function computeMachineCapacityReport(
     const isDiffConflict =
       r.conflictType === 'DIFF_PATIENT_EQUAL' || r.conflictType === 'DIFF_PATIENT_OVERLAP';
     const isSameConflict = r.conflictType === 'SAME_PATIENT_OVERLAP';
+    if (isSameConflict && patKey) allSamePatientCases.add(patKey);
 
     // Machine summary
     let ms = machineAgg.get(mKey);
@@ -9695,12 +9807,13 @@ export function computeMachineCapacityReport(
         rawTotalMinutes: 0,
         conflictDiffPatientCount: 0,
         conflictSamePatientCount: 0,
+        samePatientCases: new Set(),
         tongTienBv: 0,
         tongTienBh: 0,
         tienBhtt: 0,
         tienBntt: 0,
         tienBncct: 0,
-        conflictDays: new Set(),
+        conflictDayCounts: new Map(),
       };
       machineAgg.set(mKey, ms);
     }
@@ -9714,9 +9827,13 @@ export function computeMachineCapacityReport(
     ms.rawTotalMinutes += r.durationMinutes;
     if (isDiffConflict) {
       ms.conflictDiffPatientCount++;
-      if (r.dateKey) ms.conflictDays.add(formatYmdToVnDate(r.dateKey));
+      const dk = r.dateKey || 'KHONG_NGAY';
+      ms.conflictDayCounts.set(dk, (ms.conflictDayCounts.get(dk) || 0) + 1);
     }
-    if (isSameConflict) ms.conflictSamePatientCount++;
+    if (isSameConflict) {
+      ms.conflictSamePatientCount++;
+      if (patKey) ms.samePatientCases.add(patKey);
+    }
     ms.tongTienBv = roundMoney2(ms.tongTienBv + r.thanhTienBv);
     ms.tongTienBh = roundMoney2(ms.tongTienBh + r.thanhTienBh);
     ms.tienBhtt = roundMoney2(ms.tienBhtt + r.tienBhtt);
@@ -9770,6 +9887,7 @@ export function computeMachineCapacityReport(
         dowLabel: r.dayOfWeekLabel,
         maMay: r.maMay,
         groups: new Map(),
+        serviceNames: new Set(),
         patients: new Set(),
         intervals: [],
         usageCount: 0,
@@ -9780,6 +9898,9 @@ export function computeMachineCapacityReport(
         latestTime: '',
         rawTotalMinutes: 0,
         conflictDiffPatientCount: 0,
+        inOfficeCases: 0,
+        overtimeCases: 0,
+        overtimeIntervals: [],
         tongTienBv: 0,
         tongTienBh: 0,
         tienBhtt: 0,
@@ -9790,7 +9911,23 @@ export function computeMachineCapacityReport(
       dailyAgg.set(dKey, dy);
     }
     dy.groups.set(r.maNhom || r.tenNhom, r.tenNhom);
+    if (r.tenDichVu) dy.serviceNames.add(r.tenDichVu);
     if (patKey) dy.patients.add(patKey);
+    const caseQty = r.soLuong > 0 ? r.soLuong : 1;
+    if (r.dateKey && /^\d{4}-\d{2}-\d{2}$/.test(r.dateKey) && r.startMinuteOfDay >= 0) {
+      const dow = getDayOfWeek(r.dateKey);
+      const dayIntervals = getOfficeIntervalsForDay(dow, effectiveOfficeCfg);
+      if (dayIntervals.some(([s, e]) => r.startMinuteOfDay >= s && r.startMinuteOfDay < e)) {
+        dy.inOfficeCases = roundMoney2(dy.inOfficeCases + caseQty);
+      } else {
+        dy.overtimeCases = roundMoney2(dy.overtimeCases + caseQty);
+        if (r.startEpochMin > 0) {
+          dy.overtimeIntervals.push([r.startEpochMin, Math.max(r.startEpochMin, r.endEpochMin)]);
+        }
+      }
+    } else {
+      dy.inOfficeCases = roundMoney2(dy.inOfficeCases + caseQty);
+    }
     if (r.startEpochMin > 0) {
       dy.intervals.push([r.startEpochMin, r.endEpochMin]);
       if (r.startEpochMin < dy.earliestMin) {
@@ -9807,9 +9944,9 @@ export function computeMachineCapacityReport(
     dy.rawTotalMinutes += r.durationMinutes;
     if (isDiffConflict) {
       dy.conflictDiffPatientCount++;
-      if (dy.conflictSamples.length < 3) {
+      if (dy.conflictSamples.length < 12) {
         dy.conflictSamples.push(
-          `${r.hoTen || r.maLk} (${r.startTimeOnly}–${r.endTimeOnly})`
+          `- ${r.hoTen || r.maLk} (${r.startTimeOnly}–${r.endTimeOnly})`
         );
       }
     }
@@ -9857,6 +9994,114 @@ export function computeMachineCapacityReport(
     mo.tienBncct = roundMoney2(mo.tienBncct + r.tienBncct);
   }
 
+  const dailySummaries: MachineDailySummaryRow[] = Array.from(dailyAgg.values())
+    .map(dy => {
+      const grp = formatDistinctGroups(dy.groups);
+      const modality = detectMachineModality(dy.maMay, grp.maNhom, dy.serviceNames);
+      let inOfficeQuota = 0;
+      let overtimeWorkMinutes = 0;
+      let overtimeQuota = 0;
+      let capacityExceedCases = 0;
+      if (modality === 'XQUANG' || modality === 'SIEUAM') {
+        const baseQuota8h = MACHINE_QUOTA_8H[modality];
+        const officeMins =
+          dy.dateKey && /^\d{4}-\d{2}-\d{2}$/.test(dy.dateKey)
+            ? getOfficeMinutesForDay(getDayOfWeek(dy.dateKey), effectiveOfficeCfg)
+            : 480;
+        inOfficeQuota = Math.round((officeMins / 480) * baseQuota8h);
+        overtimeWorkMinutes = computeClusteredOvertimeMinutes(dy.overtimeIntervals, 30);
+        overtimeQuota =
+          dy.overtimeCases > 0 ? Math.max(1, Math.round((overtimeWorkMinutes / 480) * baseQuota8h)) : 0;
+        const inOfficeExceed = Math.max(0, roundMoney2(dy.inOfficeCases - inOfficeQuota));
+        const overtimeExceed = Math.max(0, roundMoney2(dy.overtimeCases - overtimeQuota));
+        capacityExceedCases = roundMoney2(inOfficeExceed + overtimeExceed);
+      }
+      const noteParts: string[] = [];
+      if (capacityExceedCases > 0) {
+        const quotaLabel = modality === 'XQUANG' ? 'X-quang 58 ca/8h' : 'Siêu âm 48 ca/8h';
+        const otPart =
+          dy.overtimeCases > 0
+            ? ` • NG ${dy.overtimeCases}/${overtimeQuota} ca (${overtimeWorkMinutes}p)`
+            : '';
+        noteParts.push(
+          `- VƯỢT CÔNG SUẤT (${quotaLabel}): HC ${dy.inOfficeCases}/${inOfficeQuota} ca${otPart} -> Vượt ${capacityExceedCases} ca`
+        );
+      }
+      if (dy.conflictDiffPatientCount > 0) {
+        noteParts.push(...dy.conflictSamples);
+        if (dy.conflictDiffPatientCount > dy.conflictSamples.length) {
+          noteParts.push(`- (+${dy.conflictDiffPatientCount - dy.conflictSamples.length} lượt trùng/chồng khác)`);
+        }
+      }
+      return {
+        dateKey: dy.dateKey,
+        dateVn: dy.dateKey ? formatYmdToVnDate(dy.dateKey) : '(Chưa rõ ngày)',
+        dowLabel: dy.dowLabel,
+        maMay: dy.maMay,
+        maNhom: grp.maNhom,
+        tenNhom: grp.tenNhom,
+        capacityModality: modality,
+        patientCount: dy.patients.size,
+        usageCount: dy.usageCount,
+        totalQuantity: dy.totalQuantity,
+        earliestTime: dy.earliestTime,
+        latestTime: dy.latestTime,
+        rawTotalMinutes: dy.rawTotalMinutes,
+        actualActiveMinutes: mergeEpochIntervalsMinutes(dy.intervals),
+        conflictDiffPatientCount: dy.conflictDiffPatientCount,
+        inOfficeCases: dy.inOfficeCases,
+        inOfficeQuota,
+        overtimeCases: dy.overtimeCases,
+        overtimeWorkMinutes,
+        overtimeQuota,
+        capacityExceedCases,
+        tongTienBv: dy.tongTienBv,
+        tongTienBh: dy.tongTienBh,
+        tienBhtt: dy.tienBhtt,
+        tienBntt: dy.tienBntt,
+        tienBncct: dy.tienBncct,
+        conflictNote: noteParts.join('\n'),
+      };
+    })
+    .sort(
+      (a, b) =>
+        compareGroupCode(a.maNhom, b.maNhom) ||
+        a.dateKey.localeCompare(b.dateKey) ||
+        a.maMay.localeCompare(b.maMay)
+    );
+
+  const exceedByMachine = new Map<
+    string,
+    { modality: MachineCapacityModality; totalExceed: number; days: MachineDailySummaryRow[] }
+  >();
+  const exceedByMonthMachine = new Map<string, { modality: MachineCapacityModality; totalExceed: number }>();
+  for (const dy of dailySummaries) {
+    const mk = dy.maMay.toUpperCase();
+    const curM = exceedByMachine.get(mk) || {
+      modality: dy.capacityModality,
+      totalExceed: 0,
+      days: [],
+    };
+    if (curM.modality === 'OTHER' && dy.capacityModality !== 'OTHER') curM.modality = dy.capacityModality;
+    if (dy.capacityExceedCases > 0) {
+      curM.totalExceed = roundMoney2(curM.totalExceed + dy.capacityExceedCases);
+      curM.days.push(dy);
+    }
+    exceedByMachine.set(mk, curM);
+
+    const monthKeyOfDay = dy.dateKey ? dy.dateKey.slice(0, 7) : '';
+    const mmk = `${monthKeyOfDay || 'KHONG_THANG'}|${mk}`;
+    const curMM = exceedByMonthMachine.get(mmk) || {
+      modality: dy.capacityModality,
+      totalExceed: 0,
+    };
+    if (curMM.modality === 'OTHER' && dy.capacityModality !== 'OTHER') curMM.modality = dy.capacityModality;
+    if (dy.capacityExceedCases > 0) {
+      curMM.totalExceed = roundMoney2(curMM.totalExceed + dy.capacityExceedCases);
+    }
+    exceedByMonthMachine.set(mmk, curMM);
+  }
+
   const machineSummaries: MachineSummaryRow[] = Array.from(machineAgg.values())
     .map(ms => {
       let mainGroupName = '';
@@ -9868,19 +10113,52 @@ export function computeMachineCapacityReport(
         }
       }
       const actualActiveMinutes = mergeEpochIntervalsMinutes(ms.intervals);
-      const conflictDaysArr = Array.from(ms.conflictDays).sort();
-      const warningNote =
-        ms.conflictDiffPatientCount > 0
-          ? `CẢNH BÁO: ${ms.conflictDiffPatientCount} lượt trùng/chồng giờ khác BN (${conflictDaysArr.slice(0, 5).join(', ')}${conflictDaysArr.length > 5 ? '...' : ''})`
-          : ms.conflictSamePatientCount > 0
-          ? `Ghi chú: ${ms.conflictSamePatientCount} lượt chạy đồng thời trên cùng 1 BN`
-          : 'Bình thường';
+      const dayEntries = Array.from(ms.conflictDayCounts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+      const exceedInfo = exceedByMachine.get(ms.maMay.toUpperCase()) || {
+        modality: 'OTHER' as MachineCapacityModality,
+        totalExceed: 0,
+        days: [],
+      };
+      const noteLines: string[] = [];
+      if (exceedInfo.totalExceed > 0) {
+        const quotaLabel = exceedInfo.modality === 'XQUANG' ? 'X-quang 58 ca/8h HC' : 'Siêu âm 48 ca/8h HC';
+        noteLines.push(
+          `- VƯỢT CÔNG SUẤT (${quotaLabel}): Tổng vượt ${exceedInfo.totalExceed} ca (${exceedInfo.days.length} ngày):`
+        );
+        for (const d of exceedInfo.days.slice(0, 10)) {
+          const otTxt =
+            d.overtimeCases > 0 ? `, NG ${d.overtimeCases}/${d.overtimeQuota} ca (${d.overtimeWorkMinutes}p)` : '';
+          noteLines.push(`- Ngày ${d.dateVn}: HC ${d.inOfficeCases}/${d.inOfficeQuota} ca${otTxt} -> Vượt ${d.capacityExceedCases} ca`);
+        }
+        if (exceedInfo.days.length > 10) {
+          noteLines.push(`- ... và ${exceedInfo.days.length - 10} ngày vượt khác`);
+        }
+      }
+      if (ms.conflictDiffPatientCount > 0) {
+        noteLines.push(
+          `- CẢNH BÁO: ${ms.conflictDiffPatientCount} lượt trùng/chồng giờ khác BN (${dayEntries.length} ngày):`
+        );
+        for (const [dk, cnt] of dayEntries.slice(0, 10)) {
+          const dayLabel = dk === 'KHONG_NGAY' ? 'Chưa rõ ngày' : formatYmdToVnDate(dk);
+          noteLines.push(`- Ngày ${dayLabel}: ${cnt} lượt`);
+        }
+        if (dayEntries.length > 10) {
+          noteLines.push(`- ... và ${dayEntries.length - 10} ngày khác`);
+        }
+      }
+      if (ms.conflictSamePatientCount > 0) {
+        noteLines.push(
+          `- Đồng thời cùng HS: ${ms.conflictSamePatientCount} lượt / ${ms.samePatientCases.size} hồ sơ (mỗi HS >=2 DVKT cùng thời điểm)`
+        );
+      }
+      const warningNote = noteLines.length > 0 ? noteLines.join('\n') : 'Bình thường';
       const grp = formatDistinctGroups(ms.groups);
       return {
         maMay: ms.maMay,
         maNhom: grp.maNhom,
         tenNhom: grp.tenNhom || mainGroupName,
         mainGroupName,
+        capacityModality: exceedInfo.modality,
         activeDays: ms.days.size,
         patientCount: ms.patients.size,
         usageCount: ms.usageCount,
@@ -9890,6 +10168,9 @@ export function computeMachineCapacityReport(
         avgMinutesPerUse: ms.usageCount > 0 ? Math.round((ms.rawTotalMinutes / ms.usageCount) * 10) / 10 : 0,
         conflictDiffPatientCount: ms.conflictDiffPatientCount,
         conflictSamePatientCount: ms.conflictSamePatientCount,
+        conflictSamePatientCases: ms.samePatientCases.size,
+        capacityExceedCases: exceedInfo.totalExceed,
+        capacityExceedDays: exceedInfo.days.length,
         tongTienBv: ms.tongTienBv,
         tongTienBh: ms.tongTienBh,
         tienBhtt: ms.tienBhtt,
@@ -9898,7 +10179,13 @@ export function computeMachineCapacityReport(
         warningNote,
       };
     })
-    .sort((a, b) => b.tongTienBv - a.tongTienBv || b.usageCount - a.usageCount || a.maMay.localeCompare(b.maMay));
+    .sort(
+      (a, b) =>
+        compareGroupCode(a.maNhom, b.maNhom) ||
+        b.tongTienBv - a.tongTienBv ||
+        b.usageCount - a.usageCount ||
+        a.maMay.localeCompare(b.maMay)
+    );
 
   const dvktSummaries: MachineDvktSummaryRow[] = Array.from(dvktAgg.values())
     .map(dv => ({
@@ -9921,49 +10208,29 @@ export function computeMachineCapacityReport(
       tienBntt: dv.tienBntt,
       tienBncct: dv.tienBncct,
     }))
-    .sort((a, b) => a.maMay.localeCompare(b.maMay) || b.tongTienBv - a.tongTienBv || b.usageCount - a.usageCount);
-
-  const dailySummaries: MachineDailySummaryRow[] = Array.from(dailyAgg.values())
-    .map(dy => {
-      const grp = formatDistinctGroups(dy.groups);
-      return {
-        dateKey: dy.dateKey,
-        dateVn: dy.dateKey ? formatYmdToVnDate(dy.dateKey) : '(Chưa rõ ngày)',
-        dowLabel: dy.dowLabel,
-        maMay: dy.maMay,
-        maNhom: grp.maNhom,
-        tenNhom: grp.tenNhom,
-        patientCount: dy.patients.size,
-        usageCount: dy.usageCount,
-        totalQuantity: dy.totalQuantity,
-        earliestTime: dy.earliestTime,
-        latestTime: dy.latestTime,
-        rawTotalMinutes: dy.rawTotalMinutes,
-        actualActiveMinutes: mergeEpochIntervalsMinutes(dy.intervals),
-        conflictDiffPatientCount: dy.conflictDiffPatientCount,
-        tongTienBv: dy.tongTienBv,
-        tongTienBh: dy.tongTienBh,
-        tienBhtt: dy.tienBhtt,
-        tienBntt: dy.tienBntt,
-        tienBncct: dy.tienBncct,
-        conflictNote:
-          dy.conflictDiffPatientCount > 0
-            ? `${dy.conflictDiffPatientCount} lượt trùng/chồng giờ: ${dy.conflictSamples.join('; ')}`
-            : '',
-      };
-    })
-    .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.maMay.localeCompare(b.maMay));
+    .sort(
+      (a, b) =>
+        compareGroupCode(a.maNhom, b.maNhom) ||
+        a.maMay.localeCompare(b.maMay) ||
+        b.tongTienBv - a.tongTienBv ||
+        b.usageCount - a.usageCount
+    );
 
   const monthlySummaries: MachineMonthlySummaryRow[] = Array.from(monthlyAgg.values())
     .map(mo => {
       const [yy, mm] = mo.monthKey ? mo.monthKey.split('-') : ['', ''];
       const grp = formatDistinctGroups(mo.groups);
+      const exMM = exceedByMonthMachine.get(`${mo.monthKey || 'KHONG_THANG'}|${mo.maMay.toUpperCase()}`) || {
+        modality: 'OTHER' as MachineCapacityModality,
+        totalExceed: 0,
+      };
       return {
         monthKey: mo.monthKey,
         monthLabel: yy && mm ? `Tháng ${mm}/${yy}` : '(Chưa rõ tháng)',
         maMay: mo.maMay,
         maNhom: grp.maNhom,
         tenNhom: grp.tenNhom,
+        capacityModality: exMM.modality,
         activeDays: mo.days.size,
         patientCount: mo.patients.size,
         usageCount: mo.usageCount,
@@ -9971,6 +10238,7 @@ export function computeMachineCapacityReport(
         rawTotalMinutes: mo.rawTotalMinutes,
         actualActiveMinutes: mergeEpochIntervalsMinutes(mo.intervals),
         conflictDiffPatientCount: mo.conflictDiffPatientCount,
+        capacityExceedCases: exMM.totalExceed,
         tongTienBv: mo.tongTienBv,
         tongTienBh: mo.tongTienBh,
         tienBhtt: mo.tienBhtt,
@@ -9978,7 +10246,13 @@ export function computeMachineCapacityReport(
         tienBncct: mo.tienBncct,
       };
     })
-    .sort((a, b) => a.monthKey.localeCompare(b.monthKey) || b.tongTienBv - a.tongTienBv || a.maMay.localeCompare(b.maMay));
+    .sort(
+      (a, b) =>
+        compareGroupCode(a.maNhom, b.maNhom) ||
+        a.monthKey.localeCompare(b.monthKey) ||
+        b.tongTienBv - a.tongTienBv ||
+        a.maMay.localeCompare(b.maMay)
+    );
 
   const grandTotals = {
     totalMachines: machineSummaries.length,
@@ -9991,6 +10265,8 @@ export function computeMachineCapacityReport(
       r => r.conflictType === 'DIFF_PATIENT_EQUAL' || r.conflictType === 'DIFF_PATIENT_OVERLAP'
     ).length,
     conflictSamePatientCount: detailRows.filter(r => r.conflictType === 'SAME_PATIENT_OVERLAP').length,
+    conflictSamePatientCases: allSamePatientCases.size,
+    capacityExceedCases: roundMoney2(machineSummaries.reduce((s, m) => s + m.capacityExceedCases, 0)),
     tongTienBv: roundMoney2(detailRows.reduce((s, r) => s + r.thanhTienBv, 0)),
     tongTienBh: roundMoney2(detailRows.reduce((s, r) => s + r.thanhTienBh, 0)),
     tienBhtt: roundMoney2(detailRows.reduce((s, r) => s + r.tienBhtt, 0)),
@@ -10014,11 +10290,17 @@ function addMachineCapacitySheets(params: {
   patientDetails: PatientDetailRevenueRow[];
   patients?: PatientXml1Info[];
   monthKey?: string;
-  filterOpts?: { machineCode?: string; onlyConflicts?: boolean; searchQuery?: string };
+  filterOpts?: {
+    machineCode?: string;
+    onlyConflicts?: boolean;
+    searchQuery?: string;
+    labScope?: MachineLabScope;
+    officeCfg?: OfficeHoursConfig;
+  };
   realTime: ReturnType<typeof formatRealDateTime>;
   thinBorder: Partial<ExcelJS.Borders>;
   prefixWithSheetIndex?: boolean;
-}): { report: MachineCapacityReportResult; hasMonthMatch: boolean } {
+}): { report: MachineCapacityReportResult; labReport: MachineCapacityReportResult; hasMonthMatch: boolean } {
   const {
     wb,
     patientDetails,
@@ -10030,9 +10312,25 @@ function addMachineCapacitySheets(params: {
     prefixWithSheetIndex = false,
   } = params;
 
-  const report = computeMachineCapacityReport(patientDetails, patients, monthKey || undefined, filterOpts);
-  const hasMonthMatch = Boolean(monthKey && monthKey !== 'ALL' && report.detailRows.length > 0);
-  const maLkSet = new Set(report.detailRows.map(r => r.maLk).filter(Boolean));
+  const explicitScope = filterOpts?.labScope;
+  const mainReport = computeMachineCapacityReport(patientDetails, patients, monthKey || undefined, {
+    ...filterOpts,
+    labScope: explicitScope || 'EXCLUDE_LAB',
+  });
+  const labReport =
+    explicitScope === 'ONLY_LAB'
+      ? mainReport
+      : computeMachineCapacityReport(patientDetails, patients, monthKey || undefined, {
+          ...filterOpts,
+          labScope: 'ONLY_LAB',
+        });
+
+  const hasMonthMatch = Boolean(
+    monthKey && monthKey !== 'ALL' && (mainReport.detailRows.length > 0 || labReport.detailRows.length > 0)
+  );
+  const maLkSet = new Set<string>();
+  for (const r of mainReport.detailRows) if (r.maLk) maLkSet.add(r.maLk);
+  for (const r of labReport.detailRows) if (r.maLk) maLkSet.add(r.maLk);
   const rangeSuffix = formatAdmissionDischargeRangeLabel({
     patients,
     patientDetails: patientDetails.filter(d => d.loai === 'DVKT' && Boolean((d.maMay || '').trim())),
@@ -10070,9 +10368,15 @@ function addMachineCapacitySheets(params: {
     ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: headers.length } };
   };
 
-  // SHEET 1: TỔNG HỢP CÔNG SUẤT & DOANH THU TỪNG MÁY (TOÀN THỜI GIAN XML)
-  {
-    const ws = wb.addWorksheet(makeName(prefixWithSheetIndex ? 'CongSuat_May' : '1_CongSuat_DoanhThu_May'), {
+  const renderMachineSummarySheet = (opts: {
+    sheetName: string;
+    title: string;
+    bgHex: string;
+    targetReport: MachineCapacityReportResult;
+    isLabSheet: boolean;
+  }) => {
+    const { sheetName, title, bgHex, targetReport, isLabSheet } = opts;
+    const ws = wb.addWorksheet(sheetName, {
       pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
       views: [{ state: 'frozen', ySplit: 3 }],
     });
@@ -10089,7 +10393,8 @@ function addMachineCapacitySheets(params: {
       'TG chạy thực gộp trùng (giờ)',
       'TB phút / lượt',
       'Lượt trùng/chồng giờ (Khác BN)',
-      'Lượt đồng thời (Cùng BN)',
+      'Lượt đồng thời (Cùng HS)',
+      'Vượt công suất (ca)',
       'Tổng tiền BV',
       'Tổng tiền BH',
       'Tiền BH thanh toán (T_BHTT)',
@@ -10097,11 +10402,16 @@ function addMachineCapacitySheets(params: {
       'Tiền BN cùng chi trả (T_BNCCT)',
       'Ghi chú cảnh báo',
     ];
-    setupHeader(ws, `BÁO CÁO CÔNG SUẤT & DOANH THU TỪNG MÁY — ${periodLabel}`, headers, '0F766E');
+    setupHeader(ws, title, headers, bgHex);
 
-    report.machineSummaries.forEach((m, idx) => {
+    targetReport.machineSummaries.forEach((m, idx) => {
       const row = ws.getRow(4 + idx);
-      row.height = 22;
+      const displayNote =
+        isLabSheet && (m.conflictDiffPatientCount > 0 || m.conflictSamePatientCount > 0)
+          ? `${m.warningNote}\n- Lưu ý: Máy XN chạy mẫu hàng loạt nên có thể trùng giờ thực hiện`
+          : m.warningNote;
+      const noteLineCount = Math.max(1, (displayNote || '').split('\n').length);
+      row.height = Math.max(22, noteLineCount * 15 + 8);
       const vals = [
         idx + 1,
         m.maMay,
@@ -10116,12 +10426,13 @@ function addMachineCapacitySheets(params: {
         m.avgMinutesPerUse,
         m.conflictDiffPatientCount,
         m.conflictSamePatientCount,
+        m.capacityExceedCases,
         m.tongTienBv,
         m.tongTienBh,
         m.tienBhtt,
         m.tienBntt,
         m.tienBncct,
-        m.warningNote,
+        displayNote,
       ];
       vals.forEach((v, i) => {
         const c = row.getCell(i + 1);
@@ -10129,60 +10440,82 @@ function addMachineCapacitySheets(params: {
         c.font = { name: 'Times New Roman', size: 10, bold: i === 1 };
         c.border = thinBorder;
         c.alignment = {
-          horizontal: [1, 3, 18].includes(i) ? 'left' : [13, 14, 15, 16, 17].includes(i) ? 'right' : 'center',
+          horizontal: [1, 3, 19].includes(i) ? 'left' : [14, 15, 16, 17, 18].includes(i) ? 'right' : 'center',
           vertical: 'middle',
-          wrapText: i === 1 || i === 3 || i === 18,
+          wrapText: i === 1 || i === 3 || i === 19,
         };
         if (i === 9) c.numFmt = '0.00';
         if (i === 10) c.numFmt = '0.0';
-        if ([13, 14, 15, 16, 17].includes(i)) c.numFmt = moneyFmt;
-        if ((i === 11 || i === 18) && m.conflictDiffPatientCount > 0) {
+        if ([14, 15, 16, 17, 18].includes(i)) c.numFmt = moneyFmt;
+        const isConflictCol = i === 11 && m.conflictDiffPatientCount > 0;
+        const isCapCol = i === 13 && m.capacityExceedCases > 0;
+        const isNoteCol = i === 19 && (m.conflictDiffPatientCount > 0 || m.capacityExceedCases > 0);
+        if (isCapCol) {
           c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FEE2E2' } };
           c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: '991B1B' } };
+        } else if (isConflictCol || isNoteCol) {
+          const useAmber = isLabSheet && m.capacityExceedCases === 0;
+          c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: useAmber ? 'FEF3C7' : 'FEE2E2' } };
+          c.font = {
+            name: 'Times New Roman',
+            size: 10,
+            bold: !useAmber || i === 11,
+            color: { argb: useAmber ? '92400E' : '991B1B' },
+          };
         }
       });
     });
 
-    const totRowIdx = 4 + report.machineSummaries.length;
+    const totRowIdx = 4 + targetReport.machineSummaries.length;
     const totRow = ws.getRow(totRowIdx);
     totRow.height = 24;
+    const totSummaryParts: string[] = [];
+    if (targetReport.grandTotals.conflictDiffPatientCount > 0) {
+      totSummaryParts.push(
+        isLabSheet
+          ? `${targetReport.grandTotals.conflictDiffPatientCount} lượt XN cùng khung giờ (chạy mẻ/hàng loạt)`
+          : `${targetReport.grandTotals.conflictDiffPatientCount} lượt trùng/chồng giờ khác BN`
+      );
+    }
+    if (targetReport.grandTotals.capacityExceedCases > 0) {
+      totSummaryParts.push(`Vượt công suất ${targetReport.grandTotals.capacityExceedCases} ca`);
+    }
     const totVals = [
       '',
-      `TỔNG CỘNG (${report.grandTotals.totalMachines} máy)`,
+      `TỔNG CỘNG (${targetReport.grandTotals.totalMachines} máy)`,
       '',
       '',
       '',
-      report.grandTotals.totalPatients,
-      report.grandTotals.totalUsages,
-      report.grandTotals.totalQuantity,
-      report.grandTotals.rawTotalMinutes,
-      roundHours(report.grandTotals.actualActiveMinutes),
-      report.grandTotals.totalUsages > 0
-        ? Math.round((report.grandTotals.rawTotalMinutes / report.grandTotals.totalUsages) * 10) / 10
+      targetReport.grandTotals.totalPatients,
+      targetReport.grandTotals.totalUsages,
+      targetReport.grandTotals.totalQuantity,
+      targetReport.grandTotals.rawTotalMinutes,
+      roundHours(targetReport.grandTotals.actualActiveMinutes),
+      targetReport.grandTotals.totalUsages > 0
+        ? Math.round((targetReport.grandTotals.rawTotalMinutes / targetReport.grandTotals.totalUsages) * 10) / 10
         : 0,
-      report.grandTotals.conflictDiffPatientCount,
-      report.grandTotals.conflictSamePatientCount,
-      report.grandTotals.tongTienBv,
-      report.grandTotals.tongTienBh,
-      report.grandTotals.tienBhtt,
-      report.grandTotals.tienBntt,
-      report.grandTotals.tienBncct,
-      report.grandTotals.conflictDiffPatientCount > 0
-        ? `Phát hiện ${report.grandTotals.conflictDiffPatientCount} lượt trùng/chồng giờ khác BN`
-        : 'Không có trùng giờ khác BN',
+      targetReport.grandTotals.conflictDiffPatientCount,
+      targetReport.grandTotals.conflictSamePatientCount,
+      targetReport.grandTotals.capacityExceedCases,
+      targetReport.grandTotals.tongTienBv,
+      targetReport.grandTotals.tongTienBh,
+      targetReport.grandTotals.tienBhtt,
+      targetReport.grandTotals.tienBntt,
+      targetReport.grandTotals.tienBncct,
+      totSummaryParts.length > 0 ? totSummaryParts.join(' • ') : 'Không có cảnh báo',
     ];
     totVals.forEach((v, i) => {
       const c = totRow.getCell(i + 1);
       c.value = v;
       c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
-      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '0F766E' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
       c.border = thinBorder;
       c.alignment = {
-        horizontal: [1, 18].includes(i) ? 'left' : [13, 14, 15, 16, 17].includes(i) ? 'right' : 'center',
+        horizontal: [1, 19].includes(i) ? 'left' : [14, 15, 16, 17, 18].includes(i) ? 'right' : 'center',
         vertical: 'middle',
       };
       if (i === 9) c.numFmt = '0.00';
-      if ([13, 14, 15, 16, 17].includes(i)) c.numFmt = moneyFmt;
+      if ([14, 15, 16, 17, 18].includes(i)) c.numFmt = moneyFmt;
     });
 
     const fRow = totRowIdx + 2;
@@ -10191,10 +10524,22 @@ function addMachineCapacitySheets(params: {
     ws.getCell(fRow, headers.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
     ws.getCell(fRow, headers.length - 4).alignment = { horizontal: 'center' };
 
-    [5, 34, 10, 22, 11, 11, 12, 12, 14, 15, 11, 14, 13, 15, 15, 15, 15, 15, 42].forEach(
+    [5, 34, 10, 22, 11, 11, 12, 12, 14, 15, 11, 14, 13, 14, 15, 15, 15, 15, 15, 48].forEach(
       (w, i) => (ws.getColumn(i + 1).width = w)
     );
-  }
+  };
+
+  // SHEET 1: TỔNG HỢP CÔNG SUẤT & DOANH THU TỪNG MÁY (KHÔNG GỒM XÉT NGHIỆM NẾU KHÔNG CHỌN ONLY_LAB)
+  renderMachineSummarySheet({
+    sheetName: makeName(prefixWithSheetIndex ? 'CongSuat_May' : '1_CongSuat_DoanhThu_May'),
+    title:
+      explicitScope === 'ONLY_LAB'
+        ? `BÁO CÁO CÔNG SUẤT & DOANH THU MÁY XÉT NGHIỆM (NHÓM 1) — ${periodLabel}`
+        : `BÁO CÁO CÔNG SUẤT & DOANH THU TỪNG MÁY — ${periodLabel}`,
+    bgHex: explicitScope === 'ONLY_LAB' ? '0E7490' : '0F766E',
+    targetReport: mainReport,
+    isLabSheet: explicitScope === 'ONLY_LAB',
+  });
 
   // SHEET 2: THỜI GIAN DÙNG MÁY & DOANH THU TRÊN TỪNG DVKT
   {
@@ -10225,7 +10570,7 @@ function addMachineCapacitySheets(params: {
     ];
     setupHeader(ws, `THỜI GIAN DÙNG MÁY & DOANH THU TRÊN TỪNG DVKT — ${periodLabel}`, headers, '1E40AF');
 
-    report.dvktSummaries.forEach((dv, idx) => {
+    mainReport.dvktSummaries.forEach((dv, idx) => {
       const row = ws.getRow(4 + idx);
       row.height = 22;
       const vals = [
@@ -10295,18 +10640,20 @@ function addMachineCapacitySheets(params: {
       'Tổng TG cộng dồn (phút)',
       'TG chạy thực (giờ)',
       'Trùng/chồng giờ (Khác BN)',
+      'Vượt công suất (ca)',
       'Tổng tiền BV',
       'Tổng tiền BH',
       'T_BHTT',
       'T_BNTT',
       'T_BNCCT',
-      'Ghi chú trùng / chồng giờ',
+      'Ghi chú trùng giờ / vượt công suất',
     ];
     setupHeader(ws, `SỐ LƯỢNG & THỜI GIAN DÙNG TỪNG MÁY THEO NGÀY — ${periodLabel}`, headers, '0369A1');
 
-    report.dailySummaries.forEach((dy, idx) => {
+    mainReport.dailySummaries.forEach((dy, idx) => {
       const row = ws.getRow(4 + idx);
-      row.height = dy.conflictDiffPatientCount > 0 ? 28 : 21;
+      const noteLineCount = dy.conflictNote ? dy.conflictNote.split('\n').length : 1;
+      row.height = Math.max(22, noteLineCount * 15 + 8);
       const vals = [
         idx + 1,
         dy.dateVn,
@@ -10322,6 +10669,7 @@ function addMachineCapacitySheets(params: {
         dy.rawTotalMinutes,
         roundHours(dy.actualActiveMinutes),
         dy.conflictDiffPatientCount,
+        dy.capacityExceedCases,
         dy.tongTienBv,
         dy.tongTienBh,
         dy.tienBhtt,
@@ -10335,20 +10683,24 @@ function addMachineCapacitySheets(params: {
         c.font = { name: 'Times New Roman', size: 10, bold: i === 1 || i === 3 };
         c.border = thinBorder;
         c.alignment = {
-          horizontal: [3, 5, 19].includes(i) ? 'left' : [14, 15, 16, 17, 18].includes(i) ? 'right' : 'center',
+          horizontal: [3, 5, 20].includes(i) ? 'left' : [15, 16, 17, 18, 19].includes(i) ? 'right' : 'center',
           vertical: 'middle',
-          wrapText: i === 3 || i === 5 || i === 19,
+          wrapText: i === 3 || i === 5 || i === 20,
         };
         if (i === 12) c.numFmt = '0.00';
-        if ([14, 15, 16, 17, 18].includes(i)) c.numFmt = moneyFmt;
-        if ((i === 13 || i === 19) && dy.conflictDiffPatientCount > 0) {
+        if ([15, 16, 17, 18, 19].includes(i)) c.numFmt = moneyFmt;
+        if (
+          (i === 13 && dy.conflictDiffPatientCount > 0) ||
+          (i === 14 && dy.capacityExceedCases > 0) ||
+          (i === 20 && (dy.conflictDiffPatientCount > 0 || dy.capacityExceedCases > 0))
+        ) {
           c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FEE2E2' } };
           c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: '991B1B' } };
         }
       });
     });
 
-    [5, 13, 6, 32, 10, 20, 10, 11, 10, 12, 12, 14, 14, 14, 15, 15, 15, 15, 15, 42].forEach(
+    [5, 13, 6, 32, 10, 20, 10, 11, 10, 12, 12, 14, 14, 14, 14, 15, 15, 15, 15, 15, 48].forEach(
       (w, i) => (ws.getColumn(i + 1).width = w)
     );
   }
@@ -10372,6 +10724,7 @@ function addMachineCapacitySheets(params: {
       'Tổng TG cộng dồn (phút)',
       'TG chạy thực (giờ)',
       'Trùng/chồng giờ (Khác BN)',
+      'Vượt công suất (ca)',
       'Tổng tiền BV',
       'Tổng tiền BH',
       'T_BHTT',
@@ -10380,7 +10733,7 @@ function addMachineCapacitySheets(params: {
     ];
     setupHeader(ws, `SỐ LƯỢNG & DOANH THU DÙNG TỪNG MÁY THEO THÁNG — ${periodLabel}`, headers, '6D28D9');
 
-    report.monthlySummaries.forEach((mo, idx) => {
+    mainReport.monthlySummaries.forEach((mo, idx) => {
       const row = ws.getRow(4 + idx);
       row.height = 22;
       const vals = [
@@ -10396,6 +10749,7 @@ function addMachineCapacitySheets(params: {
         mo.rawTotalMinutes,
         roundHours(mo.actualActiveMinutes),
         mo.conflictDiffPatientCount,
+        mo.capacityExceedCases,
         mo.tongTienBv,
         mo.tongTienBh,
         mo.tienBhtt,
@@ -10408,20 +10762,20 @@ function addMachineCapacitySheets(params: {
         c.font = { name: 'Times New Roman', size: 10, bold: i === 1 || i === 2 };
         c.border = thinBorder;
         c.alignment = {
-          horizontal: [2, 4].includes(i) ? 'left' : [12, 13, 14, 15, 16].includes(i) ? 'right' : 'center',
+          horizontal: [2, 4].includes(i) ? 'left' : [13, 14, 15, 16, 17].includes(i) ? 'right' : 'center',
           vertical: 'middle',
           wrapText: i === 2 || i === 4,
         };
         if (i === 10) c.numFmt = '0.00';
-        if ([12, 13, 14, 15, 16].includes(i)) c.numFmt = moneyFmt;
-        if (i === 11 && mo.conflictDiffPatientCount > 0) {
+        if ([13, 14, 15, 16, 17].includes(i)) c.numFmt = moneyFmt;
+        if ((i === 11 && mo.conflictDiffPatientCount > 0) || (i === 12 && mo.capacityExceedCases > 0)) {
           c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FEE2E2' } };
           c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: '991B1B' } };
         }
       });
     });
 
-    [5, 14, 34, 10, 22, 12, 11, 12, 10, 14, 14, 14, 15, 15, 15, 15, 15].forEach(
+    [5, 14, 34, 10, 22, 12, 11, 12, 10, 14, 14, 14, 14, 15, 15, 15, 15, 15].forEach(
       (w, i) => (ws.getColumn(i + 1).width = w)
     );
   }
@@ -10466,12 +10820,13 @@ function addMachineCapacitySheets(params: {
       'B91C1C'
     );
 
-    report.detailRows.forEach((r, idx) => {
+    mainReport.detailRows.forEach((r, idx) => {
       const row = ws.getRow(4 + idx);
       const isDiffConflict =
         r.conflictType === 'DIFF_PATIENT_EQUAL' || r.conflictType === 'DIFF_PATIENT_OVERLAP';
       const isSameConflict = r.conflictType === 'SAME_PATIENT_OVERLAP';
-      row.height = isDiffConflict ? 30 : isSameConflict ? 24 : 20;
+      const noteLineCount = r.conflictNote ? r.conflictNote.split('\n').length : 1;
+      row.height = Math.max(isDiffConflict ? 28 : 21, noteLineCount * 15 + 8);
 
       const vals = [
         idx + 1,
@@ -10534,16 +10889,27 @@ function addMachineCapacitySheets(params: {
       });
     });
 
-    [5, 28, 22, 12, 22, 18, 8, 9, 18, 14, 34, 6, 16, 16, 16, 11, 13, 13, 13, 13, 13, 16, 16, 22, 48].forEach(
+    [5, 28, 22, 12, 22, 18, 8, 9, 18, 14, 34, 6, 16, 16, 16, 11, 13, 13, 13, 13, 13, 16, 16, 22, 52].forEach(
       (w, i) => (ws.getColumn(i + 1).width = w)
     );
   }
 
-  return { report, hasMonthMatch };
+  // SHEET 6: TÁCH RIÊNG MÁY XÉT NGHIỆM (NHÓM 1) NẾU KHÔNG BỊ CHỌN ONLY_LAB / ALL ĐÃ GỘP
+  if (!explicitScope && labReport.detailRows.length > 0) {
+    renderMachineSummarySheet({
+      sheetName: makeName(prefixWithSheetIndex ? 'May_XetNghiem' : '6_May_XetNghiem'),
+      title: `BÁO CÁO CÔNG SUẤT & DOANH THU MÁY XÉT NGHIỆM (NHÓM 1 — TÁCH RIÊNG) — ${periodLabel}`,
+      bgHex: '0E7490',
+      targetReport: labReport,
+      isLabSheet: true,
+    });
+  }
+
+  return { report: mainReport, labReport, hasMonthMatch };
 }
 
 /**
- * Tạo Workbook Excel riêng cho Báo cáo Công suất Máy, Thời gian dùng máy, Doanh thu & Cảnh báo trùng/chồng giờ (5 sheet).
+ * Tạo Workbook Excel riêng cho Báo cáo Công suất Máy, Thời gian dùng máy, Doanh thu & Cảnh báo trùng/chồng giờ (tách riêng Xét nghiệm).
  */
 export function buildMachineCapacityWorkbook(params: {
   patientDetails: PatientDetailRevenueRow[];
@@ -10552,8 +10918,10 @@ export function buildMachineCapacityWorkbook(params: {
   machineCode?: string;
   onlyConflicts?: boolean;
   searchQuery?: string;
+  labScope?: MachineLabScope;
+  officeCfg?: OfficeHoursConfig;
 }): { wb: ExcelJS.Workbook; fileName: string; sheetNames: string[]; report: MachineCapacityReportResult } {
-  const { patientDetails, patients = [], monthKey = '', machineCode, onlyConflicts, searchQuery } = params;
+  const { patientDetails, patients = [], monthKey = '', machineCode, onlyConflicts, searchQuery, labScope, officeCfg } = params;
   const now = new Date();
   const realTime = formatRealDateTime(now);
 
@@ -10573,7 +10941,7 @@ export function buildMachineCapacityWorkbook(params: {
     patientDetails,
     patients,
     monthKey,
-    filterOpts: { machineCode, onlyConflicts, searchQuery },
+    filterOpts: { machineCode, onlyConflicts, searchQuery, labScope, officeCfg },
     realTime,
     thinBorder,
     prefixWithSheetIndex: false,
@@ -10594,6 +10962,8 @@ export async function exportMachineCapacityWorkbook(params: {
   machineCode?: string;
   onlyConflicts?: boolean;
   searchQuery?: string;
+  labScope?: MachineLabScope;
+  officeCfg?: OfficeHoursConfig;
 }): Promise<void> {
   const { wb, fileName } = buildMachineCapacityWorkbook(params);
   const buffer = await wb.xlsx.writeBuffer();

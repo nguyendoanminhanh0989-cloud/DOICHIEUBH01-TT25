@@ -43,6 +43,7 @@ import {
   DayShiftMode,
   SaturdayMode,
   StaffRevenueSection,
+  MachineLabScope,
   PRIMARY_DVKT_GROUPS,
   normalizeDvktGroupCode,
   getDvktGroupName,
@@ -172,6 +173,7 @@ export default function ChamCongModule() {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [exportingKind, setExportingKind] = useState<'all' | 'attendance' | 'kpi' | 'drug' | 'patient' | 'dvkt_groups' | 'machine' | null>(null);
   const [machineSubTab, setMachineSubTab] = useState<'summary' | 'dvkt' | 'daily' | 'monthly' | 'detail'>('summary');
+  const [machineLabScope, setMachineLabScope] = useState<MachineLabScope>('EXCLUDE_LAB');
   const [machineSelectedCode, setMachineSelectedCode] = useState<string>('');
   const [machineOnlyConflicts, setMachineOnlyConflicts] = useState<boolean>(false);
   const [machineSearch, setMachineSearch] = useState<string>('');
@@ -972,15 +974,36 @@ export default function ChamCongModule() {
     }
   };
 
+  const machineScopeCounts = useMemo(() => {
+    let nonLab = 0;
+    let lab = 0;
+    for (const d of scopedPatientDetails) {
+      if (d.loai !== 'DVKT' || !(d.maMay || '').trim()) continue;
+      if (normalizeDvktGroupCode(d.maNhom) === '1') lab++;
+      else nonLab++;
+    }
+    return { nonLab, lab, total: nonLab + lab };
+  }, [scopedPatientDetails]);
+
+  const effectiveMachineLabScope: MachineLabScope =
+    machineLabScope === 'EXCLUDE_LAB' && machineScopeCounts.nonLab === 0 && machineScopeCounts.lab > 0
+      ? 'ONLY_LAB'
+      : machineLabScope;
+
   const machineBaseReport = useMemo(() => {
-    return computeMachineCapacityReport(scopedPatientDetails, scopedPatients, effectiveRevenueMonth);
-  }, [scopedPatientDetails, scopedPatients, effectiveRevenueMonth]);
+    return computeMachineCapacityReport(scopedPatientDetails, scopedPatients, effectiveRevenueMonth, {
+      labScope: effectiveMachineLabScope,
+      officeCfg,
+    });
+  }, [scopedPatientDetails, scopedPatients, effectiveRevenueMonth, effectiveMachineLabScope, officeCfg]);
 
   const machineFilteredReport = useMemo(() => {
     return computeMachineCapacityReport(scopedPatientDetails, scopedPatients, effectiveRevenueMonth, {
       machineCode: machineSelectedCode || undefined,
       onlyConflicts: machineOnlyConflicts,
       searchQuery: machineSearch || undefined,
+      labScope: effectiveMachineLabScope,
+      officeCfg,
     });
   }, [
     scopedPatientDetails,
@@ -989,10 +1012,12 @@ export default function ChamCongModule() {
     machineSelectedCode,
     machineOnlyConflicts,
     machineSearch,
+    effectiveMachineLabScope,
+    officeCfg,
   ]);
 
   const handleExportMachineCapacity = async (useFilters = false) => {
-    if (machineBaseReport.detailRows.length === 0) return;
+    if (machineScopeCounts.total === 0) return;
     setExportingKind('machine');
     try {
       await exportMachineCapacityWorkbook({
@@ -1002,6 +1027,8 @@ export default function ChamCongModule() {
         machineCode: useFilters && machineSelectedCode ? machineSelectedCode : undefined,
         onlyConflicts: useFilters ? machineOnlyConflicts : false,
         searchQuery: useFilters && machineSearch.trim() ? machineSearch.trim() : undefined,
+        labScope: useFilters && effectiveMachineLabScope !== 'EXCLUDE_LAB' ? effectiveMachineLabScope : undefined,
+        officeCfg,
       });
     } catch (err: any) {
       alert(`Lỗi xuất Excel Báo cáo Công suất Máy: ${err?.message || String(err)}`);
@@ -1262,7 +1289,7 @@ export default function ChamCongModule() {
                   scopedPatientDetails.length === 0) ||
                 exportingKind !== null
               }
-              title="1. Tải file Excel toàn bộ (đầy đủ tất cả các sheet: Chấm công NV + KPI DVKT + 5 sheet Báo cáo Thuốc + 4 sheet Doanh thu chi tiết BN & C79a/80a + Tổng hợp Doanh thu NV + Sổ từng nhóm DVKT + 5 sheet Báo cáo Công suất Máy theo máy, DVKT, ngày, tháng, chi tiết BN)"
+              title="1. Tải file Excel toàn bộ (đầy đủ tất cả các sheet: Chấm công NV + KPI DVKT + 5 sheet Báo cáo Thuốc + 4 sheet Doanh thu chi tiết BN & C79a/80a + Tổng hợp Doanh thu NV + Sổ từng nhóm DVKT + 6 sheet Báo cáo Công suất Máy theo máy, DVKT, ngày, tháng, chi tiết BN & tách riêng Máy Xét nghiệm)"
               className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
               <Download className="w-3.5 h-3.5" />
@@ -1329,8 +1356,8 @@ export default function ChamCongModule() {
             <button
               type="button"
               onClick={() => handleExportMachineCapacity(false)}
-              disabled={machineBaseReport.detailRows.length === 0 || exportingKind !== null}
-              title="7. Tải file Excel Báo cáo Công suất Máy (5 sheet: Tổng hợp công suất & doanh thu máy, Thời gian dùng máy theo từng DVKT, Theo ngày, Theo tháng, Chi tiết từng BN dùng máy & báo đỏ trùng/chồng chéo giờ)"
+              disabled={machineScopeCounts.total === 0 || exportingKind !== null}
+              title="7. Tải file Excel Báo cáo Công suất Máy (5 sheet chính cho CĐHA/TDCN/nhóm khác + sheet 6 tách riêng Máy Xét nghiệm Nhóm 1, ghi chú cảnh báo tách dòng gạch đầu dòng)"
               className="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
               <Cpu className="w-3.5 h-3.5" />
@@ -3520,7 +3547,8 @@ export default function ChamCongModule() {
                 <div
                   className={cn(
                     'rounded-2xl border p-3.5 shadow-xs',
-                    machineFilteredReport.grandTotals.conflictDiffPatientCount > 0
+                    machineFilteredReport.grandTotals.conflictDiffPatientCount > 0 ||
+                      machineFilteredReport.grandTotals.capacityExceedCases > 0
                       ? 'bg-rose-50 border-rose-300'
                       : 'bg-emerald-50 border-emerald-200'
                   )}
@@ -3528,26 +3556,34 @@ export default function ChamCongModule() {
                   <div
                     className={cn(
                       'text-[11px] font-bold uppercase flex items-center gap-1',
-                      machineFilteredReport.grandTotals.conflictDiffPatientCount > 0
+                      machineFilteredReport.grandTotals.conflictDiffPatientCount > 0 ||
+                        machineFilteredReport.grandTotals.capacityExceedCases > 0
                         ? 'text-rose-700'
                         : 'text-emerald-700'
                     )}
                   >
                     <AlertTriangle className="w-3.5 h-3.5" />
-                    Trùng / Chồng giờ (Khác BN)
+                    Trùng giờ / Vượt công suất
                   </div>
                   <div
                     className={cn(
                       'text-2xl font-black mt-1',
-                      machineFilteredReport.grandTotals.conflictDiffPatientCount > 0
+                      machineFilteredReport.grandTotals.conflictDiffPatientCount > 0 ||
+                        machineFilteredReport.grandTotals.capacityExceedCases > 0
                         ? 'text-rose-700'
                         : 'text-emerald-700'
                     )}
                   >
                     {machineFilteredReport.grandTotals.conflictDiffPatientCount} lượt
+                    {machineFilteredReport.grandTotals.capacityExceedCases > 0 && (
+                      <span className="ml-2 text-sm font-black text-rose-800">
+                        • Vượt {machineFilteredReport.grandTotals.capacityExceedCases} ca
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-slate-600 mt-0.5">
-                    Cùng BN đồng thời: {machineFilteredReport.grandTotals.conflictSamePatientCount} lượt
+                    Cùng HS (≥2 DVKT): {machineFilteredReport.grandTotals.conflictSamePatientCount} lượt /{' '}
+                    {machineFilteredReport.grandTotals.conflictSamePatientCases} hồ sơ
                   </div>
                 </div>
               </div>
@@ -3573,6 +3609,35 @@ export default function ChamCongModule() {
                         })}
                       </select>
                     )}
+
+                    <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200">
+                      {(
+                        [
+                          { id: 'EXCLUDE_LAB' as const, label: `Máy CĐHA / TDCN / Khác (${machineScopeCounts.nonLab})` },
+                          { id: 'ONLY_LAB' as const, label: `Riêng Xét nghiệm (${machineScopeCounts.lab})` },
+                          { id: 'ALL' as const, label: `Tất cả (Gom theo nhóm)` },
+                        ]
+                      ).map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setMachineLabScope(opt.id);
+                            setMachineSelectedCode('');
+                          }}
+                          className={cn(
+                            'px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition cursor-pointer',
+                            effectiveMachineLabScope === opt.id
+                              ? opt.id === 'ONLY_LAB'
+                                ? 'bg-cyan-700 text-white shadow-2xs'
+                                : 'bg-teal-700 text-white shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
 
                     <select
                       value={machineSelectedCode}
@@ -3616,9 +3681,17 @@ export default function ChamCongModule() {
                       className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      Xuất Excel Công suất Máy (5 sheet)
+                      Xuất Excel Công suất Máy (Tách riêng XN)
                     </button>
                   </div>
+                </div>
+
+                <div className="text-[11px] font-semibold text-teal-900 bg-teal-50/70 border border-teal-200 rounded-xl px-3 py-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="font-extrabold">Định mức công suất CĐHA (theo giờ HC đã Setup):</span>
+                  <span>X-quang = <b>58 ca / 8h</b></span>
+                  <span>•</span>
+                  <span>Siêu âm = <b>48 ca / 8h</b></span>
+                  <span className="text-slate-600">(Số ca ngoài giờ HC được quy đổi thêm tương ứng theo số phút ngoài giờ / 480 phút)</span>
                 </div>
 
                 {/* 5 sub-tab */}
@@ -3669,6 +3742,7 @@ export default function ChamCongModule() {
                           <th className="px-2.5 py-2.5 text-center border-r border-teal-700">TG chạy thực (giờ)</th>
                           <th className="px-2.5 py-2.5 text-center border-r border-teal-700">TB phút/lượt</th>
                           <th className="px-2.5 py-2.5 text-center border-r border-teal-700 bg-rose-800">Trùng/Chồng (Khác BN)</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-teal-700 bg-rose-900">Vượt công suất (ca)</th>
                           <th className="px-2.5 py-2.5 text-right border-r border-teal-700">Tổng tiền BV</th>
                           <th className="px-2.5 py-2.5 text-right border-r border-teal-700">Tổng tiền BH</th>
                           <th className="px-2.5 py-2.5 text-right border-r border-teal-700">T_BHTT</th>
@@ -3683,7 +3757,7 @@ export default function ChamCongModule() {
                             key={m.maMay}
                             className={cn(
                               'hover:bg-slate-50',
-                              m.conflictDiffPatientCount > 0 && 'bg-rose-50/40'
+                              (m.conflictDiffPatientCount > 0 || m.capacityExceedCases > 0) && 'bg-rose-50/40'
                             )}
                           >
                             <td className="px-2.5 py-2 text-center font-bold text-slate-500">{idx + 1}</td>
@@ -3722,6 +3796,20 @@ export default function ChamCongModule() {
                                 <span className="text-emerald-700 font-bold">0</span>
                               )}
                             </td>
+                            <td className="px-2.5 py-2 text-center">
+                              {m.capacityExceedCases > 0 ? (
+                                <span
+                                  className="inline-block px-2 py-0.5 rounded-full bg-rose-600 text-white font-black"
+                                  title={`Vượt định mức công suất ở ${m.capacityExceedDays} ngày`}
+                                >
+                                  ⚠ +{m.capacityExceedCases} ca
+                                </span>
+                              ) : m.capacityModality !== 'OTHER' ? (
+                                <span className="text-emerald-700 font-bold">0</span>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
+                            </td>
                             <td className="px-2.5 py-2 text-right font-mono font-bold text-slate-900 tabular-nums">
                               {formatMoneyVn(m.tongTienBv)}
                             </td>
@@ -3739,9 +3827,13 @@ export default function ChamCongModule() {
                             </td>
                             <td
                               className={cn(
-                                'px-3 py-2 text-[11px] max-w-xs',
-                                m.conflictDiffPatientCount > 0
+                                'px-3 py-2 text-[11px] max-w-sm whitespace-pre-line leading-relaxed',
+                                m.capacityExceedCases > 0
                                   ? 'text-rose-800 font-extrabold'
+                                  : m.conflictDiffPatientCount > 0
+                                  ? effectiveMachineLabScope === 'ONLY_LAB'
+                                    ? 'text-amber-900 font-semibold'
+                                    : 'text-rose-800 font-extrabold'
                                   : 'text-slate-600'
                               )}
                             >
@@ -3841,9 +3933,10 @@ export default function ChamCongModule() {
                           <th className="px-2.5 py-2.5 text-center border-r border-sky-700">TG cộng dồn</th>
                           <th className="px-2.5 py-2.5 text-center border-r border-sky-700">TG chạy thực</th>
                           <th className="px-2.5 py-2.5 text-center border-r border-sky-700 bg-rose-800">Trùng giờ</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-sky-700 bg-rose-900">Vượt công suất (ca)</th>
                           <th className="px-2.5 py-2.5 text-right border-r border-sky-700">Tổng tiền BV</th>
                           <th className="px-2.5 py-2.5 text-right border-r border-sky-700">T_BHTT</th>
-                          <th className="px-3 py-2.5 text-left">Ghi chú trùng / chồng giờ</th>
+                          <th className="px-3 py-2.5 text-left">Ghi chú trùng giờ / vượt công suất</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
@@ -3852,7 +3945,7 @@ export default function ChamCongModule() {
                             key={`${dy.dateKey}_${dy.maMay}`}
                             className={cn(
                               'hover:bg-slate-50',
-                              dy.conflictDiffPatientCount > 0 && 'bg-rose-50/50'
+                              (dy.conflictDiffPatientCount > 0 || dy.capacityExceedCases > 0) && 'bg-rose-50/50'
                             )}
                           >
                             <td className="px-2.5 py-2 text-center font-bold text-slate-500">{idx + 1}</td>
@@ -3880,13 +3973,32 @@ export default function ChamCongModule() {
                                 <span className="text-slate-400">0</span>
                               )}
                             </td>
+                            <td className="px-2.5 py-2 text-center">
+                              {dy.capacityExceedCases > 0 ? (
+                                <span
+                                  className="px-2 py-0.5 rounded-full bg-rose-600 text-white font-black whitespace-nowrap"
+                                  title={`Trong HC: ${dy.inOfficeCases}/${dy.inOfficeQuota} ca${dy.overtimeCases > 0 ? ` • Ngoài giờ: ${dy.overtimeCases}/${dy.overtimeQuota} ca (${dy.overtimeWorkMinutes}p)` : ''}`}
+                                >
+                                  ⚠ +{dy.capacityExceedCases} ca
+                                </span>
+                              ) : dy.capacityModality !== 'OTHER' ? (
+                                <span
+                                  className="text-emerald-700 font-bold text-[11px]"
+                                  title={`Trong HC: ${dy.inOfficeCases}/${dy.inOfficeQuota} ca${dy.overtimeCases > 0 ? ` • Ngoài giờ: ${dy.overtimeCases}/${dy.overtimeQuota} ca` : ''}`}
+                                >
+                                  0 ({dy.inOfficeCases + dy.overtimeCases}/{dy.inOfficeQuota + dy.overtimeQuota})
+                                </span>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
+                            </td>
                             <td className="px-2.5 py-2 text-right font-mono font-bold tabular-nums">
                               {formatMoneyVn(dy.tongTienBv)}
                             </td>
                             <td className="px-2.5 py-2 text-right font-mono font-bold text-emerald-700 tabular-nums">
                               {formatMoneyVn(dy.tienBhtt)}
                             </td>
-                            <td className="px-3 py-2 text-[11px] text-rose-800 font-semibold max-w-md">
+                            <td className="px-3 py-2 text-[11px] text-rose-800 font-semibold max-w-md whitespace-pre-line leading-relaxed">
                               {dy.conflictNote || '—'}
                             </td>
                           </tr>
@@ -3916,6 +4028,7 @@ export default function ChamCongModule() {
                           <th className="px-2.5 py-2.5 text-center border-r border-purple-700">TG cộng dồn (phút)</th>
                           <th className="px-2.5 py-2.5 text-center border-r border-purple-700">TG chạy thực (giờ)</th>
                           <th className="px-2.5 py-2.5 text-center border-r border-purple-700 bg-rose-800">Trùng giờ</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-purple-700 bg-rose-900">Vượt công suất (ca)</th>
                           <th className="px-2.5 py-2.5 text-right border-r border-purple-700">Tổng tiền BV</th>
                           <th className="px-2.5 py-2.5 text-right border-r border-purple-700">Tổng tiền BH</th>
                           <th className="px-2.5 py-2.5 text-right">T_BHTT</th>
@@ -3944,6 +4057,17 @@ export default function ChamCongModule() {
                                 </span>
                               ) : (
                                 <span className="text-slate-400">0</span>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-2 text-center">
+                              {mo.capacityExceedCases > 0 ? (
+                                <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white font-black whitespace-nowrap">
+                                  ⚠ +{mo.capacityExceedCases} ca
+                                </span>
+                              ) : mo.capacityModality !== 'OTHER' ? (
+                                <span className="text-emerald-700 font-bold">0</span>
+                              ) : (
+                                <span className="text-slate-300">—</span>
                               )}
                             </td>
                             <td className="px-2.5 py-2 text-right font-mono font-bold tabular-nums">
@@ -4066,7 +4190,7 @@ export default function ChamCongModule() {
                               </td>
                               <td
                                 className={cn(
-                                  'px-3 py-2 text-[11px] max-w-md',
+                                  'px-3 py-2 text-[11px] max-w-md whitespace-pre-line leading-relaxed',
                                   isDiff ? 'text-rose-900 font-bold' : isSame ? 'text-amber-900' : 'text-slate-400'
                                 )}
                               >
