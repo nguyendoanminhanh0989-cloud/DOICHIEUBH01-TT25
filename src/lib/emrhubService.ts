@@ -501,7 +501,7 @@ export async function testEmrhubConfig(cfg: EmrhubConfig): Promise<EmrhubDiagnos
       try {
         await importPublicKey(privateKeyPem);
         isActuallyPublicKey = true;
-      } catch {}
+      } catch { }
 
       items.push({
         id: 'privateKey',
@@ -683,7 +683,7 @@ export async function loadLocalEmrhubConfig(): Promise<EmrhubConfig | null> {
     if (stored && typeof localStorage !== 'undefined') {
       try {
         localStorage.setItem(EMRHUB_LOCAL_STORAGE_KEY, JSON.stringify(stored));
-      } catch {}
+      } catch { }
     }
     return stored || syncCfg;
   } catch {
@@ -697,12 +697,12 @@ export async function saveLocalEmrhubConfig(cfg: EmrhubConfig): Promise<void> {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(EMRHUB_LOCAL_STORAGE_KEY, JSON.stringify(cfg));
     }
-  } catch {}
+  } catch { }
   try {
     if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
-      navigator.storage.persist().catch(() => {});
+      navigator.storage.persist().catch(() => { });
     }
-  } catch {}
+  } catch { }
   try {
     const db = await openEmrhubLocalIdb();
     await new Promise<void>((resolve) => {
@@ -711,7 +711,7 @@ export async function saveLocalEmrhubConfig(cfg: EmrhubConfig): Promise<void> {
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
-  } catch {}
+  } catch { }
 }
 
 /** Xóa toàn bộ cấu hình EMRHUB đã lưu cục bộ trên trình duyệt máy này */
@@ -720,7 +720,7 @@ export async function clearLocalEmrhubConfig(): Promise<void> {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(EMRHUB_LOCAL_STORAGE_KEY);
     }
-  } catch {}
+  } catch { }
   try {
     const db = await openEmrhubLocalIdb();
     await new Promise<void>((resolve) => {
@@ -729,7 +729,7 @@ export async function clearLocalEmrhubConfig(): Promise<void> {
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
-  } catch {}
+  } catch { }
 }
 
 /** Lấy mã GLN 13 số (kskSenderId) đang cấu hình cục bộ để gắn mặc định vào XML KSK */

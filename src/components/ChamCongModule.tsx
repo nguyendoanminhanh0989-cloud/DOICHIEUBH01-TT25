@@ -23,6 +23,7 @@ import {
   X,
   TrendingUp,
   Pill,
+  Cpu,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import {
@@ -58,12 +59,14 @@ import {
   computeDvktReport,
   computeStaffRevenueReport,
   computeDrugReport,
+  computeMachineCapacityReport,
   exportChamCongWorkbook,
   exportDvktReportWorkbook,
   exportStaffRevenueWorkbook,
   exportDrugReportWorkbook,
   exportPatientDetailRevenueWorkbook,
   exportDvktGroupDetailWorkbook,
+  exportMachineCapacityWorkbook,
   formatMinutesAsHours,
   roundHours,
   formatRealDateTime,
@@ -82,7 +85,7 @@ const getDvktGroupBadgeClass = (code: string): string =>
   DVKT_GROUP_BADGE_CLASSES[normalizeDvktGroupCode(code)] ||
   'bg-slate-100 text-slate-700 border-slate-200';
 
-type ViewTab = 'setup' | 'matrix' | 'daily' | 'summary' | 'dvkt' | 'revenue' | 'drug';
+type ViewTab = 'setup' | 'matrix' | 'daily' | 'summary' | 'dvkt' | 'revenue' | 'drug' | 'machine';
 
 const formatMoneyVn = (val: number): string => {
   if (!Number.isFinite(val)) return '0';
@@ -167,7 +170,12 @@ export default function ChamCongModule() {
   const [patientTypeFilter, setPatientTypeFilter] = useState<PatientPaymentFilter>('ALL');
   const [appendMode, setAppendMode] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [exportingKind, setExportingKind] = useState<'all' | 'attendance' | 'kpi' | 'drug' | 'patient' | 'dvkt_groups' | null>(null);
+  const [exportingKind, setExportingKind] = useState<'all' | 'attendance' | 'kpi' | 'drug' | 'patient' | 'dvkt_groups' | 'machine' | null>(null);
+  const [machineSubTab, setMachineSubTab] = useState<'summary' | 'dvkt' | 'daily' | 'monthly' | 'detail'>('summary');
+  const [machineSelectedCode, setMachineSelectedCode] = useState<string>('');
+  const [machineOnlyConflicts, setMachineOnlyConflicts] = useState<boolean>(false);
+  const [machineSearch, setMachineSearch] = useState<string>('');
+  const [machineDetailLimit, setMachineDetailLimit] = useState<number>(200);
   const [isExportingDvkt, setIsExportingDvkt] = useState<boolean>(false);
   const [isExportingRevenue, setIsExportingRevenue] = useState<boolean>(false);
   const [isExportingDrug, setIsExportingDrug] = useState<boolean>(false);
@@ -964,6 +972,44 @@ export default function ChamCongModule() {
     }
   };
 
+  const machineBaseReport = useMemo(() => {
+    return computeMachineCapacityReport(scopedPatientDetails, scopedPatients, effectiveRevenueMonth);
+  }, [scopedPatientDetails, scopedPatients, effectiveRevenueMonth]);
+
+  const machineFilteredReport = useMemo(() => {
+    return computeMachineCapacityReport(scopedPatientDetails, scopedPatients, effectiveRevenueMonth, {
+      machineCode: machineSelectedCode || undefined,
+      onlyConflicts: machineOnlyConflicts,
+      searchQuery: machineSearch || undefined,
+    });
+  }, [
+    scopedPatientDetails,
+    scopedPatients,
+    effectiveRevenueMonth,
+    machineSelectedCode,
+    machineOnlyConflicts,
+    machineSearch,
+  ]);
+
+  const handleExportMachineCapacity = async (useFilters = false) => {
+    if (machineBaseReport.detailRows.length === 0) return;
+    setExportingKind('machine');
+    try {
+      await exportMachineCapacityWorkbook({
+        patientDetails: scopedPatientDetails,
+        patients: scopedPatients,
+        monthKey: effectiveRevenueMonth,
+        machineCode: useFilters && machineSelectedCode ? machineSelectedCode : undefined,
+        onlyConflicts: useFilters ? machineOnlyConflicts : false,
+        searchQuery: useFilters && machineSearch.trim() ? machineSearch.trim() : undefined,
+      });
+    } catch (err: any) {
+      alert(`Lỗi xuất Excel Báo cáo Công suất Máy: ${err?.message || String(err)}`);
+    } finally {
+      setExportingKind(null);
+    }
+  };
+
   const handleExportDvktFiltered = async (overrideStaffCode?: string) => {
     if (scopedDvktRecords.length === 0) return;
     setIsExportingDvkt(true);
@@ -1216,7 +1262,7 @@ export default function ChamCongModule() {
                   scopedPatientDetails.length === 0) ||
                 exportingKind !== null
               }
-              title="1. Tải file Excel toàn bộ (đầy đủ tất cả các sheet: Chấm công NV + KPI DVKT + 5 sheet Báo cáo Thuốc + 4 sheet Doanh thu chi tiết BN & C79a/80a + Tổng hợp Doanh thu NV + Sổ từng nhóm DVKT)"
+              title="1. Tải file Excel toàn bộ (đầy đủ tất cả các sheet: Chấm công NV + KPI DVKT + 5 sheet Báo cáo Thuốc + 4 sheet Doanh thu chi tiết BN & C79a/80a + Tổng hợp Doanh thu NV + Sổ từng nhóm DVKT + 5 sheet Báo cáo Công suất Máy theo máy, DVKT, ngày, tháng, chi tiết BN)"
               className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
             >
               <Download className="w-3.5 h-3.5" />
@@ -1278,6 +1324,17 @@ export default function ChamCongModule() {
             >
               <Table2 className="w-3.5 h-3.5" />
               {exportingKind === 'dvkt_groups' ? 'Đang xuất...' : '6. Tải Chi tiết từng nhóm DVKT'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleExportMachineCapacity(false)}
+              disabled={machineBaseReport.detailRows.length === 0 || exportingKind !== null}
+              title="7. Tải file Excel Báo cáo Công suất Máy (5 sheet: Tổng hợp công suất & doanh thu máy, Thời gian dùng máy theo từng DVKT, Theo ngày, Theo tháng, Chi tiết từng BN dùng máy & báo đỏ trùng/chồng chéo giờ)"
+              className="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              {exportingKind === 'machine' ? 'Đang xuất...' : '7. Tải Công suất Máy'}
             </button>
 
             {(events.length > 0 || drugRecords.length > 0 || patientDetails.length > 0) && (
@@ -1405,6 +1462,40 @@ export default function ChamCongModule() {
                   )}
                 >
                   {scopedDrugRecords.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewTab('machine')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer',
+                viewTab === 'machine'
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white'
+              )}
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              8. Công Suất Máy
+              {machineBaseReport.grandTotals.totalMachines > 0 && (
+                <span
+                  className={cn(
+                    'text-[10px] px-1.5 py-px rounded-full font-black',
+                    viewTab === 'machine' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-800'
+                  )}
+                >
+                  {machineBaseReport.grandTotals.totalMachines} máy
+                </span>
+              )}
+              {machineBaseReport.grandTotals.conflictDiffPatientCount > 0 && (
+                <span
+                  className={cn(
+                    'text-[10px] px-1.5 py-px rounded-full font-black',
+                    viewTab === 'machine' ? 'bg-amber-300 text-rose-950' : 'bg-rose-100 text-rose-700'
+                  )}
+                  title="Số lượt trùng giờ hoặc chồng chéo thời gian giữa các bệnh nhân khác nhau trên cùng mã máy"
+                >
+                  ⚠ {machineBaseReport.grandTotals.conflictDiffPatientCount}
                 </span>
               )}
             </button>
@@ -3370,9 +3461,645 @@ export default function ChamCongModule() {
       )}
 
       {/* ===================================================================== */}
+      {/* TAB 8: BÁO CÁO CÔNG SUẤT MÁY, DOANH THU & CẢNH BÁO TRÙNG / CHỒNG GIỜ  */}
+      {/* ===================================================================== */}
+      {viewTab === 'machine' && (
+        <div className="space-y-3">
+          {machineBaseReport.detailRows.length === 0 ? (
+            <div className="bg-white rounded-2xl border-2 border-dashed border-rose-200 p-10 text-center space-y-3">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center">
+                <Cpu className="w-7 h-7" />
+              </div>
+              <h3 className="text-base font-black text-slate-800">
+                Chưa có dữ liệu Mã máy (MA_MAY) từ XML3 / XML 3176
+              </h3>
+              <p className="text-xs text-slate-500 max-w-xl mx-auto">
+                Hãy nạp file <b>Excel XML3</b> hoặc <b>XML 3176 / 3556</b> có cột <code>MA_MAY</code> (và thời gian <code>NGAY_YL</code>, <code>NGAY_TH_YL</code>, <code>NGAY_KQ</code>) để hệ thống tự động thống kê công suất máy, doanh thu từng máy, chi tiết bệnh nhân dùng máy và cảnh báo trùng/chồng chéo thời gian.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* 5 Thẻ tổng hợp KPI Công suất máy */}
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng số máy (MA_MAY)</div>
+                  <div className="text-2xl font-black text-slate-900 mt-1">
+                    {machineFilteredReport.grandTotals.totalMachines}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {machineFilteredReport.grandTotals.totalPatients} HS (BN) • {machineFilteredReport.grandTotals.totalUsages} lượt
+                  </div>
+                </div>
+                <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Thời gian chạy thực (gộp trùng)</div>
+                  <div className="text-2xl font-black text-teal-700 mt-1">
+                    {roundHours(machineFilteredReport.grandTotals.actualActiveMinutes).toFixed(2)} giờ
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Cộng dồn các lượt: {machineFilteredReport.grandTotals.rawTotalMinutes.toLocaleString('vi-VN')} phút
+                  </div>
+                </div>
+                <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng doanh thu BV</div>
+                  <div className="text-xl font-black text-indigo-700 mt-1 font-mono tabular-nums">
+                    {formatMoneyVn(machineFilteredReport.grandTotals.tongTienBv)} đ
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Tổng tiền BH: {formatMoneyVn(machineFilteredReport.grandTotals.tongTienBh)} đ
+                  </div>
+                </div>
+                <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">BH thanh toán (T_BHTT)</div>
+                  <div className="text-xl font-black text-emerald-700 mt-1 font-mono tabular-nums">
+                    {formatMoneyVn(machineFilteredReport.grandTotals.tienBhtt)} đ
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    BNTT: {formatMoneyVn(machineFilteredReport.grandTotals.tienBntt)} • BNCCT: {formatMoneyVn(machineFilteredReport.grandTotals.tienBncct)}
+                  </div>
+                </div>
+                <div
+                  className={cn(
+                    'rounded-2xl border p-3.5 shadow-xs',
+                    machineFilteredReport.grandTotals.conflictDiffPatientCount > 0
+                      ? 'bg-rose-50 border-rose-300'
+                      : 'bg-emerald-50 border-emerald-200'
+                  )}
+                >
+                  <div
+                    className={cn(
+                      'text-[11px] font-bold uppercase flex items-center gap-1',
+                      machineFilteredReport.grandTotals.conflictDiffPatientCount > 0
+                        ? 'text-rose-700'
+                        : 'text-emerald-700'
+                    )}
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    Trùng / Chồng giờ (Khác BN)
+                  </div>
+                  <div
+                    className={cn(
+                      'text-2xl font-black mt-1',
+                      machineFilteredReport.grandTotals.conflictDiffPatientCount > 0
+                        ? 'text-rose-700'
+                        : 'text-emerald-700'
+                    )}
+                  >
+                    {machineFilteredReport.grandTotals.conflictDiffPatientCount} lượt
+                  </div>
+                  <div className="text-[11px] text-slate-600 mt-0.5">
+                    Cùng BN đồng thời: {machineFilteredReport.grandTotals.conflictSamePatientCount} lượt
+                  </div>
+                </div>
+              </div>
+
+              {/* Thanh lọc & chọn 5 bảng con */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {availableRevenueMonths.length > 0 && (
+                      <select
+                        value={effectiveRevenueMonth}
+                        onChange={e => setRevenueMonthFilter(e.target.value)}
+                        className="px-3 py-1.5 bg-rose-50 border border-rose-300 text-rose-900 rounded-xl text-xs font-extrabold outline-none cursor-pointer"
+                      >
+                        <option value="ALL">Tất cả hồ sơ (Toàn bộ dữ liệu import)</option>
+                        {availableRevenueMonths.map(m => {
+                          const [yy, mm] = m.split('-');
+                          return (
+                            <option key={m} value={m}>
+                              Hồ sơ Tháng {mm}/{yy}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    )}
+
+                    <select
+                      value={machineSelectedCode}
+                      onChange={e => setMachineSelectedCode(e.target.value)}
+                      className="px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-xl text-xs font-bold outline-none cursor-pointer max-w-[280px]"
+                    >
+                      <option value="">Tất cả máy ({machineBaseReport.availableMachines.length} mã máy)</option>
+                      {machineBaseReport.availableMachines.map(m => (
+                        <option key={m.code} value={m.code}>
+                          {m.code} ({m.usageCount} lượt{m.conflictCount > 0 ? ` • ⚠ ${m.conflictCount} trùng giờ` : ''})
+                        </option>
+                      ))}
+                    </select>
+
+                    <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50/70 text-rose-800 text-xs font-extrabold cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={machineOnlyConflicts}
+                        onChange={e => setMachineOnlyConflicts(e.target.checked)}
+                        className="rounded text-rose-600 focus:ring-rose-500"
+                      />
+                      Chỉ xem trùng / chồng giờ (Khác BN)
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={machineSearch}
+                        onChange={e => setMachineSearch(e.target.value)}
+                        placeholder="Tìm mã máy, DVKT, tên BN, mã LK..."
+                        className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-300 text-xs w-60 focus:outline-none focus:border-rose-400"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleExportMachineCapacity(true)}
+                      disabled={machineFilteredReport.detailRows.length === 0 || exportingKind !== null}
+                      className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition disabled:opacity-40"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Xuất Excel Công suất Máy (5 sheet)
+                    </button>
+                  </div>
+                </div>
+
+                {/* 5 sub-tab */}
+                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
+                  {[
+                    { id: 'summary' as const, label: `1. Công suất & Doanh thu Máy (${machineFilteredReport.machineSummaries.length})` },
+                    { id: 'dvkt' as const, label: `2. Theo từng DVKT (${machineFilteredReport.dvktSummaries.length})` },
+                    { id: 'daily' as const, label: `3. Theo Ngày (${machineFilteredReport.dailySummaries.length})` },
+                    { id: 'monthly' as const, label: `4. Theo Tháng (${machineFilteredReport.monthlySummaries.length})` },
+                    {
+                      id: 'detail' as const,
+                      label: `5. Chi tiết BN & Cảnh báo trùng giờ (${machineFilteredReport.detailRows.length})`,
+                    },
+                  ].map(st => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setMachineSubTab(st.id)}
+                      className={cn(
+                        'px-3 py-1.5 rounded-lg text-xs font-extrabold border transition cursor-pointer',
+                        machineSubTab === st.id
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-white'
+                      )}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* SUB-TAB 1: TỔNG HỢP CÔNG SUẤT & DOANH THU TỪNG MÁY */}
+              {machineSubTab === 'summary' && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-max border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-teal-800 text-white">
+                          <th className="px-2.5 py-2.5 text-center border-r border-teal-700">STT</th>
+                          <th className="px-3 py-2.5 text-left border-r border-teal-700">Mã máy (MA_MAY)</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-teal-700">Mã nhóm</th>
+                          <th className="px-2.5 py-2.5 text-left border-r border-teal-700">Tên nhóm</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-teal-700">Ngày HĐ</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-teal-700">Số HS (BN)</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-teal-700">Số lượt</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-teal-700">Tổng SL</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-teal-700">TG cộng dồn (phút)</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-teal-700">TG chạy thực (giờ)</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-teal-700">TB phút/lượt</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-teal-700 bg-rose-800">Trùng/Chồng (Khác BN)</th>
+                          <th className="px-2.5 py-2.5 text-right border-r border-teal-700">Tổng tiền BV</th>
+                          <th className="px-2.5 py-2.5 text-right border-r border-teal-700">Tổng tiền BH</th>
+                          <th className="px-2.5 py-2.5 text-right border-r border-teal-700">T_BHTT</th>
+                          <th className="px-2.5 py-2.5 text-right border-r border-teal-700">T_BNTT</th>
+                          <th className="px-2.5 py-2.5 text-right border-r border-teal-700">T_BNCCT</th>
+                          <th className="px-3 py-2.5 text-left">Cảnh báo / Ghi chú</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {machineFilteredReport.machineSummaries.map((m, idx) => (
+                          <tr
+                            key={m.maMay}
+                            className={cn(
+                              'hover:bg-slate-50',
+                              m.conflictDiffPatientCount > 0 && 'bg-rose-50/40'
+                            )}
+                          >
+                            <td className="px-2.5 py-2 text-center font-bold text-slate-500">{idx + 1}</td>
+                            <td className="px-3 py-2 font-mono font-extrabold text-slate-900">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMachineSelectedCode(m.maMay);
+                                  setMachineSubTab('detail');
+                                }}
+                                className="text-left hover:text-rose-700 underline decoration-dotted cursor-pointer"
+                                title="Bấm để xem chi tiết bệnh nhân dùng máy này"
+                              >
+                                {m.maMay}
+                              </button>
+                            </td>
+                            <td className="px-2.5 py-2 text-center font-mono font-bold text-slate-700">{m.maNhom || '—'}</td>
+                            <td className="px-2.5 py-2 text-slate-700 font-semibold max-w-xs">{m.tenNhom || m.mainGroupName || '—'}</td>
+                            <td className="px-2.5 py-2 text-center font-bold">{m.activeDays}</td>
+                            <td className="px-2.5 py-2 text-center font-bold">{m.patientCount}</td>
+                            <td className="px-2.5 py-2 text-center font-black text-slate-900">{m.usageCount}</td>
+                            <td className="px-2.5 py-2 text-center font-bold">{m.totalQuantity}</td>
+                            <td className="px-2.5 py-2 text-center font-mono font-bold text-slate-800">
+                              {m.rawTotalMinutes.toLocaleString('vi-VN')}
+                            </td>
+                            <td className="px-2.5 py-2 text-center font-mono font-extrabold text-teal-700">
+                              {roundHours(m.actualActiveMinutes).toFixed(2)}g
+                            </td>
+                            <td className="px-2.5 py-2 text-center font-mono">{m.avgMinutesPerUse.toFixed(1)}</td>
+                            <td className="px-2.5 py-2 text-center">
+                              {m.conflictDiffPatientCount > 0 ? (
+                                <span className="inline-block px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 font-black">
+                                  ⚠ {m.conflictDiffPatientCount}
+                                </span>
+                              ) : (
+                                <span className="text-emerald-700 font-bold">0</span>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono font-bold text-slate-900 tabular-nums">
+                              {formatMoneyVn(m.tongTienBv)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono text-slate-700 tabular-nums">
+                              {formatMoneyVn(m.tongTienBh)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono font-bold text-emerald-700 tabular-nums">
+                              {formatMoneyVn(m.tienBhtt)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono text-slate-700 tabular-nums">
+                              {formatMoneyVn(m.tienBntt)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono text-amber-700 tabular-nums">
+                              {formatMoneyVn(m.tienBncct)}
+                            </td>
+                            <td
+                              className={cn(
+                                'px-3 py-2 text-[11px] max-w-xs',
+                                m.conflictDiffPatientCount > 0
+                                  ? 'text-rose-800 font-extrabold'
+                                  : 'text-slate-600'
+                              )}
+                            >
+                              {m.warningNote}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB 2: THỜI GIAN DÙNG MÁY TRÊN TỪNG DVKT */}
+              {machineSubTab === 'dvkt' && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-max border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-blue-900 text-white">
+                          <th className="px-2.5 py-2.5 text-center border-r border-blue-800">STT</th>
+                          <th className="px-3 py-2.5 text-left border-r border-blue-800">Mã máy</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-blue-800">Mã nhóm</th>
+                          <th className="px-2.5 py-2.5 text-left border-r border-blue-800">Tên nhóm</th>
+                          <th className="px-2.5 py-2.5 text-left border-r border-blue-800">Mã DVKT</th>
+                          <th className="px-3 py-2.5 text-left border-r border-blue-800">Tên dịch vụ kỹ thuật</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-blue-800">Số HS</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-blue-800">Số lượt</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-blue-800">Tổng SL</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-blue-800">Tổng TG (phút)</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-blue-800">TB phút/lượt</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-blue-800">Min–Max (p)</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-blue-800 bg-rose-800">Trùng giờ</th>
+                          <th className="px-2.5 py-2.5 text-right border-r border-blue-800">Tổng tiền BV</th>
+                          <th className="px-2.5 py-2.5 text-right">T_BHTT</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {machineFilteredReport.dvktSummaries.map((dv, idx) => (
+                          <tr key={`${dv.maMay}_${dv.maDichVu}_${idx}`} className="hover:bg-slate-50">
+                            <td className="px-2.5 py-2 text-center font-bold text-slate-500">{idx + 1}</td>
+                            <td className="px-3 py-2 font-mono font-bold text-slate-900">{dv.maMay}</td>
+                            <td className="px-2.5 py-2 text-center font-mono font-bold text-slate-700">{dv.maNhom || '—'}</td>
+                            <td className="px-2.5 py-2 text-slate-600">{dv.tenNhom}</td>
+                            <td className="px-2.5 py-2 font-mono text-slate-700">{dv.maDichVu}</td>
+                            <td className="px-3 py-2 font-semibold text-slate-900 max-w-md">{dv.tenDichVu}</td>
+                            <td className="px-2.5 py-2 text-center font-bold">{dv.patientCount}</td>
+                            <td className="px-2.5 py-2 text-center font-black">{dv.usageCount}</td>
+                            <td className="px-2.5 py-2 text-center font-bold">{dv.totalQuantity}</td>
+                            <td className="px-2.5 py-2 text-center font-mono font-bold text-blue-800">
+                              {dv.rawTotalMinutes.toLocaleString('vi-VN')}p ({roundHours(dv.rawTotalMinutes).toFixed(2)}g)
+                            </td>
+                            <td className="px-2.5 py-2 text-center font-mono">{dv.avgMinutesPerUse.toFixed(1)}</td>
+                            <td className="px-2.5 py-2 text-center font-mono text-slate-600">
+                              {dv.minMinutes}–{dv.maxMinutes}
+                            </td>
+                            <td className="px-2.5 py-2 text-center">
+                              {dv.conflictDiffPatientCount > 0 ? (
+                                <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black border border-rose-300">
+                                  ⚠ {dv.conflictDiffPatientCount}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">0</span>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono font-bold tabular-nums">
+                              {formatMoneyVn(dv.tongTienBv)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono font-bold text-emerald-700 tabular-nums">
+                              {formatMoneyVn(dv.tienBhtt)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB 3: SỐ LƯỢNG & THỜI GIAN DÙNG MÁY THEO NGÀY */}
+              {machineSubTab === 'daily' && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-max border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-sky-800 text-white">
+                          <th className="px-2.5 py-2.5 text-center border-r border-sky-700">STT</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-sky-700">Ngày</th>
+                          <th className="px-2 py-2.5 text-center border-r border-sky-700">Thứ</th>
+                          <th className="px-3 py-2.5 text-left border-r border-sky-700">Mã máy</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-sky-700">Mã nhóm</th>
+                          <th className="px-2.5 py-2.5 text-left border-r border-sky-700">Tên nhóm</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-sky-700">Số HS</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-sky-700">Số lượt</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-sky-700">Tổng SL</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-sky-700">Khung giờ HĐ</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-sky-700">TG cộng dồn</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-sky-700">TG chạy thực</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-sky-700 bg-rose-800">Trùng giờ</th>
+                          <th className="px-2.5 py-2.5 text-right border-r border-sky-700">Tổng tiền BV</th>
+                          <th className="px-2.5 py-2.5 text-right border-r border-sky-700">T_BHTT</th>
+                          <th className="px-3 py-2.5 text-left">Ghi chú trùng / chồng giờ</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {machineFilteredReport.dailySummaries.map((dy, idx) => (
+                          <tr
+                            key={`${dy.dateKey}_${dy.maMay}`}
+                            className={cn(
+                              'hover:bg-slate-50',
+                              dy.conflictDiffPatientCount > 0 && 'bg-rose-50/50'
+                            )}
+                          >
+                            <td className="px-2.5 py-2 text-center font-bold text-slate-500">{idx + 1}</td>
+                            <td className="px-2.5 py-2 text-center font-mono font-bold text-slate-900">{dy.dateVn}</td>
+                            <td className="px-2 py-2 text-center font-bold text-slate-600">{dy.dowLabel}</td>
+                            <td className="px-3 py-2 font-mono font-bold text-slate-900">{dy.maMay}</td>
+                            <td className="px-2.5 py-2 text-center font-mono font-bold text-slate-700">{dy.maNhom || '—'}</td>
+                            <td className="px-2.5 py-2 text-slate-700 font-semibold max-w-xs">{dy.tenNhom || '—'}</td>
+                            <td className="px-2.5 py-2 text-center font-bold">{dy.patientCount}</td>
+                            <td className="px-2.5 py-2 text-center font-black">{dy.usageCount}</td>
+                            <td className="px-2.5 py-2 text-center font-bold">{dy.totalQuantity}</td>
+                            <td className="px-2.5 py-2 text-center font-mono text-slate-700">
+                              {dy.earliestTime ? `${dy.earliestTime} → ${dy.latestTime}` : '—'}
+                            </td>
+                            <td className="px-2.5 py-2 text-center font-mono">{dy.rawTotalMinutes}p</td>
+                            <td className="px-2.5 py-2 text-center font-mono font-extrabold text-teal-700">
+                              {roundHours(dy.actualActiveMinutes).toFixed(2)}g
+                            </td>
+                            <td className="px-2.5 py-2 text-center">
+                              {dy.conflictDiffPatientCount > 0 ? (
+                                <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 font-black">
+                                  ⚠ {dy.conflictDiffPatientCount}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">0</span>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono font-bold tabular-nums">
+                              {formatMoneyVn(dy.tongTienBv)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono font-bold text-emerald-700 tabular-nums">
+                              {formatMoneyVn(dy.tienBhtt)}
+                            </td>
+                            <td className="px-3 py-2 text-[11px] text-rose-800 font-semibold max-w-md">
+                              {dy.conflictNote || '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB 4: SỐ LƯỢNG & DOANH THU DÙNG MÁY THEO THÁNG */}
+              {machineSubTab === 'monthly' && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-max border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-purple-800 text-white">
+                          <th className="px-2.5 py-2.5 text-center border-r border-purple-700">STT</th>
+                          <th className="px-3 py-2.5 text-center border-r border-purple-700">Tháng</th>
+                          <th className="px-3 py-2.5 text-left border-r border-purple-700">Mã máy</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-purple-700">Mã nhóm</th>
+                          <th className="px-2.5 py-2.5 text-left border-r border-purple-700">Tên nhóm</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-purple-700">Ngày HĐ</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-purple-700">Số HS</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-purple-700">Số lượt</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-purple-700">Tổng SL</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-purple-700">TG cộng dồn (phút)</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-purple-700">TG chạy thực (giờ)</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-purple-700 bg-rose-800">Trùng giờ</th>
+                          <th className="px-2.5 py-2.5 text-right border-r border-purple-700">Tổng tiền BV</th>
+                          <th className="px-2.5 py-2.5 text-right border-r border-purple-700">Tổng tiền BH</th>
+                          <th className="px-2.5 py-2.5 text-right">T_BHTT</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {machineFilteredReport.monthlySummaries.map((mo, idx) => (
+                          <tr key={`${mo.monthKey}_${mo.maMay}`} className="hover:bg-slate-50">
+                            <td className="px-2.5 py-2 text-center font-bold text-slate-500">{idx + 1}</td>
+                            <td className="px-3 py-2 text-center font-extrabold text-purple-900">{mo.monthLabel}</td>
+                            <td className="px-3 py-2 font-mono font-bold text-slate-900">{mo.maMay}</td>
+                            <td className="px-2.5 py-2 text-center font-mono font-bold text-slate-700">{mo.maNhom || '—'}</td>
+                            <td className="px-2.5 py-2 text-slate-700 font-semibold max-w-xs">{mo.tenNhom || '—'}</td>
+                            <td className="px-2.5 py-2 text-center font-bold">{mo.activeDays}</td>
+                            <td className="px-2.5 py-2 text-center font-bold">{mo.patientCount}</td>
+                            <td className="px-2.5 py-2 text-center font-black">{mo.usageCount}</td>
+                            <td className="px-2.5 py-2 text-center font-bold">{mo.totalQuantity}</td>
+                            <td className="px-2.5 py-2 text-center font-mono">{mo.rawTotalMinutes.toLocaleString('vi-VN')}</td>
+                            <td className="px-2.5 py-2 text-center font-mono font-extrabold text-teal-700">
+                              {roundHours(mo.actualActiveMinutes).toFixed(2)}g
+                            </td>
+                            <td className="px-2.5 py-2 text-center">
+                              {mo.conflictDiffPatientCount > 0 ? (
+                                <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 font-black">
+                                  ⚠ {mo.conflictDiffPatientCount}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">0</span>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono font-bold tabular-nums">
+                              {formatMoneyVn(mo.tongTienBv)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums">
+                              {formatMoneyVn(mo.tongTienBh)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono font-bold text-emerald-700 tabular-nums">
+                              {formatMoneyVn(mo.tienBhtt)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB 5: CHI TIẾT TỪNG BỆNH NHÂN DÙNG MÁY & BÁO ĐỎ TRÙNG / CHỒNG CHÉO THỜI GIAN */}
+              {machineSubTab === 'detail' && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
+                    <span className="text-slate-700">
+                      Hiển thị {Math.min(machineDetailLimit, machineFilteredReport.detailRows.length)} /{' '}
+                      {machineFilteredReport.detailRows.length} lượt dùng máy (sắp xếp theo Mã máy &amp; Thời gian bắt đầu)
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="flex items-center gap-1 text-rose-800">
+                        <span className="w-3 h-3 rounded bg-rose-200 border border-rose-400 inline-block" /> Trùng/Chồng giờ khác BN
+                      </span>
+                      <span className="flex items-center gap-1 text-amber-800">
+                        <span className="w-3 h-3 rounded bg-amber-100 border border-amber-400 inline-block" /> Đồng thời cùng 1 BN
+                      </span>
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-max border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-rose-900 text-white">
+                          <th className="px-2 py-2.5 text-center border-r border-rose-800">STT</th>
+                          <th className="px-2.5 py-2.5 text-left border-r border-rose-800">Mã máy</th>
+                          <th className="px-2.5 py-2.5 text-left border-r border-rose-800">Mã LK / Bệnh nhân</th>
+                          <th className="px-2 py-2.5 text-center border-r border-rose-800">Mã nhóm</th>
+                          <th className="px-2.5 py-2.5 text-left border-r border-rose-800">Tên nhóm</th>
+                          <th className="px-2.5 py-2.5 text-left border-r border-rose-800">Dịch vụ kỹ thuật</th>
+                          <th className="px-2 py-2.5 text-center border-r border-rose-800">SL</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-rose-800">Thời gian YL</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-rose-800">Bắt đầu TH</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-rose-800">Kết thúc / KQ</th>
+                          <th className="px-2 py-2.5 text-center border-r border-rose-800">TG SD</th>
+                          <th className="px-2.5 py-2.5 text-right border-r border-rose-800">Tiền BV</th>
+                          <th className="px-2.5 py-2.5 text-center border-r border-rose-800">Trạng thái</th>
+                          <th className="px-3 py-2.5 text-left">Ghi chú trùng / chồng chéo thời gian</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {machineFilteredReport.detailRows.slice(0, machineDetailLimit).map((r, idx) => {
+                          const isDiff =
+                            r.conflictType === 'DIFF_PATIENT_EQUAL' ||
+                            r.conflictType === 'DIFF_PATIENT_OVERLAP';
+                          const isSame = r.conflictType === 'SAME_PATIENT_OVERLAP';
+                          return (
+                            <tr
+                              key={`${r.maMay}_${r.maLk}_${r.maDichVu}_${idx}`}
+                              className={cn(
+                                isDiff
+                                  ? 'bg-rose-100/80 hover:bg-rose-100 text-rose-950'
+                                  : isSame
+                                  ? 'bg-amber-50/50 hover:bg-amber-50'
+                                  : 'hover:bg-slate-50'
+                              )}
+                            >
+                              <td className="px-2 py-2 text-center font-bold text-slate-500">{idx + 1}</td>
+                              <td className="px-2.5 py-2 font-mono font-bold text-[11px]">{r.maMay}</td>
+                              <td className="px-2.5 py-2">
+                                <div className="font-extrabold text-slate-900">{r.hoTen || '(Chưa rõ tên)'}</div>
+                                <div className="text-[10.5px] font-mono text-slate-500">{r.maLk}</div>
+                              </td>
+                              <td className="px-2.5 py-2 text-center font-mono font-bold text-slate-700">
+                                {r.maNhom || '—'}
+                              </td>
+                              <td className="px-2.5 py-2 font-semibold text-slate-700 max-w-[160px]">
+                                {r.tenNhom || '—'}
+                              </td>
+                              <td className="px-2.5 py-2 max-w-xs">
+                                <div className="font-semibold text-slate-900">{r.tenDichVu}</div>
+                                <div className="text-[10px] font-mono text-slate-500">{r.maDichVu}</div>
+                              </td>
+                              <td className="px-2 py-2 text-center font-bold">{r.soLuong}</td>
+                              <td className="px-2.5 py-2 text-center font-mono text-[11px] whitespace-nowrap">
+                                {r.ngayYlFormatted || '—'}
+                              </td>
+                              <td className="px-2.5 py-2 text-center font-mono font-bold text-[11px] whitespace-nowrap">
+                                {r.startFormatted || '—'}
+                              </td>
+                              <td className="px-2.5 py-2 text-center font-mono font-bold text-[11px] whitespace-nowrap">
+                                {r.endFormatted || '—'}
+                              </td>
+                              <td className="px-2 py-2 text-center font-mono font-extrabold text-teal-800 whitespace-nowrap">
+                                {r.durationMinutes}p
+                              </td>
+                              <td className="px-2.5 py-2 text-right font-mono font-bold tabular-nums whitespace-nowrap">
+                                {formatMoneyVn(r.thanhTienBv)}
+                              </td>
+                              <td className="px-2.5 py-2 text-center whitespace-nowrap">
+                                {isDiff ? (
+                                  <span className="inline-block px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black">
+                                    {r.conflictLabel}
+                                  </span>
+                                ) : isSame ? (
+                                  <span className="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold">
+                                    {r.conflictLabel}
+                                  </span>
+                                ) : (
+                                  <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                    Hợp lệ
+                                  </span>
+                                )}
+                              </td>
+                              <td
+                                className={cn(
+                                  'px-3 py-2 text-[11px] max-w-md',
+                                  isDiff ? 'text-rose-900 font-bold' : isSame ? 'text-amber-900' : 'text-slate-400'
+                                )}
+                              >
+                                {r.conflictNote || '—'}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {machineFilteredReport.detailRows.length > machineDetailLimit && (
+                    <div className="p-3 text-center border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => setMachineDetailLimit(prev => prev + 300)}
+                        className="px-4 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer transition"
+                      >
+                        Xem thêm (+300 dòng) — còn {machineFilteredReport.detailRows.length - machineDetailLimit} dòng
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ===================================================================== */}
       {/* CÁC TAB BÁO CÁO CHẤM CÔNG (MATRIX / DAILY / SUMMARY)                  */}
       {/* ===================================================================== */}
-      {viewTab !== 'setup' && viewTab !== 'dvkt' && viewTab !== 'revenue' && viewTab !== 'drug' && (
+      {viewTab !== 'setup' && viewTab !== 'dvkt' && viewTab !== 'revenue' && viewTab !== 'drug' && viewTab !== 'machine' && (
         <>
           {scopedEvents.length === 0 ? (
             scopedPatients.length > 0 ||

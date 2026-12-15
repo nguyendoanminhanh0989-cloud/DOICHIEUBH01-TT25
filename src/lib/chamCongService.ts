@@ -206,6 +206,7 @@ export interface PatientDetailRevenueRow {
   ppVoCam?: string;       // PP_VO_CAM (nhóm 8, 18)
   maPttt?: string;        // MA_PTTT (loại phẫu thuật/thủ thuật)
   maPtttQt?: string;      // MA_PTTT_QT
+  maMay?: string;         // MA_MAY (mã thiết bị / máy thực hiện DVKT trong XML3)
   monthKey: string;       // YYYY-MM
   loai: 'DVKT' | 'THUOC'; // XML3 hoặc XML2
   maNhom: string;
@@ -1406,6 +1407,9 @@ export function extractAttendanceEventsFromRows(
       const rowCdVao = String(pickCol(row, ['CHAN_DOAN_VAO']) || '').trim();
       const rowCdRv = String(pickCol(row, ['CHAN_DOAN_RV']) || '').trim();
       const refTimeAny = refTimeForDoc || refTimeForPerf;
+      const rawMaMay = String(pickCol(row, ['MA_MAY', 'MA_MAY_3176', 'MA_THIET_BI']) || '').trim();
+      const maMay =
+        rawMaMay && !/^(0|-|n\/a|null|undefined)$/i.test(rawMaMay) ? rawMaMay : '';
       patientDetails.push({
         maLk,
         maBn: pat?.maBn || rowMaBn,
@@ -1427,6 +1431,7 @@ export function extractAttendanceEventsFromRows(
         ppVoCam: String(pickCol(row, ['PP_VO_CAM']) || '').trim(),
         maPttt: String(pickCol(row, ['MA_PTTT']) || '').trim(),
         maPtttQt: String(pickCol(row, ['MA_PTTT_QT']) || '').trim(),
+        maMay,
         monthKey: refTimeAny?.monthKey || '',
         loai: 'DVKT',
         maNhom,
@@ -4954,6 +4959,18 @@ export function buildChamCongWorkbook(params: {
     });
   }
 
+  if (exportMode !== 'ATTENDANCE_ONLY' && patientDetails.some(d => d.loai === 'DVKT' && Boolean((d.maMay || '').trim()))) {
+    addMachineCapacitySheets({
+      wb,
+      patientDetails,
+      patients,
+      monthKey: effectiveRevMonth,
+      realTime,
+      thinBorder,
+      prefixWithSheetIndex: true,
+    });
+  }
+
   const fileName =
     exportMode === 'ATTENDANCE_ONLY'
       ? `ChamCong_NhanVien_${periodFileTag}_xuat_${realTime.fileStamp}.xlsx`
@@ -6018,6 +6035,8 @@ function addDrugOrderLogSheet(
     'Tên bác sĩ',
     'Mã LK',
     'Khoa',
+    'Mã nhóm',
+    'Tên nhóm',
     'Mã thuốc',
     'Tên thuốc',
     'ĐVT',
@@ -6069,6 +6088,8 @@ function addDrugOrderLogSheet(
     const dirInfo = dirByCchn.get(normalizeCchnKey(rec.staffCode));
     const row = ws.getRow(rowIdx++);
     row.height = 20;
+    const maNhom = normalizeDvktGroupCode(rec.maNhom);
+    const tenNhom = rec.tenNhom || getDvktGroupName(maNhom);
     const vals = [
       idx + 1,
       rec.dateKey,
@@ -6077,6 +6098,8 @@ function addDrugOrderLogSheet(
       dirInfo?.tenNhanVien || rec.staffCode,
       rec.maLk,
       rec.maKhoa,
+      maNhom,
+      tenNhom,
       rec.maThuoc,
       rec.tenThuoc,
       rec.donViTinh,
@@ -6093,9 +6116,9 @@ function addDrugOrderLogSheet(
       c.value = v;
       c.font = { name: 'Times New Roman', size: 9.5, bold: i === 4 };
       c.border = thinBorder;
-      if ([3, 4, 5, 8].includes(i)) {
+      if ([3, 4, 5, 8, 10].includes(i)) {
         c.alignment = { horizontal: 'left', vertical: 'middle' };
-      } else if (i >= 11) {
+      } else if (i >= 13) {
         c.alignment = { horizontal: 'right', vertical: 'middle' };
         c.numFmt = moneyFmt(Number(v));
       } else {
@@ -6120,7 +6143,7 @@ function addDrugOrderLogSheet(
 
   const grandRow = ws.getRow(rowIdx++);
   grandRow.height = 25;
-  ws.mergeCells(grandRow.number, 1, grandRow.number, 10);
+  ws.mergeCells(grandRow.number, 1, grandRow.number, 12);
 
   const hasData = lastDataRow >= 4;
   const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
@@ -6128,26 +6151,26 @@ function addDrugOrderLogSheet(
 
   const gVals: Array<ExcelJS.CellValue> = [
     `TỔNG CỘNG NHẬT KÝ KÊ ĐƠN (${sorted.length} dòng)`,
-    '', '', '', '', '', '', '', '', '',
-    subCell('K', totalSl),
+    '', '', '', '', '', '', '', '', '', '', '',
+    subCell('M', totalSl),
     '',
-    subCell('M', totalBv),
-    subCell('N', totalBh),
-    subCell('O', totalBhtt),
-    subCell('P', totalBntt),
-    subCell('Q', totalBncct),
+    subCell('O', totalBv),
+    subCell('P', totalBh),
+    subCell('Q', totalBhtt),
+    subCell('R', totalBntt),
+    subCell('S', totalBncct),
   ];
 
   gVals.forEach((v, i) => {
     const c = grandRow.getCell(i + 1);
-    if (i === 0 || i >= 10) c.value = v;
+    if (i === 0 || i >= 12) c.value = v;
     c.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
     c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
     c.border = thinBorder;
     if (i === 0) c.alignment = { horizontal: 'center', vertical: 'middle' };
-    else if (i >= 12) {
+    else if (i >= 14) {
       c.alignment = { horizontal: 'right', vertical: 'middle' };
-      const previewMap: Record<number, number> = { 12: totalBv, 13: totalBh, 14: totalBhtt, 15: totalBntt, 16: totalBncct };
+      const previewMap: Record<number, number> = { 14: totalBv, 15: totalBh, 16: totalBhtt, 17: totalBntt, 18: totalBncct };
       c.numFmt = moneyFmt(previewMap[i] ?? 0);
     } else {
       c.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -6160,7 +6183,7 @@ function addDrugOrderLogSheet(
   ws.getCell(fRow, headers.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
   ws.getCell(fRow, headers.length - 4).alignment = { horizontal: 'center' };
 
-  [6, 12, 8, 20, 24, 24, 8, 14, 34, 9, 10, 13, 16, 16, 18, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  [6, 12, 8, 20, 24, 24, 8, 9, 20, 14, 34, 9, 10, 13, 16, 16, 18, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
 }
 
 function addDrugTypeSummarySheet(
@@ -6646,6 +6669,7 @@ function addDoctorDailyDrugSummarySheet(
     'Mã NV',
     'Tên bác sĩ chỉ định',
     'Mã nhóm',
+    'Tên nhóm',
     'Mã thuốc',
     'Tên thuốc / Chế phẩm',
     'Đơn vị tính',
@@ -6686,6 +6710,7 @@ function addDoctorDailyDrugSummarySheet(
     maNv: string;
     staffName: string;
     maNhom: string;
+    tenNhom: string;
     maThuoc: string;
     tenThuoc: string;
     donViTinh: string;
@@ -6722,6 +6747,7 @@ function addDoctorDailyDrugSummarySheet(
       const [y, m, d] = rec.dateKey.split('-');
       const dateVn = y && m && d ? `${d}/${m}/${y}` : rec.dateKey;
       const dowLabel = y && m && d ? DOW_LABELS[getDayOfWeek(rec.dateKey)] || '' : '';
+      const normGroup = normalizeDvktGroupCode(rec.maNhom);
       aggMap.set(key, {
         dateKey: rec.dateKey,
         dateVn,
@@ -6729,7 +6755,8 @@ function addDoctorDailyDrugSummarySheet(
         staffCode,
         maNv,
         staffName,
-        maNhom: rec.maNhom,
+        maNhom: normGroup,
+        tenNhom: rec.tenNhom || getDvktGroupName(normGroup),
         maThuoc: rec.maThuoc,
         tenThuoc: rec.tenThuoc,
         donViTinh: rec.donViTinh,
@@ -6775,6 +6802,7 @@ function addDoctorDailyDrugSummarySheet(
       it.maNv,
       it.staffName,
       it.maNhom,
+      it.tenNhom,
       it.maThuoc,
       it.tenThuoc,
       it.donViTinh,
@@ -6793,14 +6821,14 @@ function addDoctorDailyDrugSummarySheet(
       c.font = {
         name: 'Times New Roman',
         size: 10,
-        bold: i === 1 || i === 5 || i === 13 || i === 14 || i === 15,
-        color: i === 15 ? { argb: '065F46' } : i === 14 ? { argb: '1D4ED8' } : undefined,
+        bold: i === 1 || i === 5 || i === 14 || i === 15 || i === 16,
+        color: i === 16 ? { argb: '065F46' } : i === 15 ? { argb: '1D4ED8' } : undefined,
       };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
       c.border = thinBorder;
-      if (i === 0 || i === 1 || i === 2 || i === 4 || i === 6 || i === 9) {
+      if (i === 0 || i === 1 || i === 2 || i === 4 || i === 6 || i === 10) {
         c.alignment = { horizontal: 'center', vertical: 'middle' };
-      } else if (i >= 10) {
+      } else if (i >= 11) {
         c.alignment = { horizontal: 'right', vertical: 'middle' };
         c.numFmt = moneyFmt(Number(v));
       } else {
@@ -6826,7 +6854,7 @@ function addDoctorDailyDrugSummarySheet(
 
   const grandRow = ws.getRow(rowIdx++);
   grandRow.height = 25;
-  ws.mergeCells(grandRow.number, 1, grandRow.number, 10);
+  ws.mergeCells(grandRow.number, 1, grandRow.number, 11);
 
   const hasData = lastDataRow >= 4;
   const subCell = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
@@ -6834,28 +6862,28 @@ function addDoctorDailyDrugSummarySheet(
 
   const gVals: Array<ExcelJS.CellValue> = [
     `TỔNG CỘNG (${items.length} dòng BS kê theo ngày)`,
-    '', '', '', '', '', '', '', '', '',
-    subCell('K', totalCount),
-    subCell('L', totalSl),
+    '', '', '', '', '', '', '', '', '', '',
+    subCell('L', totalCount),
+    subCell('M', totalSl),
     '',
-    subCell('N', totalBv),
-    subCell('O', totalBh),
-    subCell('P', totalBhtt),
-    subCell('Q', totalBntt),
-    subCell('R', totalBncct),
+    subCell('O', totalBv),
+    subCell('P', totalBh),
+    subCell('Q', totalBhtt),
+    subCell('R', totalBntt),
+    subCell('S', totalBncct),
   ];
 
   gVals.forEach((v, i) => {
     const c = grandRow.getCell(i + 1);
-    if (i === 0 || i >= 10) c.value = v;
+    if (i === 0 || i >= 11) c.value = v;
     c.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
     c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColorHex } };
     c.border = thinBorder;
     if (i === 0) {
       c.alignment = { horizontal: 'center', vertical: 'middle' };
-    } else if (i >= 10) {
+    } else if (i >= 11) {
       c.alignment = { horizontal: 'right', vertical: 'middle' };
-      const previewMap: Record<number, number> = { 10: totalCount, 11: totalSl, 13: totalBv, 14: totalBh, 15: totalBhtt, 16: totalBntt, 17: totalBncct };
+      const previewMap: Record<number, number> = { 11: totalCount, 12: totalSl, 14: totalBv, 15: totalBh, 16: totalBhtt, 17: totalBntt, 18: totalBncct };
       if (i in previewMap) c.numFmt = moneyFmt(previewMap[i]);
     }
   });
@@ -6866,7 +6894,7 @@ function addDoctorDailyDrugSummarySheet(
   ws.getCell(fRow, headers.length - 3).font = { name: 'Times New Roman', size: 10, italic: true };
   ws.getCell(fRow, headers.length - 3).alignment = { horizontal: 'center' };
 
-  [6, 13, 6, 20, 12, 24, 9, 15, 34, 11, 11, 14, 13, 16, 16, 18, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  [6, 13, 6, 20, 12, 24, 9, 20, 15, 34, 11, 11, 14, 13, 16, 16, 18, 16, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
 }
 
 export function buildDrugReportWorkbook(params: {
@@ -7405,6 +7433,8 @@ function addPatientDetailRevenueSheet(
     'Địa chỉ',
     'Ngày YL',
     'Loại',
+    'Mã nhóm',
+    'Tên nhóm',
     'Mã hàng',
     'Tên hàng',
     'ĐVT',
@@ -7448,6 +7478,8 @@ function addPatientDetailRevenueSheet(
     r.height = Math.max(20, 10 + Math.ceil(Math.max(item.tenHang.length / 40, item.diaChi.length / 36, 1)) * 13);
     const bgHex = idx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
     const donGiaDisplay = item.donGiaBv || item.donGiaBh;
+    const maNhom = normalizeDvktGroupCode(item.maNhom);
+    const tenNhom = item.tenNhom || getDvktGroupName(maNhom);
     const vals: Array<ExcelJS.CellValue> = [
       idx + 1,
       item.maLk,
@@ -7455,6 +7487,8 @@ function addPatientDetailRevenueSheet(
       item.diaChi,
       formatXmlDateVn(item.ngayYl),
       item.loai === 'THUOC' ? 'Thuốc' : 'DVKT',
+      maNhom,
+      tenNhom,
       item.maHang,
       item.tenHang,
       item.donViTinh || (item.loai === 'THUOC' ? 'Viên' : 'Lần'),
@@ -7472,18 +7506,18 @@ function addPatientDetailRevenueSheet(
       c.font = {
         name: 'Times New Roman',
         size: 10,
-        bold: i === 2 || i === 11 || i === 12 || i === 13,
-        color: i === 13 ? { argb: '065F46' } : i === 12 ? { argb: '1D4ED8' } : undefined,
+        bold: i === 2 || i === 13 || i === 14 || i === 15,
+        color: i === 15 ? { argb: '065F46' } : i === 14 ? { argb: '1D4ED8' } : undefined,
       };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
       c.border = thinBorder;
-      if ([0, 4, 5, 8].includes(i)) {
+      if ([0, 4, 5, 6, 10].includes(i)) {
         c.alignment = { horizontal: 'center', vertical: 'middle' };
-      } else if (i >= 9) {
+      } else if (i >= 11) {
         c.alignment = { horizontal: 'right', vertical: 'middle' };
         c.numFmt = moneyFmt(Number(v));
       } else {
-        c.alignment = { horizontal: 'left', vertical: 'middle', wrapText: i === 3 || i === 7 };
+        c.alignment = { horizontal: 'left', vertical: 'middle', wrapText: i === 3 || i === 7 || i === 9 };
       }
     });
     sumSl1 = roundMoney2(sumSl1 + item.soLuong);
@@ -7504,34 +7538,34 @@ function addPatientDetailRevenueSheet(
 
   const grandRow1 = ws1.getRow(rowIdx1++);
   grandRow1.height = 25;
-  ws1.mergeCells(grandRow1.number, 1, grandRow1.number, 9);
+  ws1.mergeCells(grandRow1.number, 1, grandRow1.number, 11);
   const hasData1 = lastDataRow1 >= 4;
   const subCell1 = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
     hasData1 ? { formula: `SUBTOTAL(9,${colLetter}4:${colLetter}${lastDataRow1})`, result: fallbackVal } : fallbackVal;
 
   const gVals1: Array<ExcelJS.CellValue> = [
     `TỔNG CỘNG (${sorted.length} mục chi tiết)`,
-    '', '', '', '', '', '', '', '',
-    subCell1('J', sumSl1),
+    '', '', '', '', '', '', '', '', '', '',
+    subCell1('L', sumSl1),
     '',
-    subCell1('L', sumBv1),
-    subCell1('M', sumBh1),
-    subCell1('N', sumBhtt1),
-    subCell1('O', sumBntt1),
-    subCell1('P', sumBncct1),
+    subCell1('N', sumBv1),
+    subCell1('O', sumBh1),
+    subCell1('P', sumBhtt1),
+    subCell1('Q', sumBntt1),
+    subCell1('R', sumBncct1),
   ];
 
   gVals1.forEach((v, i) => {
     const c = grandRow1.getCell(i + 1);
-    if (i === 0 || i >= 9) c.value = v;
+    if (i === 0 || i >= 11) c.value = v;
     c.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
     c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '0F766E' } };
     c.border = thinBorder;
     if (i === 0) {
       c.alignment = { horizontal: 'center', vertical: 'middle' };
-    } else if (i >= 9) {
+    } else if (i >= 11) {
       c.alignment = { horizontal: 'right', vertical: 'middle' };
-      const previewMap: Record<number, number> = { 9: sumSl1, 11: sumBv1, 12: sumBh1, 13: sumBhtt1, 14: sumBntt1, 15: sumBncct1 };
+      const previewMap: Record<number, number> = { 11: sumSl1, 13: sumBv1, 14: sumBh1, 15: sumBhtt1, 16: sumBntt1, 17: sumBncct1 };
       if (i in previewMap) c.numFmt = moneyFmt(previewMap[i]);
     }
   });
@@ -7542,7 +7576,7 @@ function addPatientDetailRevenueSheet(
   ws1.getCell(fRow1, headers1.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
   ws1.getCell(fRow1, headers1.length - 4).alignment = { horizontal: 'center' };
 
-  [6, 18, 26, 36, 12, 9, 15, 42, 9, 10, 13, 16, 16, 18, 16, 18].forEach((w, i) => (ws1.getColumn(i + 1).width = w));
+  [6, 18, 26, 36, 12, 9, 10, 20, 15, 42, 9, 10, 13, 16, 16, 18, 16, 18].forEach((w, i) => (ws1.getColumn(i + 1).width = w));
 }
 
 function addPatientVisitSummarySheet(
@@ -7760,6 +7794,8 @@ function addCombinedDvktDrugSummarySheet(
   const headers3 = [
     'STT',
     'Loại',
+    'Mã nhóm',
+    'Tên nhóm',
     'Mã (DVKT / Thuốc)',
     'Tên (DVKT / Thuốc)',
     'Đơn vị tính',
@@ -7792,6 +7828,8 @@ function addCombinedDvktDrugSummarySheet(
 
   interface CombinedItemAgg {
     loai: 'DVKT' | 'THUOC';
+    maNhom: string;
+    tenNhom: string;
     maHang: string;
     tenHang: string;
     donViTinh: string;
@@ -7808,7 +7846,9 @@ function addCombinedDvktDrugSummarySheet(
   for (const it of sorted) {
     const dvt = it.donViTinh || (it.loai === 'THUOC' ? 'Viên' : 'Lần');
     const donGia = it.donGiaBv || it.donGiaBh;
-    const key = `${it.loai}|${it.maHang.toUpperCase()}|${it.tenHang.toLowerCase()}|${dvt.toLowerCase()}|${donGia}`;
+    const maNhom = normalizeDvktGroupCode(it.maNhom);
+    const tenNhom = it.tenNhom || getDvktGroupName(maNhom);
+    const key = `${it.loai}|${maNhom}|${it.maHang.toUpperCase()}|${it.tenHang.toLowerCase()}|${dvt.toLowerCase()}|${donGia}`;
     const existing = aggMap.get(key);
     if (existing) {
       existing.soLuong = roundMoney2(existing.soLuong + it.soLuong);
@@ -7820,6 +7860,8 @@ function addCombinedDvktDrugSummarySheet(
     } else {
       aggMap.set(key, {
         loai: it.loai,
+        maNhom,
+        tenNhom,
         maHang: it.maHang,
         tenHang: it.tenHang,
         donViTinh: dvt,
@@ -7855,6 +7897,8 @@ function addCombinedDvktDrugSummarySheet(
     const vals: Array<ExcelJS.CellValue> = [
       idx + 1,
       it.loai === 'THUOC' ? 'Thuốc' : 'DVKT',
+      it.maNhom,
+      it.tenNhom,
       it.maHang,
       it.tenHang,
       it.donViTinh,
@@ -7872,18 +7916,18 @@ function addCombinedDvktDrugSummarySheet(
       c.font = {
         name: 'Times New Roman',
         size: 10,
-        bold: i === 3 || i === 7 || i === 8 || i === 9,
-        color: i === 9 ? { argb: '065F46' } : i === 8 ? { argb: '1D4ED8' } : undefined,
+        bold: i === 5 || i === 9 || i === 10 || i === 11,
+        color: i === 11 ? { argb: '065F46' } : i === 10 ? { argb: '1D4ED8' } : undefined,
       };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
       c.border = thinBorder;
-      if ([0, 1, 4].includes(i)) {
+      if ([0, 1, 2, 6].includes(i)) {
         c.alignment = { horizontal: 'center', vertical: 'middle' };
-      } else if (i >= 5) {
+      } else if (i >= 7) {
         c.alignment = { horizontal: 'right', vertical: 'middle' };
         c.numFmt = moneyFmt(Number(v));
       } else {
-        c.alignment = { horizontal: 'left', vertical: 'middle', wrapText: i === 3 };
+        c.alignment = { horizontal: 'left', vertical: 'middle', wrapText: i === 3 || i === 5 };
       }
     });
     sumSl3 = roundMoney2(sumSl3 + it.soLuong);
@@ -7904,34 +7948,34 @@ function addCombinedDvktDrugSummarySheet(
 
   const grandRow3 = ws3.getRow(rowIdx3++);
   grandRow3.height = 25;
-  ws3.mergeCells(grandRow3.number, 1, grandRow3.number, 5);
+  ws3.mergeCells(grandRow3.number, 1, grandRow3.number, 7);
   const hasData3 = lastDataRow3 >= 4;
   const subCell3 = (colLetter: string, fallbackVal: number): ExcelJS.CellValue =>
     hasData3 ? { formula: `SUBTOTAL(9,${colLetter}4:${colLetter}${lastDataRow3})`, result: fallbackVal } : fallbackVal;
 
   const gVals3: Array<ExcelJS.CellValue> = [
     `TỔNG CỘNG (${items.length} danh mục DVKT & Thuốc)`,
-    '', '', '', '',
-    subCell3('F', sumSl3),
+    '', '', '', '', '', '',
+    subCell3('H', sumSl3),
     '',
-    subCell3('H', sumBv3),
-    subCell3('I', sumBh3),
-    subCell3('J', sumBhtt3),
-    subCell3('K', sumBntt3),
-    subCell3('L', sumBncct3),
+    subCell3('J', sumBv3),
+    subCell3('K', sumBh3),
+    subCell3('L', sumBhtt3),
+    subCell3('M', sumBntt3),
+    subCell3('N', sumBncct3),
   ];
 
   gVals3.forEach((v, i) => {
     const c = grandRow3.getCell(i + 1);
-    if (i === 0 || i >= 5) c.value = v;
+    if (i === 0 || i >= 7) c.value = v;
     c.font = { name: 'Times New Roman', size: 10.5, bold: true, color: { argb: 'FFFFFF' } };
     c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '0369A1' } };
     c.border = thinBorder;
     if (i === 0) {
       c.alignment = { horizontal: 'center', vertical: 'middle' };
-    } else if (i >= 5) {
+    } else if (i >= 7) {
       c.alignment = { horizontal: 'right', vertical: 'middle' };
-      const previewMap: Record<number, number> = { 5: sumSl3, 7: sumBv3, 8: sumBh3, 9: sumBhtt3, 10: sumBntt3, 11: sumBncct3 };
+      const previewMap: Record<number, number> = { 7: sumSl3, 9: sumBv3, 10: sumBh3, 11: sumBhtt3, 12: sumBntt3, 13: sumBncct3 };
       if (i in previewMap) c.numFmt = moneyFmt(previewMap[i]);
     }
   });
@@ -7942,7 +7986,7 @@ function addCombinedDvktDrugSummarySheet(
   ws3.getCell(fRow3, headers3.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
   ws3.getCell(fRow3, headers3.length - 4).alignment = { horizontal: 'center' };
 
-  [6, 10, 16, 44, 12, 12, 14, 16, 16, 18, 16, 18].forEach((w, i) => (ws3.getColumn(i + 1).width = w));
+  [6, 10, 10, 20, 16, 44, 12, 12, 14, 16, 16, 18, 16, 18].forEach((w, i) => (ws3.getColumn(i + 1).width = w));
 }
 
 function addCostBreakdownSummarySheet(
@@ -9050,6 +9094,1508 @@ export async function exportDvktGroupDetailWorkbook(params: {
   monthKey?: string;
 }): Promise<void> {
   const { wb, fileName } = buildDvktGroupDetailWorkbook(params);
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+
+// ============================================================================
+// BÁO CÁO CÔNG SUẤT MÁY, THỜI GIAN DÙNG MÁY, DOANH THU & CẢNH BÁO TRÙNG GIỜ
+// ============================================================================
+
+export type MachineConflictType =
+  | 'NONE'
+  | 'DIFF_PATIENT_EQUAL'
+  | 'DIFF_PATIENT_OVERLAP'
+  | 'SAME_PATIENT_OVERLAP';
+
+export interface MachineUsageDetailRow {
+  maMay: string;
+  maLk: string;
+  maBn: string;
+  hoTen: string;
+  maTheBhyt: string;
+  ngayVao: string;
+  ngayRa: string;
+  maKhoa: string;
+  maNhom: string;
+  tenNhom: string;
+  maDichVu: string;
+  tenDichVu: string;
+  soLuong: number;
+  dateKey: string;
+  monthKey: string;
+  dayOfWeekLabel: string;
+  ngayYlFormatted: string;
+  startFormatted: string;
+  endFormatted: string;
+  startTimeOnly: string;
+  endTimeOnly: string;
+  startEpochMin: number;
+  endEpochMin: number;
+  durationMinutes: number;
+  thanhTienBv: number;
+  thanhTienBh: number;
+  tienBhtt: number;
+  tienBntt: number;
+  tienBncct: number;
+  maBacSi: string;
+  nguoiThucHien: string;
+  conflictType: MachineConflictType;
+  conflictLabel: string;
+  conflictNote: string;
+  conflictPeerCount: number;
+}
+
+export interface MachineSummaryRow {
+  maMay: string;
+  maNhom: string;
+  tenNhom: string;
+  mainGroupName: string;
+  activeDays: number;
+  patientCount: number;
+  usageCount: number;
+  totalQuantity: number;
+  rawTotalMinutes: number;
+  actualActiveMinutes: number;
+  avgMinutesPerUse: number;
+  conflictDiffPatientCount: number;
+  conflictSamePatientCount: number;
+  tongTienBv: number;
+  tongTienBh: number;
+  tienBhtt: number;
+  tienBntt: number;
+  tienBncct: number;
+  warningNote: string;
+}
+
+export interface MachineDvktSummaryRow {
+  maMay: string;
+  maNhom: string;
+  tenNhom: string;
+  maDichVu: string;
+  tenDichVu: string;
+  patientCount: number;
+  usageCount: number;
+  totalQuantity: number;
+  rawTotalMinutes: number;
+  avgMinutesPerUse: number;
+  minMinutes: number;
+  maxMinutes: number;
+  conflictDiffPatientCount: number;
+  tongTienBv: number;
+  tongTienBh: number;
+  tienBhtt: number;
+  tienBntt: number;
+  tienBncct: number;
+}
+
+export interface MachineDailySummaryRow {
+  dateKey: string;
+  dateVn: string;
+  dowLabel: string;
+  maMay: string;
+  maNhom: string;
+  tenNhom: string;
+  patientCount: number;
+  usageCount: number;
+  totalQuantity: number;
+  earliestTime: string;
+  latestTime: string;
+  rawTotalMinutes: number;
+  actualActiveMinutes: number;
+  conflictDiffPatientCount: number;
+  tongTienBv: number;
+  tongTienBh: number;
+  tienBhtt: number;
+  tienBntt: number;
+  tienBncct: number;
+  conflictNote: string;
+}
+
+export interface MachineMonthlySummaryRow {
+  monthKey: string;
+  monthLabel: string;
+  maMay: string;
+  maNhom: string;
+  tenNhom: string;
+  activeDays: number;
+  patientCount: number;
+  usageCount: number;
+  totalQuantity: number;
+  rawTotalMinutes: number;
+  actualActiveMinutes: number;
+  conflictDiffPatientCount: number;
+  tongTienBv: number;
+  tongTienBh: number;
+  tienBhtt: number;
+  tienBntt: number;
+  tienBncct: number;
+}
+
+export interface MachineCapacityReportResult {
+  detailRows: MachineUsageDetailRow[];
+  machineSummaries: MachineSummaryRow[];
+  dvktSummaries: MachineDvktSummaryRow[];
+  dailySummaries: MachineDailySummaryRow[];
+  monthlySummaries: MachineMonthlySummaryRow[];
+  availableMachines: Array<{ code: string; usageCount: number; conflictCount: number }>;
+  grandTotals: {
+    totalMachines: number;
+    totalPatients: number;
+    totalUsages: number;
+    totalQuantity: number;
+    rawTotalMinutes: number;
+    actualActiveMinutes: number;
+    conflictDiffPatientCount: number;
+    conflictSamePatientCount: number;
+    tongTienBv: number;
+    tongTienBh: number;
+    tienBhtt: number;
+    tienBntt: number;
+    tienBncct: number;
+  };
+}
+
+function parseDateTimeToEpochInfo(raw?: string): {
+  dateKey: string;
+  monthKey: string;
+  timeStr: string;
+  formatted: string;
+  epochMin: number;
+} | null {
+  const parsed = parseXml3DateTime(raw);
+  if (!parsed) return null;
+  const [y, m, d] = parsed.dateKey.split('-').map(Number);
+  const epochMin = Math.floor(Date.UTC(y, m - 1, d) / 60000) + parsed.minuteOfDay;
+  const dd = String(d).padStart(2, '0');
+  const mm = String(m).padStart(2, '0');
+  return {
+    dateKey: parsed.dateKey,
+    monthKey: parsed.monthKey,
+    timeStr: parsed.timeStr,
+    formatted: `${dd}/${mm}/${y} ${parsed.timeStr}`,
+    epochMin,
+  };
+}
+
+function mergeEpochIntervalsMinutes(intervals: Array<[number, number]>): number {
+  const valid = intervals
+    .filter(([s, e]) => s > 0 && e >= s)
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (valid.length === 0) return 0;
+  let total = 0;
+  let [curS, curE] = valid[0];
+  for (let i = 1; i < valid.length; i++) {
+    const [s, e] = valid[i];
+    if (s <= curE) {
+      if (e > curE) curE = e;
+    } else {
+      total += curE - curS;
+      curS = s;
+      curE = e;
+    }
+  }
+  total += curE - curS;
+  return total;
+}
+
+function formatDistinctGroups(groupMap: Map<string, string>): { maNhom: string; tenNhom: string } {
+  const entries = Array.from(groupMap.entries()).sort((a, b) => {
+    const na = Number(a[0]);
+    const nb = Number(b[0]);
+    if (!Number.isNaN(na) && !Number.isNaN(nb) && na !== nb) return na - nb;
+    return a[0].localeCompare(b[0]);
+  });
+  const codes: string[] = [];
+  const names: string[] = [];
+  const seenNames = new Set<string>();
+  for (const [code, name] of entries) {
+    const cleanCode = code.trim();
+    const cleanName = (name || '').trim();
+    if (cleanCode && cleanCode !== cleanName) codes.push(cleanCode);
+    if (cleanName && !seenNames.has(cleanName)) {
+      seenNames.add(cleanName);
+      names.push(cleanName);
+    }
+  }
+  return {
+    maNhom: codes.join(', '),
+    tenNhom: names.join(', '),
+  };
+}
+
+/**
+ * Tổng hợp báo cáo Công suất Máy (`MA_MAY`), thời gian sử dụng trên từng DVKT,
+ * thống kê theo Ngày / Tháng / Toàn kỳ XML, Doanh thu từng máy, Chi tiết từng bệnh nhân
+ * và phát hiện trùng giờ / chồng chéo thời gian trên cùng 1 mã máy.
+ */
+export function computeMachineCapacityReport(
+  patientDetails: PatientDetailRevenueRow[],
+  patients: PatientXml1Info[] = [],
+  monthFilter?: string,
+  options?: {
+    machineCode?: string;
+    onlyConflicts?: boolean;
+    searchQuery?: string;
+  }
+): MachineCapacityReportResult {
+  const enrichedAll = enrichPatientDetails(patientDetails, patients).filter(
+    d => d.loai === 'DVKT' && Boolean((d.maMay || '').trim())
+  );
+
+  const caseMonthMap = buildCaseMonthMap({
+    patients,
+    patientDetails: enrichedAll,
+  });
+  const useMonth = monthFilter && monthFilter !== 'ALL' ? monthFilter : undefined;
+  const scoped = filterByCaseMonth(enrichedAll, useMonth, caseMonthMap);
+
+  const rawDetails: MachineUsageDetailRow[] = scoped.map(d => {
+    const maMay = String(d.maMay || '').trim();
+    const ylInfo = parseDateTimeToEpochInfo(d.ngayYlRaw || d.ngayYl);
+    const thInfo = parseDateTimeToEpochInfo(d.ngayThYlRaw);
+    const kqInfo = parseDateTimeToEpochInfo(d.ngayKqRaw);
+
+    const startInfo = thInfo || ylInfo || kqInfo;
+    const endInfo = kqInfo || thInfo || ylInfo;
+
+    const startEpochMin = startInfo?.epochMin || 0;
+    const endEpochMin = endInfo ? Math.max(startEpochMin, endInfo.epochMin) : startEpochMin;
+    const durationMinutes = startEpochMin > 0 ? Math.max(0, endEpochMin - startEpochMin) : 0;
+
+    const dateKey = startInfo?.dateKey || ylInfo?.dateKey || d.ngayYl || '';
+    const monthKey = dateKey ? dateKey.slice(0, 7) : d.monthKey || '';
+    const dowLabel = dateKey && /^\d{4}-\d{2}-\d{2}$/.test(dateKey) ? DOW_LABELS[getDayOfWeek(dateKey)] || '' : '';
+
+    return {
+      maMay,
+      maLk: d.maLk || '',
+      maBn: d.maBn || '',
+      hoTen: d.hoTen || '',
+      maTheBhyt: d.maTheBhyt || '',
+      ngayVao: d.ngayVao || '',
+      ngayRa: d.ngayRa || '',
+      maKhoa: d.maKhoa || '',
+      maNhom: normalizeDvktGroupCode(d.maNhom),
+      tenNhom: d.tenNhom || getDvktGroupName(d.maNhom),
+      maDichVu: d.maHang || '',
+      tenDichVu: d.tenHang || '',
+      soLuong: d.soLuong || 0,
+      dateKey,
+      monthKey,
+      dayOfWeekLabel: dowLabel,
+      ngayYlFormatted: ylInfo?.formatted || d.ngayYlRaw || d.ngayYl || '',
+      startFormatted: startInfo?.formatted || d.ngayThYlRaw || '',
+      endFormatted: endInfo?.formatted || d.ngayKqRaw || '',
+      startTimeOnly: startInfo?.timeStr || '',
+      endTimeOnly: endInfo?.timeStr || '',
+      startEpochMin,
+      endEpochMin,
+      durationMinutes,
+      thanhTienBv: d.thanhTienBv || 0,
+      thanhTienBh: d.thanhTienBh || 0,
+      tienBhtt: d.tienBhtt || 0,
+      tienBntt: d.tienBntt || 0,
+      tienBncct: d.tienBncct || 0,
+      maBacSi: d.maBacSi || '',
+      nguoiThucHien: d.nguoiThucHien || '',
+      conflictType: 'NONE',
+      conflictLabel: 'Hợp lệ',
+      conflictNote: '',
+      conflictPeerCount: 0,
+    };
+  });
+
+  // Phát hiện trùng giờ (= nhau) hoặc chồng chéo thời gian trên CÙNG 1 MÃ MÁY (chạy trước khi lọc search/onlyConflicts)
+  const byMachineForConflict = new Map<string, MachineUsageDetailRow[]>();
+  for (const row of rawDetails) {
+    const key = row.maMay.toUpperCase();
+    const arr = byMachineForConflict.get(key);
+    if (arr) arr.push(row);
+    else byMachineForConflict.set(key, [row]);
+  }
+
+  for (const list of byMachineForConflict.values()) {
+    list.sort(
+      (a, b) =>
+        a.startEpochMin - b.startEpochMin ||
+        a.endEpochMin - b.endEpochMin ||
+        a.maLk.localeCompare(b.maLk)
+    );
+
+    const diffNotes: string[][] = list.map(() => []);
+    const sameNotes: string[][] = list.map(() => []);
+    const hasDiffEqual: boolean[] = list.map(() => false);
+    const hasDiffOverlap: boolean[] = list.map(() => false);
+
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (a.startEpochMin <= 0) continue;
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        if (b.startEpochMin <= 0) continue;
+        // Đã sort theo startEpochMin tăng dần nên nếu b bắt đầu sau khi a kết thúc thì dừng luôn vòng j
+        if (b.startEpochMin > a.endEpochMin) break;
+
+        const isEqual = a.startEpochMin === b.startEpochMin && a.endEpochMin === b.endEpochMin;
+        const aHasDur = a.endEpochMin > a.startEpochMin;
+        const bHasDur = b.endEpochMin > b.startEpochMin;
+        const isOverlap =
+          isEqual ||
+          (aHasDur && bHasDur
+            ? b.startEpochMin < a.endEpochMin
+            : b.startEpochMin <= a.endEpochMin);
+
+        if (!isOverlap) continue;
+
+        const ovMin = Math.max(
+          0,
+          Math.min(a.endEpochMin, b.endEpochMin) - Math.max(a.startEpochMin, b.startEpochMin)
+        );
+        const isSamePatient = Boolean(a.maLk && b.maLk && a.maLk === b.maLk);
+
+        const peerLabel = (p: MachineUsageDetailRow) => {
+          const who = p.hoTen ? `${p.hoTen}${p.maLk ? ` (${p.maLk})` : ''}` : p.maLk || 'BN';
+          const span =
+            p.startTimeOnly && p.endTimeOnly && p.startTimeOnly !== p.endTimeOnly
+              ? `${p.startTimeOnly}–${p.endTimeOnly}`
+              : p.startTimeOnly || p.startFormatted;
+          return `${who} • ${p.tenDichVu} (${span})`;
+        };
+
+        if (!isSamePatient) {
+          if (isEqual) {
+            hasDiffEqual[i] = true;
+            hasDiffEqual[j] = true;
+          } else {
+            hasDiffOverlap[i] = true;
+            hasDiffOverlap[j] = true;
+          }
+          const tag = isEqual ? 'TRÙNG GIỜ (= nhau)' : `CHỒNG CHÉO ${ovMin}p`;
+          diffNotes[i].push(`${tag} với ${peerLabel(b)}`);
+          diffNotes[j].push(`${tag} với ${peerLabel(a)}`);
+        } else {
+          const spanB =
+            b.startTimeOnly && b.endTimeOnly && b.startTimeOnly !== b.endTimeOnly
+              ? `${b.startTimeOnly}–${b.endTimeOnly}`
+              : b.startTimeOnly;
+          const spanA =
+            a.startTimeOnly && a.endTimeOnly && a.startTimeOnly !== a.endTimeOnly
+              ? `${a.startTimeOnly}–${a.endTimeOnly}`
+              : a.startTimeOnly;
+          sameNotes[i].push(`${b.tenDichVu} (${spanB})`);
+          sameNotes[j].push(`${a.tenDichVu} (${spanA})`);
+        }
+      }
+    }
+
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (hasDiffEqual[i] || hasDiffOverlap[i]) {
+        r.conflictType = hasDiffEqual[i] ? 'DIFF_PATIENT_EQUAL' : 'DIFF_PATIENT_OVERLAP';
+        r.conflictLabel = hasDiffEqual[i]
+          ? 'TRÙNG GIỜ (Khác BN)'
+          : 'CHỒNG CHÉO GIỜ (Khác BN)';
+        r.conflictPeerCount = diffNotes[i].length;
+        const shown = diffNotes[i].slice(0, 3);
+        const extra = diffNotes[i].length > 3 ? ` (+${diffNotes[i].length - 3} lượt khác)` : '';
+        r.conflictNote = shown.join(' | ') + extra;
+      } else if (sameNotes[i].length > 0) {
+        r.conflictType = 'SAME_PATIENT_OVERLAP';
+        r.conflictLabel = 'Chạy đồng thời (Cùng BN)';
+        r.conflictPeerCount = sameNotes[i].length;
+        const shown = sameNotes[i].slice(0, 3);
+        const extra = sameNotes[i].length > 3 ? ` (+${sameNotes[i].length - 3} DVKT)` : '';
+        r.conflictNote = `Cùng 1 BN chạy đồng thời: ${shown.join('; ')}${extra}`;
+      }
+    }
+  }
+
+  // Danh sách máy khả dụng (trước khi lọc machineCode / onlyConflicts / searchQuery)
+  const availMachineMap = new Map<string, { code: string; usageCount: number; conflictCount: number }>();
+  for (const r of rawDetails) {
+    const k = r.maMay.toUpperCase();
+    const cur = availMachineMap.get(k);
+    const isDiffConflict =
+      r.conflictType === 'DIFF_PATIENT_EQUAL' || r.conflictType === 'DIFF_PATIENT_OVERLAP';
+    if (cur) {
+      cur.usageCount++;
+      if (isDiffConflict) cur.conflictCount++;
+    } else {
+      availMachineMap.set(k, {
+        code: r.maMay,
+        usageCount: 1,
+        conflictCount: isDiffConflict ? 1 : 0,
+      });
+    }
+  }
+  const availableMachines = Array.from(availMachineMap.values()).sort(
+    (a, b) => b.conflictCount - a.conflictCount || b.usageCount - a.usageCount || a.code.localeCompare(b.code)
+  );
+
+  // Áp bộ lọc tùy chọn từ UI / xuất lọc
+  const normMachineFilter = (options?.machineCode || '').trim().toUpperCase();
+  const onlyConflicts = Boolean(options?.onlyConflicts);
+  const searchQ = (options?.searchQuery || '').trim().toLowerCase();
+
+  const detailRows = rawDetails
+    .filter(r => {
+      if (normMachineFilter && r.maMay.toUpperCase() !== normMachineFilter) return false;
+      if (
+        onlyConflicts &&
+        r.conflictType !== 'DIFF_PATIENT_EQUAL' &&
+        r.conflictType !== 'DIFF_PATIENT_OVERLAP'
+      ) {
+        return false;
+      }
+      if (searchQ) {
+        const hay = `${r.maMay} ${r.maLk} ${r.maBn} ${r.hoTen} ${r.maDichVu} ${r.tenDichVu} ${r.maNhom} ${r.tenNhom} ${r.maKhoa} ${r.conflictNote}`.toLowerCase();
+        if (!hay.includes(searchQ)) return false;
+      }
+      return true;
+    })
+    .sort(
+      (a, b) =>
+        a.maMay.localeCompare(b.maMay) ||
+        a.startEpochMin - b.startEpochMin ||
+        a.endEpochMin - b.endEpochMin ||
+        a.maLk.localeCompare(b.maLk)
+    );
+
+  // 1. Tổng hợp Công suất & Doanh thu theo từng Máy
+  const machineAgg = new Map<
+    string,
+    {
+      maMay: string;
+      groups: Map<string, string>;
+      groupCounts: Map<string, number>;
+      days: Set<string>;
+      patients: Set<string>;
+      intervals: Array<[number, number]>;
+      usageCount: number;
+      totalQuantity: number;
+      rawTotalMinutes: number;
+      conflictDiffPatientCount: number;
+      conflictSamePatientCount: number;
+      tongTienBv: number;
+      tongTienBh: number;
+      tienBhtt: number;
+      tienBntt: number;
+      tienBncct: number;
+      conflictDays: Set<string>;
+    }
+  >();
+
+  // 2. Tổng hợp theo từng Máy + DVKT
+  const dvktAgg = new Map<
+    string,
+    {
+      maMay: string;
+      maNhom: string;
+      tenNhom: string;
+      maDichVu: string;
+      tenDichVu: string;
+      patients: Set<string>;
+      usageCount: number;
+      totalQuantity: number;
+      rawTotalMinutes: number;
+      minMinutes: number;
+      maxMinutes: number;
+      conflictDiffPatientCount: number;
+      tongTienBv: number;
+      tongTienBh: number;
+      tienBhtt: number;
+      tienBntt: number;
+      tienBncct: number;
+    }
+  >();
+
+  // 3. Tổng hợp theo từng Ngày + Máy
+  const dailyAgg = new Map<
+    string,
+    {
+      dateKey: string;
+      dowLabel: string;
+      maMay: string;
+      groups: Map<string, string>;
+      patients: Set<string>;
+      intervals: Array<[number, number]>;
+      usageCount: number;
+      totalQuantity: number;
+      earliestMin: number;
+      latestMin: number;
+      earliestTime: string;
+      latestTime: string;
+      rawTotalMinutes: number;
+      conflictDiffPatientCount: number;
+      tongTienBv: number;
+      tongTienBh: number;
+      tienBhtt: number;
+      tienBntt: number;
+      tienBncct: number;
+      conflictSamples: string[];
+    }
+  >();
+
+  // 4. Tổng hợp theo từng Tháng + Máy
+  const monthlyAgg = new Map<
+    string,
+    {
+      monthKey: string;
+      maMay: string;
+      groups: Map<string, string>;
+      days: Set<string>;
+      patients: Set<string>;
+      intervals: Array<[number, number]>;
+      usageCount: number;
+      totalQuantity: number;
+      rawTotalMinutes: number;
+      conflictDiffPatientCount: number;
+      tongTienBv: number;
+      tongTienBh: number;
+      tienBhtt: number;
+      tienBntt: number;
+      tienBncct: number;
+    }
+  >();
+
+  const allPatientsSet = new Set<string>();
+
+  for (const r of detailRows) {
+    const mKey = r.maMay.toUpperCase();
+    const patKey = r.maLk || r.maBn || r.hoTen;
+    if (patKey) allPatientsSet.add(patKey);
+    const isDiffConflict =
+      r.conflictType === 'DIFF_PATIENT_EQUAL' || r.conflictType === 'DIFF_PATIENT_OVERLAP';
+    const isSameConflict = r.conflictType === 'SAME_PATIENT_OVERLAP';
+
+    // Machine summary
+    let ms = machineAgg.get(mKey);
+    if (!ms) {
+      ms = {
+        maMay: r.maMay,
+        groups: new Map(),
+        groupCounts: new Map(),
+        days: new Set(),
+        patients: new Set(),
+        intervals: [],
+        usageCount: 0,
+        totalQuantity: 0,
+        rawTotalMinutes: 0,
+        conflictDiffPatientCount: 0,
+        conflictSamePatientCount: 0,
+        tongTienBv: 0,
+        tongTienBh: 0,
+        tienBhtt: 0,
+        tienBntt: 0,
+        tienBncct: 0,
+        conflictDays: new Set(),
+      };
+      machineAgg.set(mKey, ms);
+    }
+    ms.groups.set(r.maNhom || r.tenNhom, r.tenNhom);
+    ms.groupCounts.set(r.tenNhom, (ms.groupCounts.get(r.tenNhom) || 0) + 1);
+    if (r.dateKey) ms.days.add(r.dateKey);
+    if (patKey) ms.patients.add(patKey);
+    if (r.startEpochMin > 0) ms.intervals.push([r.startEpochMin, r.endEpochMin]);
+    ms.usageCount++;
+    ms.totalQuantity = roundMoney2(ms.totalQuantity + r.soLuong);
+    ms.rawTotalMinutes += r.durationMinutes;
+    if (isDiffConflict) {
+      ms.conflictDiffPatientCount++;
+      if (r.dateKey) ms.conflictDays.add(formatYmdToVnDate(r.dateKey));
+    }
+    if (isSameConflict) ms.conflictSamePatientCount++;
+    ms.tongTienBv = roundMoney2(ms.tongTienBv + r.thanhTienBv);
+    ms.tongTienBh = roundMoney2(ms.tongTienBh + r.thanhTienBh);
+    ms.tienBhtt = roundMoney2(ms.tienBhtt + r.tienBhtt);
+    ms.tienBntt = roundMoney2(ms.tienBntt + r.tienBntt);
+    ms.tienBncct = roundMoney2(ms.tienBncct + r.tienBncct);
+
+    // Machine + DVKT summary
+    const dvKey = `${mKey}|${r.maDichVu.toUpperCase()}|${r.tenDichVu.toUpperCase()}`;
+    let dv = dvktAgg.get(dvKey);
+    if (!dv) {
+      dv = {
+        maMay: r.maMay,
+        maNhom: r.maNhom,
+        tenNhom: r.tenNhom,
+        maDichVu: r.maDichVu,
+        tenDichVu: r.tenDichVu,
+        patients: new Set(),
+        usageCount: 0,
+        totalQuantity: 0,
+        rawTotalMinutes: 0,
+        minMinutes: r.durationMinutes,
+        maxMinutes: r.durationMinutes,
+        conflictDiffPatientCount: 0,
+        tongTienBv: 0,
+        tongTienBh: 0,
+        tienBhtt: 0,
+        tienBntt: 0,
+        tienBncct: 0,
+      };
+      dvktAgg.set(dvKey, dv);
+    }
+    if (patKey) dv.patients.add(patKey);
+    dv.usageCount++;
+    dv.totalQuantity = roundMoney2(dv.totalQuantity + r.soLuong);
+    dv.rawTotalMinutes += r.durationMinutes;
+    if (r.durationMinutes < dv.minMinutes) dv.minMinutes = r.durationMinutes;
+    if (r.durationMinutes > dv.maxMinutes) dv.maxMinutes = r.durationMinutes;
+    if (isDiffConflict) dv.conflictDiffPatientCount++;
+    dv.tongTienBv = roundMoney2(dv.tongTienBv + r.thanhTienBv);
+    dv.tongTienBh = roundMoney2(dv.tongTienBh + r.thanhTienBh);
+    dv.tienBhtt = roundMoney2(dv.tienBhtt + r.tienBhtt);
+    dv.tienBntt = roundMoney2(dv.tienBntt + r.tienBntt);
+    dv.tienBncct = roundMoney2(dv.tienBncct + r.tienBncct);
+
+    // Daily summary
+    const dKey = `${r.dateKey || 'KHONG_NGAY'}|${mKey}`;
+    let dy = dailyAgg.get(dKey);
+    if (!dy) {
+      dy = {
+        dateKey: r.dateKey || '',
+        dowLabel: r.dayOfWeekLabel,
+        maMay: r.maMay,
+        groups: new Map(),
+        patients: new Set(),
+        intervals: [],
+        usageCount: 0,
+        totalQuantity: 0,
+        earliestMin: Number.MAX_SAFE_INTEGER,
+        latestMin: 0,
+        earliestTime: '',
+        latestTime: '',
+        rawTotalMinutes: 0,
+        conflictDiffPatientCount: 0,
+        tongTienBv: 0,
+        tongTienBh: 0,
+        tienBhtt: 0,
+        tienBntt: 0,
+        tienBncct: 0,
+        conflictSamples: [],
+      };
+      dailyAgg.set(dKey, dy);
+    }
+    dy.groups.set(r.maNhom || r.tenNhom, r.tenNhom);
+    if (patKey) dy.patients.add(patKey);
+    if (r.startEpochMin > 0) {
+      dy.intervals.push([r.startEpochMin, r.endEpochMin]);
+      if (r.startEpochMin < dy.earliestMin) {
+        dy.earliestMin = r.startEpochMin;
+        dy.earliestTime = r.startTimeOnly;
+      }
+      if (r.endEpochMin > dy.latestMin) {
+        dy.latestMin = r.endEpochMin;
+        dy.latestTime = r.endTimeOnly;
+      }
+    }
+    dy.usageCount++;
+    dy.totalQuantity = roundMoney2(dy.totalQuantity + r.soLuong);
+    dy.rawTotalMinutes += r.durationMinutes;
+    if (isDiffConflict) {
+      dy.conflictDiffPatientCount++;
+      if (dy.conflictSamples.length < 3) {
+        dy.conflictSamples.push(
+          `${r.hoTen || r.maLk} (${r.startTimeOnly}–${r.endTimeOnly})`
+        );
+      }
+    }
+    dy.tongTienBv = roundMoney2(dy.tongTienBv + r.thanhTienBv);
+    dy.tongTienBh = roundMoney2(dy.tongTienBh + r.thanhTienBh);
+    dy.tienBhtt = roundMoney2(dy.tienBhtt + r.tienBhtt);
+    dy.tienBntt = roundMoney2(dy.tienBntt + r.tienBntt);
+    dy.tienBncct = roundMoney2(dy.tienBncct + r.tienBncct);
+
+    // Monthly summary
+    const moKey = `${r.monthKey || 'KHONG_THANG'}|${mKey}`;
+    let mo = monthlyAgg.get(moKey);
+    if (!mo) {
+      mo = {
+        monthKey: r.monthKey || '',
+        maMay: r.maMay,
+        groups: new Map(),
+        days: new Set(),
+        patients: new Set(),
+        intervals: [],
+        usageCount: 0,
+        totalQuantity: 0,
+        rawTotalMinutes: 0,
+        conflictDiffPatientCount: 0,
+        tongTienBv: 0,
+        tongTienBh: 0,
+        tienBhtt: 0,
+        tienBntt: 0,
+        tienBncct: 0,
+      };
+      monthlyAgg.set(moKey, mo);
+    }
+    mo.groups.set(r.maNhom || r.tenNhom, r.tenNhom);
+    if (r.dateKey) mo.days.add(r.dateKey);
+    if (patKey) mo.patients.add(patKey);
+    if (r.startEpochMin > 0) mo.intervals.push([r.startEpochMin, r.endEpochMin]);
+    mo.usageCount++;
+    mo.totalQuantity = roundMoney2(mo.totalQuantity + r.soLuong);
+    mo.rawTotalMinutes += r.durationMinutes;
+    if (isDiffConflict) mo.conflictDiffPatientCount++;
+    mo.tongTienBv = roundMoney2(mo.tongTienBv + r.thanhTienBv);
+    mo.tongTienBh = roundMoney2(mo.tongTienBh + r.thanhTienBh);
+    mo.tienBhtt = roundMoney2(mo.tienBhtt + r.tienBhtt);
+    mo.tienBntt = roundMoney2(mo.tienBntt + r.tienBntt);
+    mo.tienBncct = roundMoney2(mo.tienBncct + r.tienBncct);
+  }
+
+  const machineSummaries: MachineSummaryRow[] = Array.from(machineAgg.values())
+    .map(ms => {
+      let mainGroupName = '';
+      let maxCnt = -1;
+      for (const [gn, cnt] of ms.groupCounts.entries()) {
+        if (cnt > maxCnt) {
+          maxCnt = cnt;
+          mainGroupName = gn;
+        }
+      }
+      const actualActiveMinutes = mergeEpochIntervalsMinutes(ms.intervals);
+      const conflictDaysArr = Array.from(ms.conflictDays).sort();
+      const warningNote =
+        ms.conflictDiffPatientCount > 0
+          ? `CẢNH BÁO: ${ms.conflictDiffPatientCount} lượt trùng/chồng giờ khác BN (${conflictDaysArr.slice(0, 5).join(', ')}${conflictDaysArr.length > 5 ? '...' : ''})`
+          : ms.conflictSamePatientCount > 0
+          ? `Ghi chú: ${ms.conflictSamePatientCount} lượt chạy đồng thời trên cùng 1 BN`
+          : 'Bình thường';
+      const grp = formatDistinctGroups(ms.groups);
+      return {
+        maMay: ms.maMay,
+        maNhom: grp.maNhom,
+        tenNhom: grp.tenNhom || mainGroupName,
+        mainGroupName,
+        activeDays: ms.days.size,
+        patientCount: ms.patients.size,
+        usageCount: ms.usageCount,
+        totalQuantity: ms.totalQuantity,
+        rawTotalMinutes: ms.rawTotalMinutes,
+        actualActiveMinutes,
+        avgMinutesPerUse: ms.usageCount > 0 ? Math.round((ms.rawTotalMinutes / ms.usageCount) * 10) / 10 : 0,
+        conflictDiffPatientCount: ms.conflictDiffPatientCount,
+        conflictSamePatientCount: ms.conflictSamePatientCount,
+        tongTienBv: ms.tongTienBv,
+        tongTienBh: ms.tongTienBh,
+        tienBhtt: ms.tienBhtt,
+        tienBntt: ms.tienBntt,
+        tienBncct: ms.tienBncct,
+        warningNote,
+      };
+    })
+    .sort((a, b) => b.tongTienBv - a.tongTienBv || b.usageCount - a.usageCount || a.maMay.localeCompare(b.maMay));
+
+  const dvktSummaries: MachineDvktSummaryRow[] = Array.from(dvktAgg.values())
+    .map(dv => ({
+      maMay: dv.maMay,
+      maNhom: dv.maNhom,
+      tenNhom: dv.tenNhom,
+      maDichVu: dv.maDichVu,
+      tenDichVu: dv.tenDichVu,
+      patientCount: dv.patients.size,
+      usageCount: dv.usageCount,
+      totalQuantity: dv.totalQuantity,
+      rawTotalMinutes: dv.rawTotalMinutes,
+      avgMinutesPerUse: dv.usageCount > 0 ? Math.round((dv.rawTotalMinutes / dv.usageCount) * 10) / 10 : 0,
+      minMinutes: dv.minMinutes,
+      maxMinutes: dv.maxMinutes,
+      conflictDiffPatientCount: dv.conflictDiffPatientCount,
+      tongTienBv: dv.tongTienBv,
+      tongTienBh: dv.tongTienBh,
+      tienBhtt: dv.tienBhtt,
+      tienBntt: dv.tienBntt,
+      tienBncct: dv.tienBncct,
+    }))
+    .sort((a, b) => a.maMay.localeCompare(b.maMay) || b.tongTienBv - a.tongTienBv || b.usageCount - a.usageCount);
+
+  const dailySummaries: MachineDailySummaryRow[] = Array.from(dailyAgg.values())
+    .map(dy => {
+      const grp = formatDistinctGroups(dy.groups);
+      return {
+        dateKey: dy.dateKey,
+        dateVn: dy.dateKey ? formatYmdToVnDate(dy.dateKey) : '(Chưa rõ ngày)',
+        dowLabel: dy.dowLabel,
+        maMay: dy.maMay,
+        maNhom: grp.maNhom,
+        tenNhom: grp.tenNhom,
+        patientCount: dy.patients.size,
+        usageCount: dy.usageCount,
+        totalQuantity: dy.totalQuantity,
+        earliestTime: dy.earliestTime,
+        latestTime: dy.latestTime,
+        rawTotalMinutes: dy.rawTotalMinutes,
+        actualActiveMinutes: mergeEpochIntervalsMinutes(dy.intervals),
+        conflictDiffPatientCount: dy.conflictDiffPatientCount,
+        tongTienBv: dy.tongTienBv,
+        tongTienBh: dy.tongTienBh,
+        tienBhtt: dy.tienBhtt,
+        tienBntt: dy.tienBntt,
+        tienBncct: dy.tienBncct,
+        conflictNote:
+          dy.conflictDiffPatientCount > 0
+            ? `${dy.conflictDiffPatientCount} lượt trùng/chồng giờ: ${dy.conflictSamples.join('; ')}`
+            : '',
+      };
+    })
+    .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.maMay.localeCompare(b.maMay));
+
+  const monthlySummaries: MachineMonthlySummaryRow[] = Array.from(monthlyAgg.values())
+    .map(mo => {
+      const [yy, mm] = mo.monthKey ? mo.monthKey.split('-') : ['', ''];
+      const grp = formatDistinctGroups(mo.groups);
+      return {
+        monthKey: mo.monthKey,
+        monthLabel: yy && mm ? `Tháng ${mm}/${yy}` : '(Chưa rõ tháng)',
+        maMay: mo.maMay,
+        maNhom: grp.maNhom,
+        tenNhom: grp.tenNhom,
+        activeDays: mo.days.size,
+        patientCount: mo.patients.size,
+        usageCount: mo.usageCount,
+        totalQuantity: mo.totalQuantity,
+        rawTotalMinutes: mo.rawTotalMinutes,
+        actualActiveMinutes: mergeEpochIntervalsMinutes(mo.intervals),
+        conflictDiffPatientCount: mo.conflictDiffPatientCount,
+        tongTienBv: mo.tongTienBv,
+        tongTienBh: mo.tongTienBh,
+        tienBhtt: mo.tienBhtt,
+        tienBntt: mo.tienBntt,
+        tienBncct: mo.tienBncct,
+      };
+    })
+    .sort((a, b) => a.monthKey.localeCompare(b.monthKey) || b.tongTienBv - a.tongTienBv || a.maMay.localeCompare(b.maMay));
+
+  const grandTotals = {
+    totalMachines: machineSummaries.length,
+    totalPatients: allPatientsSet.size,
+    totalUsages: detailRows.length,
+    totalQuantity: roundMoney2(detailRows.reduce((s, r) => s + r.soLuong, 0)),
+    rawTotalMinutes: detailRows.reduce((s, r) => s + r.durationMinutes, 0),
+    actualActiveMinutes: machineSummaries.reduce((s, m) => s + m.actualActiveMinutes, 0),
+    conflictDiffPatientCount: detailRows.filter(
+      r => r.conflictType === 'DIFF_PATIENT_EQUAL' || r.conflictType === 'DIFF_PATIENT_OVERLAP'
+    ).length,
+    conflictSamePatientCount: detailRows.filter(r => r.conflictType === 'SAME_PATIENT_OVERLAP').length,
+    tongTienBv: roundMoney2(detailRows.reduce((s, r) => s + r.thanhTienBv, 0)),
+    tongTienBh: roundMoney2(detailRows.reduce((s, r) => s + r.thanhTienBh, 0)),
+    tienBhtt: roundMoney2(detailRows.reduce((s, r) => s + r.tienBhtt, 0)),
+    tienBntt: roundMoney2(detailRows.reduce((s, r) => s + r.tienBntt, 0)),
+    tienBncct: roundMoney2(detailRows.reduce((s, r) => s + r.tienBncct, 0)),
+  };
+
+  return {
+    detailRows,
+    machineSummaries,
+    dvktSummaries,
+    dailySummaries,
+    monthlySummaries,
+    availableMachines,
+    grandTotals,
+  };
+}
+
+function addMachineCapacitySheets(params: {
+  wb: ExcelJS.Workbook;
+  patientDetails: PatientDetailRevenueRow[];
+  patients?: PatientXml1Info[];
+  monthKey?: string;
+  filterOpts?: { machineCode?: string; onlyConflicts?: boolean; searchQuery?: string };
+  realTime: ReturnType<typeof formatRealDateTime>;
+  thinBorder: Partial<ExcelJS.Borders>;
+  prefixWithSheetIndex?: boolean;
+}): { report: MachineCapacityReportResult; hasMonthMatch: boolean } {
+  const {
+    wb,
+    patientDetails,
+    patients = [],
+    monthKey = '',
+    filterOpts,
+    realTime,
+    thinBorder,
+    prefixWithSheetIndex = false,
+  } = params;
+
+  const report = computeMachineCapacityReport(patientDetails, patients, monthKey || undefined, filterOpts);
+  const hasMonthMatch = Boolean(monthKey && monthKey !== 'ALL' && report.detailRows.length > 0);
+  const maLkSet = new Set(report.detailRows.map(r => r.maLk).filter(Boolean));
+  const rangeSuffix = formatAdmissionDischargeRangeLabel({
+    patients,
+    patientDetails: patientDetails.filter(d => d.loai === 'DVKT' && Boolean((d.maMay || '').trim())),
+    allowedMaLk: maLkSet.size > 0 ? maLkSet : undefined,
+  });
+  const periodLabel = `${
+    hasMonthMatch ? `THÁNG ${monthKey.split('-')[1]}/${monthKey.split('-')[0]}` : 'TOÀN BỘ HỒ SƠ'
+  }${rangeSuffix}`;
+
+  const usedNames = new Set<string>(wb.worksheets.map(s => s.name));
+  const makeName = (rawBase: string) => {
+    const base = prefixWithSheetIndex ? `${wb.worksheets.length + 1}_${rawBase}` : rawBase;
+    return sanitizeSheetNameUnique(base, usedNames);
+  };
+  const moneyFmt = '#,##0';
+
+  const setupHeader = (ws: ExcelJS.Worksheet, title: string, headers: string[], bgHex: string) => {
+    ws.mergeCells(1, 1, 1, headers.length);
+    ws.getCell(1, 1).value = title;
+    ws.getCell(1, 1).font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: bgHex } };
+    ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getRow(1).height = 25;
+    ws.getRow(2).height = 8;
+
+    const hRow = ws.getRow(3);
+    hRow.height = 28;
+    headers.forEach((h, i) => {
+      const c = hRow.getCell(i + 1);
+      c.value = h;
+      c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgHex } };
+      c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      c.border = thinBorder;
+    });
+    ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: headers.length } };
+  };
+
+  // SHEET 1: TỔNG HỢP CÔNG SUẤT & DOANH THU TỪNG MÁY (TOÀN THỜI GIAN XML)
+  {
+    const ws = wb.addWorksheet(makeName(prefixWithSheetIndex ? 'CongSuat_May' : '1_CongSuat_DoanhThu_May'), {
+      pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+      views: [{ state: 'frozen', ySplit: 3 }],
+    });
+    const headers = [
+      'STT',
+      'Mã máy (MA_MAY)',
+      'Mã nhóm',
+      'Tên nhóm',
+      'Số ngày hoạt động',
+      'Số HS (BN)',
+      'Số lượt DVKT',
+      'Tổng số lượng',
+      'Tổng TG cộng dồn (phút)',
+      'TG chạy thực gộp trùng (giờ)',
+      'TB phút / lượt',
+      'Lượt trùng/chồng giờ (Khác BN)',
+      'Lượt đồng thời (Cùng BN)',
+      'Tổng tiền BV',
+      'Tổng tiền BH',
+      'Tiền BH thanh toán (T_BHTT)',
+      'Tiền BN thanh toán (T_BNTT)',
+      'Tiền BN cùng chi trả (T_BNCCT)',
+      'Ghi chú cảnh báo',
+    ];
+    setupHeader(ws, `BÁO CÁO CÔNG SUẤT & DOANH THU TỪNG MÁY — ${periodLabel}`, headers, '0F766E');
+
+    report.machineSummaries.forEach((m, idx) => {
+      const row = ws.getRow(4 + idx);
+      row.height = 22;
+      const vals = [
+        idx + 1,
+        m.maMay,
+        m.maNhom,
+        m.tenNhom,
+        m.activeDays,
+        m.patientCount,
+        m.usageCount,
+        m.totalQuantity,
+        m.rawTotalMinutes,
+        roundHours(m.actualActiveMinutes),
+        m.avgMinutesPerUse,
+        m.conflictDiffPatientCount,
+        m.conflictSamePatientCount,
+        m.tongTienBv,
+        m.tongTienBh,
+        m.tienBhtt,
+        m.tienBntt,
+        m.tienBncct,
+        m.warningNote,
+      ];
+      vals.forEach((v, i) => {
+        const c = row.getCell(i + 1);
+        c.value = v;
+        c.font = { name: 'Times New Roman', size: 10, bold: i === 1 };
+        c.border = thinBorder;
+        c.alignment = {
+          horizontal: [1, 3, 18].includes(i) ? 'left' : [13, 14, 15, 16, 17].includes(i) ? 'right' : 'center',
+          vertical: 'middle',
+          wrapText: i === 1 || i === 3 || i === 18,
+        };
+        if (i === 9) c.numFmt = '0.00';
+        if (i === 10) c.numFmt = '0.0';
+        if ([13, 14, 15, 16, 17].includes(i)) c.numFmt = moneyFmt;
+        if ((i === 11 || i === 18) && m.conflictDiffPatientCount > 0) {
+          c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FEE2E2' } };
+          c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: '991B1B' } };
+        }
+      });
+    });
+
+    const totRowIdx = 4 + report.machineSummaries.length;
+    const totRow = ws.getRow(totRowIdx);
+    totRow.height = 24;
+    const totVals = [
+      '',
+      `TỔNG CỘNG (${report.grandTotals.totalMachines} máy)`,
+      '',
+      '',
+      '',
+      report.grandTotals.totalPatients,
+      report.grandTotals.totalUsages,
+      report.grandTotals.totalQuantity,
+      report.grandTotals.rawTotalMinutes,
+      roundHours(report.grandTotals.actualActiveMinutes),
+      report.grandTotals.totalUsages > 0
+        ? Math.round((report.grandTotals.rawTotalMinutes / report.grandTotals.totalUsages) * 10) / 10
+        : 0,
+      report.grandTotals.conflictDiffPatientCount,
+      report.grandTotals.conflictSamePatientCount,
+      report.grandTotals.tongTienBv,
+      report.grandTotals.tongTienBh,
+      report.grandTotals.tienBhtt,
+      report.grandTotals.tienBntt,
+      report.grandTotals.tienBncct,
+      report.grandTotals.conflictDiffPatientCount > 0
+        ? `Phát hiện ${report.grandTotals.conflictDiffPatientCount} lượt trùng/chồng giờ khác BN`
+        : 'Không có trùng giờ khác BN',
+    ];
+    totVals.forEach((v, i) => {
+      const c = totRow.getCell(i + 1);
+      c.value = v;
+      c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '0F766E' } };
+      c.border = thinBorder;
+      c.alignment = {
+        horizontal: [1, 18].includes(i) ? 'left' : [13, 14, 15, 16, 17].includes(i) ? 'right' : 'center',
+        vertical: 'middle',
+      };
+      if (i === 9) c.numFmt = '0.00';
+      if ([13, 14, 15, 16, 17].includes(i)) c.numFmt = moneyFmt;
+    });
+
+    const fRow = totRowIdx + 2;
+    ws.mergeCells(fRow, headers.length - 4, fRow, headers.length);
+    ws.getCell(fRow, headers.length - 4).value = `${realTime.vnSignDate} (Xuất lúc ${realTime.fullDateTime})`;
+    ws.getCell(fRow, headers.length - 4).font = { name: 'Times New Roman', size: 10, italic: true };
+    ws.getCell(fRow, headers.length - 4).alignment = { horizontal: 'center' };
+
+    [5, 34, 10, 22, 11, 11, 12, 12, 14, 15, 11, 14, 13, 15, 15, 15, 15, 15, 42].forEach(
+      (w, i) => (ws.getColumn(i + 1).width = w)
+    );
+  }
+
+  // SHEET 2: THỜI GIAN DÙNG MÁY & DOANH THU TRÊN TỪNG DVKT
+  {
+    const ws = wb.addWorksheet(makeName(prefixWithSheetIndex ? 'May_Theo_DVKT' : '2_May_Theo_DVKT'), {
+      pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+      views: [{ state: 'frozen', ySplit: 3 }],
+    });
+    const headers = [
+      'STT',
+      'Mã máy (MA_MAY)',
+      'Mã nhóm',
+      'Tên nhóm',
+      'Mã DVKT',
+      'Tên dịch vụ kỹ thuật',
+      'Số HS (BN)',
+      'Số lượt',
+      'Tổng SL',
+      'Tổng TG (phút)',
+      'Tổng TG (giờ)',
+      'TB phút / lượt',
+      'Min–Max (phút)',
+      'Trùng/chồng giờ (Khác BN)',
+      'Tổng tiền BV',
+      'Tổng tiền BH',
+      'T_BHTT',
+      'T_BNTT',
+      'T_BNCCT',
+    ];
+    setupHeader(ws, `THỜI GIAN DÙNG MÁY & DOANH THU TRÊN TỪNG DVKT — ${periodLabel}`, headers, '1E40AF');
+
+    report.dvktSummaries.forEach((dv, idx) => {
+      const row = ws.getRow(4 + idx);
+      row.height = 22;
+      const vals = [
+        idx + 1,
+        dv.maMay,
+        dv.maNhom,
+        dv.tenNhom,
+        dv.maDichVu,
+        dv.tenDichVu,
+        dv.patientCount,
+        dv.usageCount,
+        dv.totalQuantity,
+        dv.rawTotalMinutes,
+        roundHours(dv.rawTotalMinutes),
+        dv.avgMinutesPerUse,
+        `${dv.minMinutes}–${dv.maxMinutes}`,
+        dv.conflictDiffPatientCount,
+        dv.tongTienBv,
+        dv.tongTienBh,
+        dv.tienBhtt,
+        dv.tienBntt,
+        dv.tienBncct,
+      ];
+      vals.forEach((v, i) => {
+        const c = row.getCell(i + 1);
+        c.value = v;
+        c.font = { name: 'Times New Roman', size: 10, bold: i === 1 };
+        c.border = thinBorder;
+        c.alignment = {
+          horizontal: [1, 3, 4, 5].includes(i) ? 'left' : [14, 15, 16, 17, 18].includes(i) ? 'right' : 'center',
+          vertical: 'middle',
+          wrapText: i === 1 || i === 5,
+        };
+        if (i === 10) c.numFmt = '0.00';
+        if (i === 11) c.numFmt = '0.0';
+        if ([14, 15, 16, 17, 18].includes(i)) c.numFmt = moneyFmt;
+        if (i === 13 && dv.conflictDiffPatientCount > 0) {
+          c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FEE2E2' } };
+          c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: '991B1B' } };
+        }
+      });
+    });
+
+    [5, 32, 9, 18, 16, 40, 10, 10, 10, 13, 12, 12, 13, 14, 15, 15, 15, 15, 15].forEach(
+      (w, i) => (ws.getColumn(i + 1).width = w)
+    );
+  }
+
+  // SHEET 3: SỐ LƯỢNG & THỜI GIAN DÙNG TỪNG MÁY THEO NGÀY
+  {
+    const ws = wb.addWorksheet(makeName(prefixWithSheetIndex ? 'May_Theo_Ngay' : '3_SoLuong_May_TheoNgay'), {
+      pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+      views: [{ state: 'frozen', ySplit: 3 }],
+    });
+    const headers = [
+      'STT',
+      'Ngày thực hiện',
+      'Thứ',
+      'Mã máy (MA_MAY)',
+      'Mã nhóm',
+      'Tên nhóm',
+      'Số HS (BN)',
+      'Số lượt DVKT',
+      'Tổng SL',
+      'Giờ BĐ sớm nhất',
+      'Giờ KT muộn nhất',
+      'Tổng TG cộng dồn (phút)',
+      'TG chạy thực (giờ)',
+      'Trùng/chồng giờ (Khác BN)',
+      'Tổng tiền BV',
+      'Tổng tiền BH',
+      'T_BHTT',
+      'T_BNTT',
+      'T_BNCCT',
+      'Ghi chú trùng / chồng giờ',
+    ];
+    setupHeader(ws, `SỐ LƯỢNG & THỜI GIAN DÙNG TỪNG MÁY THEO NGÀY — ${periodLabel}`, headers, '0369A1');
+
+    report.dailySummaries.forEach((dy, idx) => {
+      const row = ws.getRow(4 + idx);
+      row.height = dy.conflictDiffPatientCount > 0 ? 28 : 21;
+      const vals = [
+        idx + 1,
+        dy.dateVn,
+        dy.dowLabel,
+        dy.maMay,
+        dy.maNhom,
+        dy.tenNhom,
+        dy.patientCount,
+        dy.usageCount,
+        dy.totalQuantity,
+        dy.earliestTime,
+        dy.latestTime,
+        dy.rawTotalMinutes,
+        roundHours(dy.actualActiveMinutes),
+        dy.conflictDiffPatientCount,
+        dy.tongTienBv,
+        dy.tongTienBh,
+        dy.tienBhtt,
+        dy.tienBntt,
+        dy.tienBncct,
+        dy.conflictNote,
+      ];
+      vals.forEach((v, i) => {
+        const c = row.getCell(i + 1);
+        c.value = v;
+        c.font = { name: 'Times New Roman', size: 10, bold: i === 1 || i === 3 };
+        c.border = thinBorder;
+        c.alignment = {
+          horizontal: [3, 5, 19].includes(i) ? 'left' : [14, 15, 16, 17, 18].includes(i) ? 'right' : 'center',
+          vertical: 'middle',
+          wrapText: i === 3 || i === 5 || i === 19,
+        };
+        if (i === 12) c.numFmt = '0.00';
+        if ([14, 15, 16, 17, 18].includes(i)) c.numFmt = moneyFmt;
+        if ((i === 13 || i === 19) && dy.conflictDiffPatientCount > 0) {
+          c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FEE2E2' } };
+          c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: '991B1B' } };
+        }
+      });
+    });
+
+    [5, 13, 6, 32, 10, 20, 10, 11, 10, 12, 12, 14, 14, 14, 15, 15, 15, 15, 15, 42].forEach(
+      (w, i) => (ws.getColumn(i + 1).width = w)
+    );
+  }
+
+  // SHEET 4: SỐ LƯỢNG & DOANH THU DÙNG TỪNG MÁY THEO THÁNG
+  {
+    const ws = wb.addWorksheet(makeName(prefixWithSheetIndex ? 'May_Theo_Thang' : '4_SoLuong_May_TheoThang'), {
+      pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+      views: [{ state: 'frozen', ySplit: 3 }],
+    });
+    const headers = [
+      'STT',
+      'Tháng',
+      'Mã máy (MA_MAY)',
+      'Mã nhóm',
+      'Tên nhóm',
+      'Số ngày hoạt động',
+      'Số HS (BN)',
+      'Số lượt DVKT',
+      'Tổng SL',
+      'Tổng TG cộng dồn (phút)',
+      'TG chạy thực (giờ)',
+      'Trùng/chồng giờ (Khác BN)',
+      'Tổng tiền BV',
+      'Tổng tiền BH',
+      'T_BHTT',
+      'T_BNTT',
+      'T_BNCCT',
+    ];
+    setupHeader(ws, `SỐ LƯỢNG & DOANH THU DÙNG TỪNG MÁY THEO THÁNG — ${periodLabel}`, headers, '6D28D9');
+
+    report.monthlySummaries.forEach((mo, idx) => {
+      const row = ws.getRow(4 + idx);
+      row.height = 22;
+      const vals = [
+        idx + 1,
+        mo.monthLabel,
+        mo.maMay,
+        mo.maNhom,
+        mo.tenNhom,
+        mo.activeDays,
+        mo.patientCount,
+        mo.usageCount,
+        mo.totalQuantity,
+        mo.rawTotalMinutes,
+        roundHours(mo.actualActiveMinutes),
+        mo.conflictDiffPatientCount,
+        mo.tongTienBv,
+        mo.tongTienBh,
+        mo.tienBhtt,
+        mo.tienBntt,
+        mo.tienBncct,
+      ];
+      vals.forEach((v, i) => {
+        const c = row.getCell(i + 1);
+        c.value = v;
+        c.font = { name: 'Times New Roman', size: 10, bold: i === 1 || i === 2 };
+        c.border = thinBorder;
+        c.alignment = {
+          horizontal: [2, 4].includes(i) ? 'left' : [12, 13, 14, 15, 16].includes(i) ? 'right' : 'center',
+          vertical: 'middle',
+          wrapText: i === 2 || i === 4,
+        };
+        if (i === 10) c.numFmt = '0.00';
+        if ([12, 13, 14, 15, 16].includes(i)) c.numFmt = moneyFmt;
+        if (i === 11 && mo.conflictDiffPatientCount > 0) {
+          c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FEE2E2' } };
+          c.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: '991B1B' } };
+        }
+      });
+    });
+
+    [5, 14, 34, 10, 22, 12, 11, 12, 10, 14, 14, 14, 15, 15, 15, 15, 15].forEach(
+      (w, i) => (ws.getColumn(i + 1).width = w)
+    );
+  }
+
+  // SHEET 5: CHI TIẾT TỪNG BỆNH NHÂN DÙNG MÁY & BÁO ĐỎ TRÙNG / CHỒNG CHÉO THỜI GIAN
+  {
+    const ws = wb.addWorksheet(makeName(prefixWithSheetIndex ? 'ChiTiet_BN_May' : '5_ChiTiet_BN_DungMay'), {
+      pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+      views: [{ state: 'frozen', ySplit: 3 }],
+    });
+    const headers = [
+      'STT',
+      'Mã máy (MA_MAY)',
+      'Mã LK',
+      'Mã BN',
+      'Họ và tên bệnh nhân',
+      'Số thẻ BHYT',
+      'Khoa',
+      'Mã nhóm',
+      'Tên nhóm',
+      'Mã DVKT',
+      'Tên dịch vụ kỹ thuật',
+      'SL',
+      'Thời gian YL (NGAY_YL)',
+      'Bắt đầu TH (NGAY_TH_YL)',
+      'Kết thúc / KQ (NGAY_KQ)',
+      'Thời gian SD (phút)',
+      'Tổng tiền BV',
+      'Tổng tiền BH',
+      'T_BHTT',
+      'T_BNTT',
+      'T_BNCCT',
+      'BS chỉ định',
+      'Người thực hiện',
+      'Trạng thái thời gian máy',
+      'Ghi chú trùng / chồng chéo thời gian',
+    ];
+    setupHeader(
+      ws,
+      `CHI TIẾT TỪNG BỆNH NHÂN DÙNG MÁY & CẢNH BÁO TRÙNG / CHỒNG CHÉO THỜI GIAN — ${periodLabel}`,
+      headers,
+      'B91C1C'
+    );
+
+    report.detailRows.forEach((r, idx) => {
+      const row = ws.getRow(4 + idx);
+      const isDiffConflict =
+        r.conflictType === 'DIFF_PATIENT_EQUAL' || r.conflictType === 'DIFF_PATIENT_OVERLAP';
+      const isSameConflict = r.conflictType === 'SAME_PATIENT_OVERLAP';
+      row.height = isDiffConflict ? 30 : isSameConflict ? 24 : 20;
+
+      const vals = [
+        idx + 1,
+        r.maMay,
+        r.maLk,
+        r.maBn,
+        r.hoTen,
+        r.maTheBhyt,
+        r.maKhoa,
+        r.maNhom,
+        r.tenNhom,
+        r.maDichVu,
+        r.tenDichVu,
+        r.soLuong,
+        r.ngayYlFormatted,
+        r.startFormatted,
+        r.endFormatted,
+        r.durationMinutes,
+        r.thanhTienBv,
+        r.thanhTienBh,
+        r.tienBhtt,
+        r.tienBntt,
+        r.tienBncct,
+        r.maBacSi,
+        r.nguoiThucHien,
+        r.conflictLabel,
+        r.conflictNote,
+      ];
+      vals.forEach((v, i) => {
+        const c = row.getCell(i + 1);
+        c.value = v;
+        c.border = thinBorder;
+        c.font = {
+          name: 'Times New Roman',
+          size: 9.5,
+          bold: isDiffConflict && [1, 4, 13, 14, 23, 24].includes(i),
+          color: isDiffConflict
+            ? { argb: '991B1B' }
+            : isSameConflict && (i === 23 || i === 24)
+            ? { argb: '92400E' }
+            : !isDiffConflict && !isSameConflict && i === 23
+            ? { argb: '065F46' }
+            : undefined,
+        };
+        if (isDiffConflict) {
+          c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FEE2E2' } };
+        } else if (isSameConflict && (i === 23 || i === 24)) {
+          c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FEF3C7' } };
+        }
+        c.alignment = {
+          horizontal: [1, 2, 4, 8, 9, 10, 21, 22, 24].includes(i)
+            ? 'left'
+            : [16, 17, 18, 19, 20].includes(i)
+            ? 'right'
+            : 'center',
+          vertical: 'middle',
+          wrapText: [1, 4, 8, 10, 23, 24].includes(i),
+        };
+        if ([16, 17, 18, 19, 20].includes(i)) c.numFmt = moneyFmt;
+      });
+    });
+
+    [5, 28, 22, 12, 22, 18, 8, 9, 18, 14, 34, 6, 16, 16, 16, 11, 13, 13, 13, 13, 13, 16, 16, 22, 48].forEach(
+      (w, i) => (ws.getColumn(i + 1).width = w)
+    );
+  }
+
+  return { report, hasMonthMatch };
+}
+
+/**
+ * Tạo Workbook Excel riêng cho Báo cáo Công suất Máy, Thời gian dùng máy, Doanh thu & Cảnh báo trùng/chồng giờ (5 sheet).
+ */
+export function buildMachineCapacityWorkbook(params: {
+  patientDetails: PatientDetailRevenueRow[];
+  patients?: PatientXml1Info[];
+  monthKey?: string;
+  machineCode?: string;
+  onlyConflicts?: boolean;
+  searchQuery?: string;
+}): { wb: ExcelJS.Workbook; fileName: string; sheetNames: string[]; report: MachineCapacityReportResult } {
+  const { patientDetails, patients = [], monthKey = '', machineCode, onlyConflicts, searchQuery } = params;
+  const now = new Date();
+  const realTime = formatRealDateTime(now);
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Bao Cao Cong Suat May XML3';
+  wb.created = now;
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'CBD5E1' } },
+    left: { style: 'thin', color: { argb: 'CBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
+    right: { style: 'thin', color: { argb: 'CBD5E1' } },
+  };
+
+  const { report, hasMonthMatch } = addMachineCapacitySheets({
+    wb,
+    patientDetails,
+    patients,
+    monthKey,
+    filterOpts: { machineCode, onlyConflicts, searchQuery },
+    realTime,
+    thinBorder,
+    prefixWithSheetIndex: false,
+  });
+
+  const fileTag = hasMonthMatch
+    ? `T${monthKey.split('-')[1]}_${monthKey.split('-')[0]}`
+    : 'ToanBoHoSo';
+  const fileName = `BaoCao_CongSuat_May_${fileTag}_xuat_${realTime.fileStamp}.xlsx`;
+  const sheetNames = wb.worksheets.map(s => s.name);
+  return { wb, fileName, sheetNames, report };
+}
+
+export async function exportMachineCapacityWorkbook(params: {
+  patientDetails: PatientDetailRevenueRow[];
+  patients?: PatientXml1Info[];
+  monthKey?: string;
+  machineCode?: string;
+  onlyConflicts?: boolean;
+  searchQuery?: string;
+}): Promise<void> {
+  const { wb, fileName } = buildMachineCapacityWorkbook(params);
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
