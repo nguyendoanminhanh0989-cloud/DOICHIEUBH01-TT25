@@ -58,6 +58,21 @@ class RootErrorBoundary extends React.Component<
   }
 }
 
+// Tự động tải lại một lần nếu tệp lazy chunk cũ không còn sau khi cập nhật phiên bản mới
+window.addEventListener('vite:preloadError', (event) => {
+  try {
+    const key = 'vite_preload_reload_ts';
+    const last = Number(sessionStorage.getItem(key) || '0');
+    if (Date.now() - last > 10000) {
+      sessionStorage.setItem(key, String(Date.now()));
+      event.preventDefault();
+      window.location.replace(`${window.location.pathname}?v=${Date.now()}`);
+    }
+  } catch {
+    // ignore storage errors
+  }
+});
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <RootErrorBoundary>

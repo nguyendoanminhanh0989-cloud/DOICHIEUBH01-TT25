@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, Suspense, lazy } from 'react';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import { motion, AnimatePresence } from 'motion/react';
@@ -59,11 +59,11 @@ import {
   ComparisonResult, 
   AuditSummary 
 } from './types';
-import HoSoChungTu from './components/HoSoChungTu';
-import KhamSucKhoe from './components/KhamSucKhoe';
-import Xml3176Module from './components/Xml3176Module';
-import ChungTuTt12Module from './components/ChungTuTt12Module';
-import ChamCongModule from './components/ChamCongModule';
+const HoSoChungTu = lazy(() => import('./components/HoSoChungTu'));
+const KhamSucKhoe = lazy(() => import('./components/KhamSucKhoe'));
+const Xml3176Module = lazy(() => import('./components/Xml3176Module'));
+const ChungTuTt12Module = lazy(() => import('./components/ChungTuTt12Module'));
+const ChamCongModule = lazy(() => import('./components/ChamCongModule'));
 import {
   clearAllSessionCache,
   getSessionCache,
@@ -2335,20 +2335,30 @@ export default function App() {
           </div>
         </motion.div>
       ) : mainTab === 'CHUNG_TU' ? (
-        <HoSoChungTu onGoHome={() => setMainTab('HOME')} />
+        <Suspense fallback={<div className="flex-1 flex items-center justify-center p-10 text-sm font-semibold text-slate-600">Đang tải phân hệ...</div>}>
+          <HoSoChungTu onGoHome={() => setMainTab('HOME')} />
+        </Suspense>
       ) : mainTab === 'KHAM_SUC_KHOE' ? (
-        <KhamSucKhoe onGoHome={() => setMainTab('HOME')} />
+        <Suspense fallback={<div className="flex-1 flex items-center justify-center p-10 text-sm font-semibold text-slate-600">Đang tải phân hệ...</div>}>
+          <KhamSucKhoe onGoHome={() => setMainTab('HOME')} />
+        </Suspense>
       ) : mainTab === 'XML_3176' ? (
         <main className="max-w-[1600px] w-full mx-auto px-4 py-2 flex-1 min-h-0 flex flex-col overflow-hidden">
-          <Xml3176Module />
+          <Suspense fallback={<div className="flex-1 flex items-center justify-center p-10 text-sm font-semibold text-slate-600">Đang tải phân hệ...</div>}>
+            <Xml3176Module />
+          </Suspense>
         </main>
       ) : mainTab === 'TT12_BH01_BH02' ? (
         <main className="max-w-full w-full mx-auto px-0.5 py-1 flex-1 min-h-0 flex flex-col overflow-hidden">
-          <ChungTuTt12Module />
+          <Suspense fallback={<div className="flex-1 flex items-center justify-center p-10 text-sm font-semibold text-slate-600">Đang tải phân hệ...</div>}>
+            <ChungTuTt12Module />
+          </Suspense>
         </main>
       ) : mainTab === 'CHAM_CONG' ? (
         <main className="max-w-full w-full mx-auto px-4 py-3 flex-1 min-h-0">
-          <ChamCongModule />
+          <Suspense fallback={<div className="flex-1 flex items-center justify-center p-10 text-sm font-semibold text-slate-600">Đang tải phân hệ...</div>}>
+            <ChamCongModule />
+          </Suspense>
         </main>
       ) : (
         <main className="max-w-full px-4 py-4 mx-auto">

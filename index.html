@@ -6,7 +6,36 @@
     <title>doi-chieu-01bh</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="app-boot-splash" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0f172a;color:#f8fafc;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:24px;text-align:center;">
+        <div style="width:38px;height:38px;border:3.5px solid rgba(148,163,184,0.3);border-top-color:#38bdf8;border-radius:50%;animation:appBootSpin 0.8s linear infinite;"></div>
+        <div style="font-size:15px;font-weight:700;letter-spacing:0.2px;">Đang tải phần mềm Đối chiếu 01 &amp; Chứng từ TT25...</div>
+        <div id="app-boot-hint" style="font-size:12px;color:#94a3b8;max-width:420px;line-height:1.5;">Vui lòng chờ trong giây lát.</div>
+        <button id="app-boot-reload" type="button" style="display:none;margin-top:6px;padding:9px 18px;border:none;border-radius:10px;background:#0284c7;color:#fff;font-size:13px;font-weight:700;cursor:pointer;" onclick="window.location.replace(window.location.pathname + '?v=' + Date.now())">Tải lại bản mới nhất</button>
+      </div>
+      <style>@keyframes appBootSpin{to{transform:rotate(360deg)}}</style>
+    </div>
+    <script>
+      (function () {
+        function showFallback(msg) {
+          var hint = document.getElementById('app-boot-hint');
+          var btn = document.getElementById('app-boot-reload');
+          if (hint && btn) {
+            hint.textContent = msg;
+            btn.style.display = 'inline-block';
+          }
+        }
+        window.addEventListener('error', function (ev) {
+          var t = ev && ev.target;
+          if (t && t.tagName === 'SCRIPT') {
+            showFallback('Phát hiện bản cập nhật mới hoặc lỗi tải tệp chương trình. Nhấn nút bên dưới để tải lại.');
+          }
+        }, true);
+        setTimeout(function () {
+          showFallback('Tải lâu hơn dự kiến. Kiểm tra mạng hoặc nhấn nút bên dưới để tải lại bản mới nhất.');
+        }, 15000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
