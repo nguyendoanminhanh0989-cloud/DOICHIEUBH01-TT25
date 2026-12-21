@@ -22,6 +22,21 @@ import {
   getDisplayColumnsForStandard,
 } from '../lib/xml3176Service';
 import {
+  XML3176_ERROR_CATEGORY_META,
+  BUILTIN_MANDATORY_MACHINE_COUNT,
+  BUILTIN_DURATION_RULES_COUNT,
+  Xml3176AuditConfig,
+  Xml3176ErrorCategory,
+  DEFAULT_XML3176_AUDIT_CONFIG,
+  loadXml3176AuditConfig,
+  saveXml3176AuditConfig,
+  parseAuditStaffExcel,
+  parseAuditMachineExcel,
+  parseAuditServiceExcel,
+  parseAuditMandatoryMachineExcel,
+  exportXml3176ErrorsExcel,
+} from '../lib/xml3176AuditRules';
+import {
   getSmartCAConfig,
   getSmartCaCertificate,
   signSmartCAHash,
@@ -295,6 +310,72 @@ export default function Xml3176Module() {
     setSessionSync('xml3176_export_standard_v1', exportStandard);
   }, [cacheHydrated, doc, activeTab, selectedHosoIndices, exportStandard]);
 
+  // Cấu hình bộ quy tắc quét lỗi XML (lưu localStorage) & bộ lọc Bảng lỗi
+  const [auditConfig, setAuditConfig] = useState<Xml3176AuditConfig>(() => loadXml3176AuditConfig());
+  const [showAuditConfig, setShowAuditConfig] = useState(false);
+  const [errorSeverityFilter, setErrorSeverityFilter] = useState<'ALL' | 'error' | 'warning'>('ALL');
+  const [errorCategoryFilter, setErrorCategoryFilter] = useState<'ALL' | Xml3176ErrorCategory>('ALL');
+  const [catalogStatus, setCatalogStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const auditStaffInputRef = useRef<HTMLInputElement>(null);
+  const auditMachineInputRef = useRef<HTMLInputElement>(null);
+  const auditServiceInputRef = useRef<HTMLInputElement>(null);
+  const auditMandatoryMachineInputRef = useRef<HTMLInputElement>(null);
+
+  const updateAuditConfig = (nextCfg: Xml3176AuditConfig) => {
+    setAuditConfig(nextCfg);
+    saveXml3176AuditConfig(nextCfg);
+    setCurrentPage(1);
+    if (doc) {
+      setDoc(prev =>
+        prev
+          ? {
+              ...prev,
+              errors: validateXml3176Doc(prev, exportStandard, nextCfg),
+            }
+          : prev
+      );
+    }
+  };
+
+  const handleAuditCatalogUpload = async (
+    kind: 'staff' | 'machine' | 'service' | 'mandatoryMachine',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      if (kind === 'staff') {
+        const items = parseAuditStaffExcel(buf);
+        if (items.length === 0) throw new Error('Không tìm thấy cột MACCHN / HO_TEN hợp lệ.');
+        updateAuditConfig({ ...auditConfig, staffCatalog: items });
+        setCatalogStatus({ ok: true, text: `Đã nạp ${items.length} nhân sự từ ${file.name} và quét lại lỗi.` });
+      } else if (kind === 'machine') {
+        const items = parseAuditMachineExcel(buf);
+        if (items.length === 0) throw new Error('Không tìm thấy cột MA_MAY hợp lệ.');
+        updateAuditConfig({ ...auditConfig, machineCatalog: items });
+        setCatalogStatus({ ok: true, text: `Đã nạp ${items.length} máy/thiết bị từ ${file.name} và quét lại lỗi.` });
+      } else if (kind === 'mandatoryMachine') {
+        const codes = parseAuditMandatoryMachineExcel(buf);
+        if (codes.length === 0) throw new Error('Không tìm thấy cột Mã / MA_DICH_VU hợp lệ.');
+        updateAuditConfig({ ...auditConfig, mandatoryMachineCodes: codes });
+        setCatalogStatus({
+          ok: true,
+          text: `Đã nạp ${codes.length} mã DVKT bắt buộc có mã máy từ ${file.name} và quét lại lỗi.`,
+        });
+      } else {
+        const items = parseAuditServiceExcel(buf);
+        if (items.length === 0) throw new Error('Không tìm thấy dòng định mức (ma_byt / min / max) hợp lệ.');
+        updateAuditConfig({ ...auditConfig, serviceCatalog: items });
+        setCatalogStatus({ ok: true, text: `Đã nạp ${items.length} DVKT định mức (Min/Max) từ ${file.name} và quét lại lỗi.` });
+      }
+    } catch (err: any) {
+      setCatalogStatus({ ok: false, text: `Lỗi đọc danh mục ${file.name}: ${err?.message || err}` });
+    } finally {
+      if (e.target) e.target.value = '';
+    }
+  };
+
   const handleChangeExportStandard = (nextStd: XmlStandardVersion) => {
     setExportStandard(nextStd);
     if (doc) {
@@ -302,7 +383,7 @@ export default function Xml3176Module() {
         prev
           ? {
               ...prev,
-              errors: validateXml3176Doc(prev, nextStd),
+              errors: validateXml3176Doc(prev, nextStd, auditConfig),
             }
           : prev
       );
@@ -532,9 +613,9 @@ export default function Xml3176Module() {
           signature: { ...doc.signature, isSigned: false },
         };
         if (affectedHosoSet.size > 0) {
-          nextDoc = recalculateXml3176HosoCosts(nextDoc, Array.from(affectedHosoSet), exportStandard).nextDoc;
+          nextDoc = recalculateXml3176HosoCosts(nextDoc, Array.from(affectedHosoSet), exportStandard, auditConfig).nextDoc;
         } else {
-          nextDoc.errors = validateXml3176Doc(nextDoc, exportStandard);
+          nextDoc.errors = validateXml3176Doc(nextDoc, exportStandard, auditConfig);
         }
         setDoc(nextDoc);
       }
@@ -710,16 +791,22 @@ export default function Xml3176Module() {
       for (const file of files) {
         try {
           const text = await file.text();
-          docs.push(parseXml3176(text, file.name));
+          docs.push(parseXml3176(text, file.name, auditConfig));
         } catch (err: any) {
           failed.push(`${file.name}: ${err?.message || err}`);
         }
       }
       if (docs.length === 0) throw new Error(failed.join('\n'));
-      const parsed = mergeXml3176Docs(docs, docs.length > 1 ? `${docs.length} file XML (${docs[0].fileName}, ...)` : docs[0].fileName);
+      const parsed = mergeXml3176Docs(
+        docs,
+        docs.length > 1 ? `${docs.length} file XML (${docs[0].fileName}, ...)` : docs[0].fileName,
+        auditConfig
+      );
       if (failed.length > 0) alert(`Có ${failed.length} file đọc lỗi, đã bỏ qua:\n` + failed.join('\n'));
       setDoc(parsed);
       setExportStandard(parsed.detectedStandard);
+      setErrorSeverityFilter('ALL');
+      setErrorCategoryFilter('ALL');
       // Mặc định tích chọn tất cả hồ sơ khi vừa đọc file
       const allIndices = new Set<number>();
       for (let i = 0; i < parsed.hosoFiles.length; i++) {
@@ -894,6 +981,21 @@ export default function Xml3176Module() {
     });
   }, [doc, activeTab, searchTerm, selectedHosoFilter, activeColFilterEntries]);
 
+  const errorStats = useMemo(() => {
+    const byCategory: Partial<Record<Xml3176ErrorCategory, number>> = {};
+    let errorsCount = 0;
+    let warningsCount = 0;
+    if (!doc) return { total: 0, errorsCount, warningsCount, byCategory };
+    for (const err of doc.errors) {
+      if (selectedHosoFilter !== 'ALL' && String(err.hosoIndex) !== selectedHosoFilter) continue;
+      if (err.severity === 'error') errorsCount++;
+      else warningsCount++;
+      const cat: Xml3176ErrorCategory = err.category || 'CAU_TRUC';
+      byCategory[cat] = (byCategory[cat] || 0) + 1;
+    }
+    return { total: errorsCount + warningsCount, errorsCount, warningsCount, byCategory };
+  }, [doc, selectedHosoFilter]);
+
   const filteredErrors = useMemo(() => {
     if (!doc) return [];
     const q = searchTerm.trim().toLowerCase();
@@ -901,15 +1003,26 @@ export default function Xml3176Module() {
       if (selectedHosoFilter !== 'ALL' && String(err.hosoIndex) !== selectedHosoFilter) {
         return false;
       }
+      if (errorSeverityFilter !== 'ALL' && err.severity !== errorSeverityFilter) {
+        return false;
+      }
+      const cat: Xml3176ErrorCategory = err.category || 'CAU_TRUC';
+      if (errorCategoryFilter !== 'ALL' && cat !== errorCategoryFilter) {
+        return false;
+      }
       if (!q) return true;
+      const catLabel = XML3176_ERROR_CATEGORY_META[cat]?.label.toLowerCase() || '';
       return (
         err.maLk.toLowerCase().includes(q) ||
         err.hoTen.toLowerCase().includes(q) ||
         err.field.toLowerCase().includes(q) ||
-        err.message.toLowerCase().includes(q)
+        err.message.toLowerCase().includes(q) ||
+        (err.maDichVu || '').toLowerCase().includes(q) ||
+        (err.tenDichVu || '').toLowerCase().includes(q) ||
+        catLabel.includes(q)
       );
     });
-  }, [doc, searchTerm, selectedHosoFilter]);
+  }, [doc, searchTerm, selectedHosoFilter, errorSeverityFilter, errorCategoryFilter]);
 
   const totalPages = Math.max(
     1,
@@ -920,6 +1033,11 @@ export default function Xml3176Module() {
     const start = (currentPage - 1) * pageSize;
     return currentTableRows.slice(start, start + pageSize);
   }, [currentTableRows, currentPage, pageSize]);
+
+  const pagedErrors = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredErrors.slice(start, start + pageSize);
+  }, [filteredErrors, currentPage, pageSize]);
 
   // Thao tác tích chọn hồ sơ ở Bảng 1
   const toggleSelectHoso = (hosoIndex: number) => {
@@ -1020,7 +1138,7 @@ export default function Xml3176Module() {
         isSigned: false,
       },
     };
-    nextDoc.errors = validateXml3176Doc(nextDoc, exportStandard);
+    nextDoc.errors = validateXml3176Doc(nextDoc, exportStandard, auditConfig);
     setDoc(nextDoc);
   };
 
@@ -1142,7 +1260,7 @@ export default function Xml3176Module() {
         isSigned: false,
       },
     };
-    nextDoc.errors = validateXml3176Doc(nextDoc, exportStandard);
+    nextDoc.errors = validateXml3176Doc(nextDoc, exportStandard, auditConfig);
     setDoc(nextDoc);
     setEditingRow(null);
   };
@@ -1239,7 +1357,7 @@ export default function Xml3176Module() {
         isSigned: false,
       },
     };
-    nextDoc.errors = validateXml3176Doc(nextDoc, exportStandard);
+    nextDoc.errors = validateXml3176Doc(nextDoc, exportStandard, auditConfig);
     setDoc(nextDoc);
     openEditRowModal(newRow);
   };
@@ -1284,7 +1402,7 @@ export default function Xml3176Module() {
         isSigned: false,
       },
     };
-    nextDoc.errors = validateXml3176Doc(nextDoc, exportStandard);
+    nextDoc.errors = validateXml3176Doc(nextDoc, exportStandard, auditConfig);
     setDoc(nextDoc);
   };
 
@@ -1486,9 +1604,12 @@ export default function Xml3176Module() {
         .map((e, i) => ({
           STT: i + 1,
           MUC_DO: e.severity === 'error' ? 'Lỗi bắt buộc' : 'Cảnh báo',
+          NHOM_LOI: e.category ? XML3176_ERROR_CATEGORY_META[e.category]?.label || e.category : 'Cấu trúc / Thiếu trường',
           BANG: e.tableId,
           MA_LK: e.maLk,
           HO_TEN: e.hoTen,
+          MA_DICH_VU: e.maDichVu || '',
+          TEN_DICH_VU: e.tenDichVu || '',
           TRUONG_LOI: e.field,
           MO_TA_LOI: e.message,
         }));
@@ -2372,7 +2493,7 @@ export default function Xml3176Module() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold text-slate-700">
                 {activeTab === 'ERRORS'
-                  ? `Danh sách kiểm tra logic & cảnh báo (${filteredErrors.length} mục)`
+                  ? `Bảng lỗi & cảnh báo XML (${filteredErrors.length} / ${errorStats.total} mục — ${errorStats.errorsCount} lỗi • ${errorStats.warningsCount} cảnh báo)`
                   : activeTab === 'MAU09BH'
                   ? `Bảng kê chi tiết điều chỉnh / thu hồi ĐNTT — Mẫu số 09/BH (${mau09Records.length} hồ sơ)`
                   : `${activeTableMeta?.fullTitle} (${currentTableRows.length} dòng)`}
@@ -2424,7 +2545,7 @@ export default function Xml3176Module() {
                         onClick={() => {
                           if (!doc) return;
                           const targetIndices = Array.from(selectedHosoIndices) as number[];
-                          const { nextDoc } = recalculateXml3176HosoCosts(doc, targetIndices, exportStandard);
+                          const { nextDoc } = recalculateXml3176HosoCosts(doc, targetIndices, exportStandard, auditConfig);
                           setDoc(nextDoc);
                         }}
                         className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-xs cursor-pointer transition"
@@ -2449,7 +2570,7 @@ export default function Xml3176Module() {
                         : selectedHosoIndices.size > 0
                         ? (Array.from(selectedHosoIndices) as number[])
                         : undefined;
-                    const { nextDoc } = recalculateXml3176HosoCosts(doc, targetIndices, exportStandard);
+                    const { nextDoc } = recalculateXml3176HosoCosts(doc, targetIndices, exportStandard, auditConfig);
                     setDoc(nextDoc);
                   }}
                   className="ml-2 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-xs cursor-pointer transition"
@@ -2958,69 +3079,502 @@ export default function Xml3176Module() {
               </div>
             </div>
           ) : activeTab === 'ERRORS' ? (
-            <div className="flex-1 min-h-0 overflow-auto">
-              {filteredErrors.length === 0 ? (
-                <div className="p-12 text-center">
-                  <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-2" />
-                  <p className="text-sm font-bold text-slate-800">
-                    Không phát hiện lỗi cấu trúc hoặc sai lệch chi phí trong các bảng XML!
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Tất cả các trường bắt buộc và tổng chi phí Bảng 1 ↔ Bảng 2, Bảng 3 đều khớp.
-                  </p>
+            <div className="flex-1 min-h-0 flex flex-col">
+              {/* Input ẩn nạp các danh mục Excel đối chiếu nâng cao */}
+              <input
+                ref={auditStaffInputRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                className="hidden"
+                onChange={e => handleAuditCatalogUpload('staff', e)}
+              />
+              <input
+                ref={auditMachineInputRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                className="hidden"
+                onChange={e => handleAuditCatalogUpload('machine', e)}
+              />
+              <input
+                ref={auditMandatoryMachineInputRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                className="hidden"
+                onChange={e => handleAuditCatalogUpload('mandatoryMachine', e)}
+              />
+              <input
+                ref={auditServiceInputRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                className="hidden"
+                onChange={e => handleAuditCatalogUpload('service', e)}
+              />
+
+              {/* Thanh lọc nhanh theo mức độ, nhóm lỗi & các nút cấu hình / xuất Excel */}
+              <div className="shrink-0 px-3 py-2 bg-white border-b border-slate-200 flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {/* Severity pills */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorSeverityFilter('ALL');
+                        setCurrentPage(1);
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                        errorSeverityFilter === 'ALL'
+                          ? 'bg-slate-800 text-white border-slate-800'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      Tất cả ({errorStats.total})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorSeverityFilter('error');
+                        setCurrentPage(1);
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                        errorSeverityFilter === 'error'
+                          ? 'bg-red-600 text-white border-red-600'
+                          : 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                      }`}
+                    >
+                      Lỗi bắt buộc ({errorStats.errorsCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorSeverityFilter('warning');
+                        setCurrentPage(1);
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                        errorSeverityFilter === 'warning'
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                      }`}
+                    >
+                      Cảnh báo ({errorStats.warningsCount})
+                    </button>
+                  </div>
+
+                  {/* Action buttons */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowAuditConfig(prev => !prev)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border flex items-center gap-1.5 cursor-pointer transition ${
+                        showAuditConfig
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                      }`}
+                    >
+                      <Settings className="w-3.5 h-3.5" />
+                      Quy tắc quét lỗi
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportXml3176ErrorsExcel(doc, filteredErrors)}
+                      disabled={filteredErrors.length === 0}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 cursor-pointer transition"
+                      title="Xuất toàn bộ lỗi đang lọc ra file Excel phân sheet theo từng nhóm lỗi (Trùng máy, Trùng YL, Chồng NV, CĐHA, Ngoài giờ...)"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      Xuất Excel Bảng lỗi
+                    </button>
+                  </div>
                 </div>
-              ) : (
-                <table className="w-full text-xs border-collapse">
-                  <thead className="bg-slate-100 text-slate-700 sticky top-0 z-10">
-                    <tr>
-                      <th className="border-b border-r border-slate-200 px-3 py-2 text-left w-12">STT</th>
-                      <th className="border-b border-r border-slate-200 px-3 py-2 text-left w-28">Mức độ</th>
-                      <th className="border-b border-r border-slate-200 px-3 py-2 text-left w-24">Bảng</th>
-                      <th className="border-b border-r border-slate-200 px-3 py-2 text-left w-28">Mã LK</th>
-                      <th className="border-b border-r border-slate-200 px-3 py-2 text-left w-44">Họ và tên</th>
-                      <th className="border-b border-r border-slate-200 px-3 py-2 text-left w-36">Trường XML</th>
-                      <th className="border-b border-r border-slate-200 px-3 py-2 text-left">Nội dung kiểm tra / Cảnh báo</th>
-                      <th className="border-b border-slate-200 px-3 py-2 text-center w-28">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {filteredErrors.map((err, idx) => (
-                      <tr key={err.id} className="hover:bg-slate-50">
-                        <td className="border-r border-slate-200 px-3 py-2 font-mono text-slate-500">{idx + 1}</td>
-                        <td className="border-r border-slate-200 px-3 py-2">
-                          {err.severity === 'error' ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">
-                              Lỗi bắt buộc
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                              Cảnh báo
-                            </span>
-                          )}
-                        </td>
-                        <td className="border-r border-slate-200 px-3 py-2 font-bold text-blue-700">{err.tableId}</td>
-                        <td className="border-r border-slate-200 px-3 py-2 font-mono font-semibold">{err.maLk}</td>
-                        <td className="border-r border-slate-200 px-3 py-2 font-semibold text-slate-800">{err.hoTen}</td>
-                        <td className="border-r border-slate-200 px-3 py-2 font-mono text-indigo-700 font-semibold">{err.field}</td>
-                        <td className="border-r border-slate-200 px-3 py-2 text-slate-700">{err.message}</td>
-                        <td className="px-3 py-2 text-center">
+
+                {/* Category pills (chỉ hiện các nhóm có lỗi hoặc đang được chọn) */}
+                {(errorStats.total > 0 || errorCategoryFilter !== 'ALL') && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorCategoryFilter('ALL');
+                        setCurrentPage(1);
+                      }}
+                      className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border cursor-pointer transition ${
+                        errorCategoryFilter === 'ALL'
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      Mọi nhóm lỗi
+                    </button>
+                    {(Object.keys(XML3176_ERROR_CATEGORY_META) as Xml3176ErrorCategory[]).map(cat => {
+                      const cnt = errorStats.byCategory[cat] || 0;
+                      if (cnt === 0 && errorCategoryFilter !== cat) return null;
+                      const meta = XML3176_ERROR_CATEGORY_META[cat];
+                      const active = errorCategoryFilter === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => {
+                            setErrorCategoryFilter(active ? 'ALL' : cat);
+                            setCurrentPage(1);
+                          }}
+                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border cursor-pointer transition ${
+                            active ? 'bg-blue-600 text-white border-blue-600 shadow-xs' : `${meta.colorClass} hover:opacity-90`
+                          }`}
+                          title={meta.label}
+                        >
+                          {meta.shortLabel} ({cnt})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Panel cấu hình quy tắc & danh mục đối chiếu */}
+                {showAuditConfig && (
+                  <div className="mt-1 p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-3 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-extrabold text-slate-800">
+                        Bật / tắt quy tắc kiểm tra XML (tự động lưu &amp; quét lại ngay)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateAuditConfig({
+                            ...DEFAULT_XML3176_AUDIT_CONFIG,
+                            operatingHours: { ...DEFAULT_XML3176_AUDIT_CONFIG.operatingHours },
+                            staffCatalog: auditConfig.staffCatalog,
+                            machineCatalog: auditConfig.machineCatalog,
+                            serviceCatalog: auditConfig.serviceCatalog,
+                            mandatoryMachineCodes: auditConfig.mandatoryMachineCodes,
+                          });
+                          setCatalogStatus({ ok: true, text: 'Đã khôi phục mặc định toàn bộ rule & khung giờ hành chính.' });
+                        }}
+                        className="px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
+                      >
+                        Khôi phục mặc định
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                      {(
+                        [
+                          ['checkTimeLogic', 'Logic & định dạng ngày giờ'],
+                          [
+                            'checkMissingMachine',
+                            `Thiếu mã máy (theo DM ${(auditConfig.mandatoryMachineCodes.length > 0
+                              ? auditConfig.mandatoryMachineCodes.length
+                              : BUILTIN_MANDATORY_MACHINE_COUNT
+                            ).toLocaleString()} DVKT)`,
+                          ],
+                          ['checkExactTimeYL', 'Trùng đúng giờ Y lệnh (BS)'],
+                          ['checkExactTimeTH', 'Trùng đúng giờ Thực hiện (NV)'],
+                          ['checkExactTimeKQ', 'Trùng đúng giờ Kết quả (NV)'],
+                          ['checkStaffOverlap', 'Chồng chéo ca làm nhân viên'],
+                          ['checkMachineOverlap', 'Trùng / chồng giờ Máy'],
+                          ['checkPatientOverlap', 'Chồng giờ BN & CĐHA khác nhóm'],
+                          ['checkOperatingHours', 'Thực hiện ngoài giờ hành chính'],
+                          [
+                            'checkServiceDuration',
+                            `Cảnh báo TG thực hiện Min/Max (${(auditConfig.serviceCatalog.length > 0
+                              ? auditConfig.serviceCatalog.length
+                              : BUILTIN_DURATION_RULES_COUNT
+                            ).toLocaleString()} DVKT)`,
+                          ],
+                          ['checkRequiredJobTitle', 'Kiểm tra chức danh người TH'],
+                        ] as Array<[keyof Xml3176AuditConfig, string]>
+                      ).map(([key, label]) => (
+                        <label
+                          key={String(key)}
+                          className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2 py-1.5 cursor-pointer hover:border-indigo-300"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean(auditConfig[key])}
+                            onChange={e =>
+                              updateAuditConfig({
+                                ...auditConfig,
+                                [key]: e.target.checked,
+                              })
+                            }
+                            className="w-3.5 h-3.5 accent-indigo-600 rounded cursor-pointer"
+                          />
+                          <span className="font-semibold text-slate-700">{label}</span>
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-slate-200">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-slate-700">Khung giờ hành chính:</span>
+                        <label className="flex items-center gap-1">
+                          <span className="text-slate-500">Sáng</span>
+                          <input
+                            type="time"
+                            value={auditConfig.operatingHours.morningStart}
+                            onChange={e =>
+                              updateAuditConfig({
+                                ...auditConfig,
+                                operatingHours: { ...auditConfig.operatingHours, morningStart: e.target.value },
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded border border-slate-300 bg-white font-mono"
+                          />
+                          <span>–</span>
+                          <input
+                            type="time"
+                            value={auditConfig.operatingHours.morningEnd}
+                            onChange={e =>
+                              updateAuditConfig({
+                                ...auditConfig,
+                                operatingHours: { ...auditConfig.operatingHours, morningEnd: e.target.value },
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded border border-slate-300 bg-white font-mono"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1">
+                          <span className="text-slate-500">Chiều</span>
+                          <input
+                            type="time"
+                            value={auditConfig.operatingHours.afternoonStart}
+                            onChange={e =>
+                              updateAuditConfig({
+                                ...auditConfig,
+                                operatingHours: { ...auditConfig.operatingHours, afternoonStart: e.target.value },
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded border border-slate-300 bg-white font-mono"
+                          />
+                          <span>–</span>
+                          <input
+                            type="time"
+                            value={auditConfig.operatingHours.afternoonEnd}
+                            onChange={e =>
+                              updateAuditConfig({
+                                ...auditConfig,
+                                operatingHours: { ...auditConfig.operatingHours, afternoonEnd: e.target.value },
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded border border-slate-300 bg-white font-mono"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200">
+                      <span className="font-bold text-slate-700 mr-1">Danh mục đối chiếu Excel (tùy chọn):</span>
+
+                      <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => auditStaffInputRef.current?.click()}
+                          className="px-2 py-1 hover:bg-blue-50 text-blue-700 font-semibold cursor-pointer flex items-center gap-1"
+                        >
+                          <Upload className="w-3 h-3" />
+                          Nhân viên ({auditConfig.staffCatalog.length})
+                        </button>
+                        {auditConfig.staffCatalog.length > 0 && (
                           <button
-                            onClick={() => {
-                              setActiveTab(err.tableId);
-                              setSelectedHosoFilter(String(err.hosoIndex));
-                              const targetRow = doc.tables[err.tableId].find(r => r.rowId === err.rowId);
-                              if (targetRow) openEditRowModal(targetRow);
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] cursor-pointer"
+                            type="button"
+                            onClick={() => updateAuditConfig({ ...auditConfig, staffCatalog: [] })}
+                            className="px-1.5 py-1 border-l border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                            title="Xóa danh mục nhân viên"
                           >
-                            Đi tới & Sửa
+                            <X className="w-3 h-3" />
                           </button>
-                        </td>
+                        )}
+                      </div>
+
+                      <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => auditMachineInputRef.current?.click()}
+                          className="px-2 py-1 hover:bg-blue-50 text-blue-700 font-semibold cursor-pointer flex items-center gap-1"
+                        >
+                          <Upload className="w-3 h-3" />
+                          Máy/Thiết bị ({auditConfig.machineCatalog.length})
+                        </button>
+                        {auditConfig.machineCatalog.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => updateAuditConfig({ ...auditConfig, machineCatalog: [] })}
+                            className="px-1.5 py-1 border-l border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                            title="Xóa danh mục máy"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => auditMandatoryMachineInputRef.current?.click()}
+                          className="px-2 py-1 hover:bg-purple-50 text-purple-700 font-semibold cursor-pointer flex items-center gap-1"
+                          title="Mặc định đã tích hợp sẵn Danh mục DVKT bắt buộc có mã máy. Nhấn để tải file Excel khác thay thế."
+                        >
+                          <Upload className="w-3 h-3" />
+                          DM bắt buộc mã máy (
+                          {auditConfig.mandatoryMachineCodes.length > 0
+                            ? `Tùy chỉnh ${auditConfig.mandatoryMachineCodes.length.toLocaleString()} mã`
+                            : `Mặc định ${BUILTIN_MANDATORY_MACHINE_COUNT.toLocaleString()} mã`}
+                          )
+                        </button>
+                        {auditConfig.mandatoryMachineCodes.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => updateAuditConfig({ ...auditConfig, mandatoryMachineCodes: [] })}
+                            className="px-1.5 py-1 border-l border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                            title="Quay về danh mục mặc định tích hợp sẵn"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => auditServiceInputRef.current?.click()}
+                          className="px-2 py-1 hover:bg-cyan-50 text-cyan-800 font-semibold cursor-pointer flex items-center gap-1"
+                          title="Mặc định đã tích hợp sẵn file thoigian_DVKT_quy trình.xlsx. Nhấn để tải file Excel khác thay thế."
+                        >
+                          <Upload className="w-3 h-3" />
+                          DVKT định mức Min/Max (
+                          {auditConfig.serviceCatalog.length > 0
+                            ? `Tùy chỉnh ${auditConfig.serviceCatalog.length.toLocaleString()} mã`
+                            : `Mặc định ${BUILTIN_DURATION_RULES_COUNT.toLocaleString()} mã`}
+                          )
+                        </button>
+                        {auditConfig.serviceCatalog.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => updateAuditConfig({ ...auditConfig, serviceCatalog: [] })}
+                            className="px-1.5 py-1 border-l border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                            title="Quay về danh mục Min/Max mặc định tích hợp sẵn"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {catalogStatus && (
+                      <div
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-between gap-2 ${
+                          catalogStatus.ok
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : 'bg-red-50 border-red-200 text-red-700'
+                        }`}
+                      >
+                        <span>{catalogStatus.text}</span>
+                        <button
+                          type="button"
+                          onClick={() => setCatalogStatus(null)}
+                          className="cursor-pointer opacity-70 hover:opacity-100"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Nội dung bảng lỗi (phân trang theo pagedErrors) */}
+              <div className="flex-1 min-h-0 overflow-auto">
+                {filteredErrors.length === 0 ? (
+                  <div className="p-12 text-center">
+                    <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-2" />
+                    <p className="text-sm font-bold text-slate-800">
+                      {errorStats.total === 0
+                        ? 'Không phát hiện lỗi cấu trúc, logic thời gian, trùng máy/NV hoặc sai lệch chi phí!'
+                        : 'Không có lỗi nào khớp với bộ lọc hiện tại.'}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {errorStats.total === 0
+                        ? 'Tất cả quy tắc kiểm tra đang bật đều đạt.'
+                        : 'Thử chọn "Tất cả" hoặc "Mọi nhóm lỗi" để xem lại toàn bộ danh sách.'}
+                    </p>
+                  </div>
+                ) : (
+                  <table className="w-full text-xs border-collapse">
+                    <thead className="bg-slate-100 text-slate-700 sticky top-0 z-10">
+                      <tr>
+                        <th className="border-b border-r border-slate-200 px-2.5 py-2 text-left w-12">STT</th>
+                        <th className="border-b border-r border-slate-200 px-2.5 py-2 text-left w-24">Mức độ</th>
+                        <th className="border-b border-r border-slate-200 px-2.5 py-2 text-left w-28">Nhóm lỗi</th>
+                        <th className="border-b border-r border-slate-200 px-2.5 py-2 text-left w-16">Bảng</th>
+                        <th className="border-b border-r border-slate-200 px-2.5 py-2 text-left w-28">Mã LK</th>
+                        <th className="border-b border-r border-slate-200 px-2.5 py-2 text-left w-40">Họ và tên</th>
+                        <th className="border-b border-r border-slate-200 px-2.5 py-2 text-left w-44">Trường XML / DV</th>
+                        <th className="border-b border-r border-slate-200 px-2.5 py-2 text-left">Nội dung kiểm tra / Cảnh báo</th>
+                        <th className="border-b border-slate-200 px-2.5 py-2 text-center w-24">Thao tác</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {pagedErrors.map((err, idx) => {
+                        const cat: Xml3176ErrorCategory = err.category || 'CAU_TRUC';
+                        const catMeta = XML3176_ERROR_CATEGORY_META[cat];
+                        return (
+                          <tr key={err.id} className="hover:bg-slate-50 align-top">
+                            <td className="border-r border-slate-200 px-2.5 py-2 font-mono text-slate-500">
+                              {(currentPage - 1) * pageSize + idx + 1}
+                            </td>
+                            <td className="border-r border-slate-200 px-2.5 py-2 whitespace-nowrap">
+                              {err.severity === 'error' ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">
+                                  Lỗi bắt buộc
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                  Cảnh báo
+                                </span>
+                              )}
+                            </td>
+                            <td className="border-r border-slate-200 px-2.5 py-2 whitespace-nowrap">
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold border ${catMeta.colorClass}`}
+                                title={catMeta.label}
+                              >
+                                {catMeta.shortLabel}
+                              </span>
+                            </td>
+                            <td className="border-r border-slate-200 px-2.5 py-2 font-bold text-blue-700 whitespace-nowrap">
+                              {err.tableId}
+                            </td>
+                            <td className="border-r border-slate-200 px-2.5 py-2 font-mono font-semibold">{err.maLk}</td>
+                            <td className="border-r border-slate-200 px-2.5 py-2 font-semibold text-slate-800">{err.hoTen}</td>
+                            <td className="border-r border-slate-200 px-2.5 py-2">
+                              <div className="font-mono text-indigo-700 font-semibold">{err.field}</div>
+                              {(err.maDichVu || err.tenDichVu) && (
+                                <div className="text-[10.5px] text-slate-500 mt-0.5 line-clamp-2" title={`${err.maDichVu || ''} ${err.tenDichVu || ''}`}>
+                                  {err.maDichVu ? <span className="font-mono font-semibold">{err.maDichVu}</span> : null}
+                                  {err.maDichVu && err.tenDichVu ? ' • ' : ''}
+                                  {err.tenDichVu || ''}
+                                </div>
+                              )}
+                            </td>
+                            <td className="border-r border-slate-200 px-2.5 py-2 text-slate-700 leading-relaxed">{err.message}</td>
+                            <td className="px-2.5 py-2 text-center whitespace-nowrap">
+                              <button
+                                onClick={() => {
+                                  setActiveTab(err.tableId);
+                                  setSelectedHosoFilter(String(err.hosoIndex));
+                                  const targetRow = doc.tables[err.tableId].find(r => r.rowId === err.rowId);
+                                  if (targetRow) openEditRowModal(targetRow);
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] cursor-pointer"
+                              >
+                                Đi tới &amp; Sửa
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
             </div>
           ) : (
             /* BẢNG DỮ LIỆU CHI TIẾT CHO BẢNG 1 -> BẢNG 15 (LUÔN HIỂN THỊ TIÊU ĐỀ CỘT) */

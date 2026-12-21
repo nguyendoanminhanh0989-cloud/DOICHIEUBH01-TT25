@@ -5,6 +5,13 @@
  * Không lưu trữ dữ liệu XML trên trình duyệt (F5 tự xóa sạch hoàn toàn)
  */
 
+import {
+  DEFAULT_XML3176_AUDIT_CONFIG,
+  runXml3176AuditRules,
+  type Xml3176AuditConfig,
+  type Xml3176ErrorCategory,
+} from './xml3176AuditRules';
+
 export type XmlStandardVersion = '3176' | '3556';
 
 export type Xml3176TableId =
@@ -533,11 +540,14 @@ export interface Xml3176HosoSignState {
 export interface Xml3176ValidationError {
   id: string;
   severity: 'error' | 'warning';
+  category?: Xml3176ErrorCategory;
   tableId: Xml3176TableId;
   hosoIndex: number;
   rowId?: string;
   maLk: string;
   hoTen: string;
+  maDichVu?: string;
+  tenDichVu?: string;
   field: string;
   message: string;
 }
@@ -1007,7 +1017,8 @@ export function buildInnerFileHosoXml(
  */
 export function validateXml3176Doc(
   doc: Xml3176ParsedDoc,
-  standard?: XmlStandardVersion
+  standard?: XmlStandardVersion,
+  auditConfig?: Xml3176AuditConfig
 ): Xml3176ValidationError[] {
   const std: XmlStandardVersion = standard ?? doc.detectedStandard ?? '3176';
   const errors: Xml3176ValidationError[] = [];
@@ -1021,23 +1032,29 @@ export function validateXml3176Doc(
     hoTen: string,
     field: string,
     message: string,
-    rowId?: string
+    rowId?: string,
+    category: Xml3176ErrorCategory = 'CAU_TRUC',
+    maDichVu?: string,
+    tenDichVu?: string
   ) => {
     errors.push({
       id: `ERR-${errSeq++}`,
       severity,
+      category,
       tableId,
       hosoIndex,
       rowId,
       maLk,
       hoTen,
+      maDichVu,
+      tenDichVu,
       field,
       message,
     });
   };
 
   if (!doc.maCskcb || doc.maCskcb.trim().length < 5) {
-    addError('error', 'XML1', 0, '', '', 'MACSKCB', 'Thiếu hoặc sai định dạng Mã CSKCB trong thẻ <THONGTINDONVI>');
+    addError('error', 'XML1', 0, '', '', 'MACSKCB', 'Thiếu hoặc sai định dạng Mã CSKCB trong thẻ <THONGTINDONVI>', undefined, 'CAU_TRUC');
   }
 
   const xml2ByHoso = new Map<number, Xml3176Row[]>();
@@ -1061,12 +1078,12 @@ export function validateXml3176Doc(
     const requiredXml1 = ['MA_LK', 'HO_TEN', 'NGAY_SINH', 'GIOI_TINH', 'MA_BENH_CHINH', 'NGAY_VAO', 'NGAY_RA', 'MA_LOAI_KCB', 'MA_CSKCB'];
     for (const reqField of requiredXml1) {
       if (!f[reqField] || f[reqField].trim() === '') {
-        addError('error', 'XML1', row.hosoIndex, maLk, hoTen, reqField, `Bảng 1 thiếu trường bắt buộc: ${reqField} (${FIELD_LABELS_3176[reqField] || reqField})`, row.rowId);
+        addError('error', 'XML1', row.hosoIndex, maLk, hoTen, reqField, `Bảng 1 thiếu trường bắt buộc: ${reqField} (${FIELD_LABELS_3176[reqField] || reqField})`, row.rowId, 'CAU_TRUC');
       }
     }
 
     if (f.NGAY_VAO && f.NGAY_RA && f.NGAY_RA < f.NGAY_VAO) {
-      addError('error', 'XML1', row.hosoIndex, maLk, hoTen, 'NGAY_RA', `Ngày ra viện (${f.NGAY_RA}) nhỏ hơn Ngày vào viện (${f.NGAY_VAO})`, row.rowId);
+      addError('error', 'XML1', row.hosoIndex, maLk, hoTen, 'NGAY_RA', `Ngày ra viện (${f.NGAY_RA}) nhỏ hơn Ngày vào viện (${f.NGAY_VAO})`, row.rowId, 'LOGIC_TG');
     }
 
     const tThuocXml1 = Number(f.T_THUOC || 0);
@@ -1083,7 +1100,8 @@ export function validateXml3176Doc(
           hoTen,
           'T_THUOC',
           `Lệch tiền thuốc: T_THUOC ở Bảng 1 (${tThuocXml1.toLocaleString('vi-VN')}) ≠ Tổng THANH_TIEN_BV ở Bảng 2 (${sumThuocXml2.toLocaleString('vi-VN')})`,
-          row.rowId
+          row.rowId,
+          'CHI_PHI'
         );
       }
     }
@@ -1100,7 +1118,8 @@ export function validateXml3176Doc(
         hoTen,
         'T_TONGCHI_BV',
         `Lệch tổng chi BV: T_TONGCHI_BV (${tTongChiBv.toLocaleString('vi-VN')}) ≠ Tổng Bảng 2 + Bảng 3 (${(sumThuocXml2 + sumDvktXml3).toLocaleString('vi-VN')})`,
-        row.rowId
+        row.rowId,
+        'CHI_PHI'
       );
     }
 
@@ -1117,7 +1136,8 @@ export function validateXml3176Doc(
         hoTen,
         'T_BHTT',
         `Tổng T_BHTT + T_BNTT + T_BNCCT + T_NGUONKHAC (${(tBhtt + tBntt + tBncct + tNguonKhac).toLocaleString('vi-VN')}) ≠ T_TONGCHI_BV (${tTongChiBv.toLocaleString('vi-VN')})`,
-        row.rowId
+        row.rowId,
+        'CHI_PHI'
       );
     }
   }
@@ -1125,44 +1145,52 @@ export function validateXml3176Doc(
   for (const row of doc.tables.XML2) {
     const f = row.fields;
     if (!f.MA_THUOC) {
-      addError('error', 'XML2', row.hosoIndex, row.maLk, row.hoTen, 'MA_THUOC', 'Bảng 2 thiếu Mã thuốc (MA_THUOC)', row.rowId);
+      addError('error', 'XML2', row.hosoIndex, row.maLk, row.hoTen, 'MA_THUOC', 'Bảng 2 thiếu Mã thuốc (MA_THUOC)', row.rowId, 'CAU_TRUC', f.MA_THUOC, f.TEN_THUOC);
     }
     if (!f.TEN_THUOC) {
-      addError('error', 'XML2', row.hosoIndex, row.maLk, row.hoTen, 'TEN_THUOC', 'Bảng 2 thiếu Tên thuốc (TEN_THUOC)', row.rowId);
+      addError('error', 'XML2', row.hosoIndex, row.maLk, row.hoTen, 'TEN_THUOC', 'Bảng 2 thiếu Tên thuốc (TEN_THUOC)', row.rowId, 'CAU_TRUC', f.MA_THUOC, f.TEN_THUOC);
     }
     if (!f.MA_BAC_SI) {
-      addError('warning', 'XML2', row.hosoIndex, row.maLk, row.hoTen, 'MA_BAC_SI', 'Bảng 2 thiếu Mã bác sĩ chỉ định (MA_BAC_SI)', row.rowId);
+      addError('warning', 'XML2', row.hosoIndex, row.maLk, row.hoTen, 'MA_BAC_SI', 'Bảng 2 thiếu Mã bác sĩ chỉ định (MA_BAC_SI)', row.rowId, 'CAU_TRUC', f.MA_THUOC, f.TEN_THUOC);
     }
   }
 
   for (const row of doc.tables.XML3) {
     const f = row.fields;
+    const dvCode = f.MA_DICH_VU || f.MA_VAT_TU || '';
+    const dvName = f.TEN_DICH_VU || f.TEN_VAT_TU || '';
     if (!f.MA_DICH_VU && !f.MA_VAT_TU) {
-      addError('error', 'XML3', row.hosoIndex, row.maLk, row.hoTen, 'MA_DICH_VU', 'Bảng 3 thiếu cả MA_DICH_VU và MA_VAT_TU', row.rowId);
+      addError('error', 'XML3', row.hosoIndex, row.maLk, row.hoTen, 'MA_DICH_VU', 'Bảng 3 thiếu cả MA_DICH_VU và MA_VAT_TU', row.rowId, 'CAU_TRUC', dvCode, dvName);
     }
     if (!f.MA_BAC_SI) {
-      addError('warning', 'XML3', row.hosoIndex, row.maLk, row.hoTen, 'MA_BAC_SI', 'Bảng 3 thiếu Mã bác sĩ chỉ định (MA_BAC_SI)', row.rowId);
+      addError('warning', 'XML3', row.hosoIndex, row.maLk, row.hoTen, 'MA_BAC_SI', 'Bảng 3 thiếu Mã bác sĩ chỉ định (MA_BAC_SI)', row.rowId, 'CAU_TRUC', dvCode, dvName);
     }
   }
 
   for (const row of doc.tables.XML7) {
     const f = row.fields;
     if (!f.CHAN_DOAN_RV) {
-      addError('error', 'XML7', row.hosoIndex, row.maLk, row.hoTen, 'CHAN_DOAN_RV', 'Bảng 7 (Giấy ra viện) thiếu Chẩn đoán ra viện (CHAN_DOAN_RV)', row.rowId);
+      addError('error', 'XML7', row.hosoIndex, row.maLk, row.hoTen, 'CHAN_DOAN_RV', 'Bảng 7 (Giấy ra viện) thiếu Chẩn đoán ra viện (CHAN_DOAN_RV)', row.rowId, 'CAU_TRUC');
     }
     if (!f.MA_TTDV) {
-      addError('warning', 'XML7', row.hosoIndex, row.maLk, row.hoTen, 'MA_TTDV', 'Bảng 7 (Giấy ra viện) thiếu Mã thủ trưởng đơn vị (MA_TTDV)', row.rowId);
+      addError('warning', 'XML7', row.hosoIndex, row.maLk, row.hoTen, 'MA_TTDV', 'Bảng 7 (Giấy ra viện) thiếu Mã thủ trưởng đơn vị (MA_TTDV)', row.rowId, 'CAU_TRUC');
     }
   }
 
   for (const row of doc.tables.XML11) {
     const f = row.fields;
     if (!f.TU_NGAY || !f.DEN_NGAY) {
-      addError('error', 'XML11', row.hosoIndex, row.maLk, row.hoTen, 'TU_NGAY', 'Bảng 11 thiếu Từ ngày / Đến ngày nghỉ hưởng BHXH', row.rowId);
+      addError('error', 'XML11', row.hosoIndex, row.maLk, row.hoTen, 'TU_NGAY', 'Bảng 11 thiếu Từ ngày / Đến ngày nghỉ hưởng BHXH', row.rowId, 'CAU_TRUC');
     }
     if (!f.MA_BS || !f.MA_TTDV) {
-      addError('warning', 'XML11', row.hosoIndex, row.maLk, row.hoTen, 'MA_BS', 'Bảng 11 thiếu Mã bác sĩ (MA_BS) hoặc Mã thủ trưởng đơn vị (MA_TTDV)', row.rowId);
+      addError('warning', 'XML11', row.hosoIndex, row.maLk, row.hoTen, 'MA_BS', 'Bảng 11 thiếu Mã bác sĩ (MA_BS) hoặc Mã thủ trưởng đơn vị (MA_TTDV)', row.rowId, 'CAU_TRUC');
     }
+  }
+
+  // Quét thêm toàn bộ quy tắc đối chiếu thời gian / trùng giờ / chồng chéo nhân viên, máy, BN, thiếu mã máy & danh mục
+  const auditErrors = runXml3176AuditRules(doc, auditConfig ?? DEFAULT_XML3176_AUDIT_CONFIG, errSeq);
+  if (auditErrors.length > 0) {
+    errors.push(...auditErrors);
   }
 
   return errors;
@@ -1171,7 +1199,11 @@ export function validateXml3176Doc(
 /**
  * Đọc và bóc tách toàn bộ file XML 3176 (<GIAMDINHHS> hoặc file XML1..XML15 đơn lẻ)
  */
-export function parseXml3176(xmlContent: string, fileName = 'HOSO_3176.xml'): Xml3176ParsedDoc {
+export function parseXml3176(
+  xmlContent: string,
+  fileName = 'HOSO_3176.xml',
+  auditConfig?: Xml3176AuditConfig
+): Xml3176ParsedDoc {
   const hasUtf8Bom = xmlContent.startsWith('\uFEFF');
   const cleanXml = xmlContent.replace(/^\uFEFF/, '');
 
@@ -1351,7 +1383,7 @@ export function parseXml3176(xmlContent: string, fileName = 'HOSO_3176.xml'): Xm
     errors: [],
   };
 
-  parsedDoc.errors = validateXml3176Doc(parsedDoc, detectedStandard);
+  parsedDoc.errors = validateXml3176Doc(parsedDoc, detectedStandard, auditConfig);
   return parsedDoc;
 }
 
@@ -1533,7 +1565,11 @@ export function buildXml3176(
 /**
  * Gop nhieu file XML 3176 da parse thanh 1 bo du lieu (danh so lai hosoIndex, rowId; hop nhat cot).
  */
-export function mergeXml3176Docs(docs: Xml3176ParsedDoc[], mergedName?: string): Xml3176ParsedDoc {
+export function mergeXml3176Docs(
+  docs: Xml3176ParsedDoc[],
+  mergedName?: string,
+  auditConfig?: Xml3176AuditConfig
+): Xml3176ParsedDoc {
   if (docs.length === 1) return docs[0];
   const base = docs[0];
   const tables = {} as Record<Xml3176TableId, Xml3176Row[]>;
@@ -1592,7 +1628,7 @@ export function mergeXml3176Docs(docs: Xml3176ParsedDoc[], mergedName?: string):
     tableColumns,
     errors: [],
   };
-  merged.errors = validateXml3176Doc(merged, mergedStandard);
+  merged.errors = validateXml3176Doc(merged, mergedStandard, auditConfig);
   return merged;
 }
 
@@ -1617,7 +1653,8 @@ function formatMoney3176(n: number): string {
 export function recalculateXml3176HosoCosts(
   doc: Xml3176ParsedDoc,
   targetHosoIndices?: number[],
-  standard?: XmlStandardVersion
+  standard?: XmlStandardVersion,
+  auditConfig?: Xml3176AuditConfig
 ): { nextDoc: Xml3176ParsedDoc; updatedHosoCount: number } {
   const std: XmlStandardVersion = standard ?? doc.detectedStandard ?? '3176';
   const targetSet =
@@ -1794,7 +1831,7 @@ export function recalculateXml3176HosoCosts(
     hosoSignStates: nextHosoSignStates,
     signature: { ...doc.signature, isSigned: false },
   };
-  nextDoc.errors = validateXml3176Doc(nextDoc, std);
+  nextDoc.errors = validateXml3176Doc(nextDoc, std, auditConfig);
 
   return { nextDoc, updatedHosoCount };
 }
