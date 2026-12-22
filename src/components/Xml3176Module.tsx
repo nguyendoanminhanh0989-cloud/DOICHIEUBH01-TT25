@@ -748,7 +748,7 @@ export default function Xml3176Module() {
         const warnNote = s.warnings.length > 0 ? ` • Cảnh báo: ${s.warnings.join(' | ')}` : '';
         setMau09StatusMsg({
           ok: true,
-          text: `🎉 Đã quét ${s.scannedRows.toLocaleString()} dòng (khớp ${s.matchedRows.toLocaleString()}${unmatchedNote}) → Tự động tạo/cập nhật ${s.adjustedHosoCount.toLocaleString()} hồ sơ Mẫu 09/BH (${parts.join(', ')}). Bấm "Xuất tất cả XML 09/BH" để tải từng file <Tên bệnh nhân>_09.xml!${warnNote}`,
+          text: `🎉 Đã quét ${s.scannedRows.toLocaleString()} dòng (khớp ${s.matchedRows.toLocaleString()}${unmatchedNote}) → Tự động tạo/cập nhật ${s.adjustedHosoCount.toLocaleString()} hồ sơ Mẫu 09/BH (${parts.join(', ')}). Bấm "Xuất tất cả XML 09/BH" để tải từng file <Tên bệnh nhân>_<ngày ra viện>_bh09.xml!${warnNote}`,
         });
       }
     } catch (err: any) {
@@ -762,7 +762,7 @@ export default function Xml3176Module() {
     }
   };
 
-  // Xuất XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) hàng loạt tách riêng từng file "<Tên bệnh nhân>_09.xml" (1 HS -> .xml, >1 HS -> .zip)
+  // Xuất XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) hàng loạt tách riêng từng file "<Tên bệnh nhân>_<ngày ra viện>_bh09.xml" (1 HS -> .xml, >1 HS -> .zip)
   const handleExportMau09XmlBatch = async (exportAll = false) => {
     const targetList = exportAll
       ? mau09Records
@@ -806,8 +806,8 @@ export default function Xml3176Module() {
       ok: unsignedCount === 0,
       text:
         unsignedCount === 0
-          ? `✅ Đã xuất ${targetList.length.toLocaleString()} file XML Mẫu 09/BH tách riêng (<Tên bệnh nhân>_09.xml) đã ký số, sẵn sàng nộp lên Cổng BHXH.`
-          : `⚠️ Đã xuất ${targetList.length.toLocaleString()} file XML Mẫu 09/BH tách riêng (<Tên bệnh nhân>_09.xml), trong đó có ${unsignedCount.toLocaleString()} hồ sơ CHƯA KÝ SỐ — hãy bấm "Ký số 09/BH" trước khi nộp lên Cổng BHXH.`,
+          ? `✅ Đã xuất ${targetList.length.toLocaleString()} file XML Mẫu 09/BH tách riêng (<Tên bệnh nhân>_<ngày ra viện>_bh09.xml) đã ký số, sẵn sàng nộp lên Cổng BHXH.`
+          : `⚠️ Đã xuất ${targetList.length.toLocaleString()} file XML Mẫu 09/BH tách riêng (<Tên bệnh nhân>_<ngày ra viện>_bh09.xml), trong đó có ${unsignedCount.toLocaleString()} hồ sơ CHƯA KÝ SỐ — hãy bấm "Ký số 09/BH" trước khi nộp lên Cổng BHXH.`,
     });
   };
 
@@ -3256,7 +3256,7 @@ export default function Xml3176Module() {
                       disabled={isSigningMau09 || isExportingZip || mau09Records.length === 0}
                       onClick={() => handleExportMau09XmlBatch(false)}
                       className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
-                      title="Xuất file XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) tách riêng <Tên bệnh nhân>_09.xml cho các hồ sơ đã chọn"
+                      title="Xuất file XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) tách riêng <Tên bệnh nhân>_<ngày ra viện>_bh09.xml cho các hồ sơ đã chọn"
                     >
                       <Download className="w-3.5 h-3.5" />
                       Xuất XML 09/BH ({selectedMau09Ids.size > 0 ? selectedMau09Ids.size : mau09Records.length})
@@ -3267,7 +3267,7 @@ export default function Xml3176Module() {
                       disabled={isSigningMau09 || isExportingZip || mau09Records.length === 0}
                       onClick={() => handleExportMau09XmlBatch(true)}
                       className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
-                      title="Xuất TẤT CẢ hồ sơ Mẫu 09/BH thành từng file riêng <Tên bệnh nhân>_09.xml (nén vào 1 file .zip)"
+                      title="Xuất TẤT CẢ hồ sơ Mẫu 09/BH thành từng file riêng <Tên bệnh nhân>_<ngày ra viện>_bh09.xml (nén vào 1 file .zip)"
                     >
                       <Download className="w-3.5 h-3.5" />
                       Xuất tất cả XML 09/BH ({mau09Records.length})

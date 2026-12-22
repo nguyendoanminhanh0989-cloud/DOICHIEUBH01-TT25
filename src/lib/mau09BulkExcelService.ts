@@ -6,7 +6,7 @@
  *  - Import Excel đối chiếu O(N) qua Map, bỏ qua các dòng không đổi (kể cả so sánh số học cho cột tiền/số lượng).
  *  - Tạo bản ghi Mau09BhRecord siêu nhẹ (đổ thẳng dsXml1Dc / dscpDc, để trống xml1FieldsDraft / costRowsDraft),
  *    chỉ hydrate đầy đủ khi người dùng bấm "Sửa 09/BH" trên từng hồ sơ.
- *  - Đặt tên file XML tách lẻ theo đúng yêu cầu: "<Tên bệnh nhân>_09.xml" (tránh trùng bằng MA_LK).
+ *  - Đặt tên file XML tách lẻ theo đúng yêu cầu: "<Tên bệnh nhân>_<dd-MM-yyyy>_bh09.xml" (tránh trùng bằng MA_LK).
  */
 
 import * as XLSX from 'xlsx';
@@ -127,8 +127,21 @@ const KNOWN_FIELDS_BY_TABLE: Record<Mau09EditableTableId, Set<string>> = {
 const IGNORED_SHEET_NAMES = new Set(['huong_dan', 'huongdan', 'hdsd', 'guide', 'readme']);
 
 /**
- * Chuẩn hóa tên file XML tách lẻ theo đúng yêu cầu: "<Tên bệnh nhân>_09.xml"
- * Giữ nguyên tiếng Việt có dấu, loại bỏ ký tự cấm trên Windows; nếu trùng họ tên thì gắn thêm "(MA_LK)".
+ * Định dạng ngày ra viện (yyyyMMddHHmm -> dd-MM-yyyy) để gắn vào tên file XML.
+ */
+function formatNgayRaForFileName(raw: string): string {
+  const norm = normalizeTo12DigitDateTime(raw);
+  if (norm.length < 8) return '';
+  const yyyy = norm.slice(0, 4);
+  const mm = norm.slice(4, 6);
+  const dd = norm.slice(6, 8);
+  return `${dd}-${mm}-${yyyy}`;
+}
+
+/**
+ * Chuẩn hóa tên file XML tách lẻ theo đúng yêu cầu: "<Tên bệnh nhân>_<ngày ra viện>_bh09.xml"
+ * Ví dụ: "Bùi Thị Thu Dung_01-12-2026_bh09.xml" (nếu không có NGAY_RA thì "<Tên bệnh nhân>_bh09.xml").
+ * Giữ nguyên tiếng Việt có dấu, loại bỏ ký tự cấm trên Windows; nếu vẫn trùng thì gắn thêm "(MA_LK)".
  */
 export function formatMau09PatientFileName(
   rec: Mau09BhRecord,
@@ -139,8 +152,10 @@ export function formatMau09PatientFileName(
     .replace(/\s+/g, ' ')
     .trim();
   const baseName = rawName || 'BenhNhan';
+  const ngayRaStr = formatNgayRaForFileName(rec.ttXml1.NGAY_RA || '');
+  const stem = ngayRaStr ? `${baseName}_${ngayRaStr}` : baseName;
 
-  let candidate = `${baseName}_09.xml`;
+  let candidate = `${stem}_bh09.xml`;
   if (!usedNames) return candidate;
 
   if (!usedNames.has(candidate.toLowerCase())) {
@@ -151,17 +166,17 @@ export function formatMau09PatientFileName(
   const safeMaLk = (rec.ttXml1.MA_LK || String(rec.hosoIndex + 1))
     .replace(/[\\/:*?"<>|\r\n\t]+/g, '_')
     .trim();
-  candidate = `${baseName} (${safeMaLk})_09.xml`;
+  candidate = `${stem} (${safeMaLk})_bh09.xml`;
   if (!usedNames.has(candidate.toLowerCase())) {
     usedNames.add(candidate.toLowerCase());
     return candidate;
   }
 
   let seq = 2;
-  while (usedNames.has(`${baseName} (${safeMaLk})_${seq}_09.xml`.toLowerCase())) {
+  while (usedNames.has(`${stem} (${safeMaLk})_${seq}_bh09.xml`.toLowerCase())) {
     seq++;
   }
-  candidate = `${baseName} (${safeMaLk})_${seq}_09.xml`;
+  candidate = `${stem} (${safeMaLk})_${seq}_bh09.xml`;
   usedNames.add(candidate.toLowerCase());
   return candidate;
 }
@@ -306,7 +321,7 @@ export function buildMau09EditExcelWorkbook(
     ['Bước 3', 'Cột TRANGTHAI_09: để trống hoặc "2" = Điều chỉnh thông tin dữ liệu gốc; điền "1" = Thu hồi dòng chi phí (hoặc thu hồi toàn bộ HS nếu ở sheet XML1); điền "4" = Xin ý kiến thẩm quyền.'],
     ['Bước 4', 'Cột XML1_ID (sheet XML1) và ID_CP / TUCHOI (sheet XML2, XML3): nếu có mã từ Cổng BHXH thì dán vào, không có thì để trống.'],
     ['Bước 5', 'Lưu file .xlsx (nên giữ nguyên định dạng Text của cột). Quay lại tab "Hồ sơ 09/BH (Điều chỉnh)" bấm "Import Excel → Tạo 09/BH" — phần mềm tự so sánh và chỉ lập Mẫu 09/BH cho hồ sơ có thay đổi.'],
-    ['Bước 6', 'Sau khi Import xong, có thể Ký số 09/BH rồi bấm "Xuất tất cả XML 09/BH" để tải file .zip chứa từng file riêng: <Tên bệnh nhân>_09.xml.'],
+    ['Bước 6', 'Sau khi Import xong, có thể Ký số 09/BH rồi bấm "Xuất tất cả XML 09/BH" để tải file .zip chứa từng file riêng: <Tên bệnh nhân>_<dd-MM-yyyy>_bh09.xml.'],
   ];
   const wsGuide = XLSX.utils.aoa_to_sheet(guideRows);
   wsGuide['!cols'] = [{ wch: 16 }, { wch: 110 }];
