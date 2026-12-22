@@ -21,6 +21,7 @@
  */
 
 import * as XLSX from 'xlsx';
+import { renderMau09PdfBytes } from './mau09PdfBuilder';
 import {
   XML3176_TABLES,
   FIELD_LABELS_3176,
@@ -304,6 +305,11 @@ export function compileMau09Adjustments(
         row.fieldDrafts.find(x => x.field === keyField && x.originalValue) ||
         row.fieldDrafts.find(x => x.field === 'THANH_TIEN_BV') ||
         row.fieldDrafts[0];
+      const withdrawLyDo =
+        row.withdrawReason.trim() ||
+        row.lyDoTuChoi.trim() ||
+        'Thu hồi chi phí đề nghị thanh toán';
+      const cleanTuChoi = row.tuChoi.trim() === '0' ? '' : row.tuChoi.trim();
       dscpDc.push({
         STT: sttCp++,
         SOBANG_XML: row.soBangXml,
@@ -313,14 +319,11 @@ export function compileMau09Adjustments(
         TRANGTHAI: '1',
         TRUONG_TT_GOC: targetDraft?.field || keyField,
         TT_GOC: targetDraft?.originalValue || String(row.thanhTienGoc || ''),
-        LYDO: row.lyDoTuChoi.trim(),
-        TUCHOI: row.tuChoi.trim() || '0',
+        LYDO: row.lyDoTuChoi.trim() || withdrawLyDo,
+        TUCHOI: cleanTuChoi,
         TRUONG_TT_DIEUCHINH: targetDraft?.field || keyField,
         TT_DIEUCHINH: '0',
-        LYDO_DIEUCHINH:
-          row.withdrawReason.trim() ||
-          row.lyDoTuChoi.trim() ||
-          'Thu hồi chi phí đề nghị thanh toán',
+        LYDO_DIEUCHINH: withdrawLyDo,
       });
       continue;
     }
@@ -370,6 +373,12 @@ export function compileMau09Adjustments(
       selectedFieldsToEmit.sort((a, b) => a.stt - b.stt);
 
       for (const mf of selectedFieldsToEmit) {
+        const effectiveLyDoDc =
+          mf.lyDoDieuChinh.trim() ||
+          row.withdrawReason.trim() ||
+          row.lyDoTuChoi.trim() ||
+          `Điều chỉnh chỉ tiêu ${mf.field}`;
+        const cleanTuChoi = row.tuChoi.trim() === '0' ? '' : row.tuChoi.trim();
         dscpDc.push({
           STT: sttCp++,
           SOBANG_XML: row.soBangXml,
@@ -379,15 +388,11 @@ export function compileMau09Adjustments(
           TRANGTHAI: row.trangThai || '2',
           TRUONG_TT_GOC: mf.field,
           TT_GOC: mf.ttGoc.trim() !== '' ? mf.ttGoc.trim() : mf.originalValue,
-          LYDO: row.lyDoTuChoi.trim(),
-          TUCHOI: row.tuChoi.trim() || '0',
+          LYDO: row.lyDoTuChoi.trim() || effectiveLyDoDc,
+          TUCHOI: cleanTuChoi,
           TRUONG_TT_DIEUCHINH: mf.field,
           TT_DIEUCHINH: mf.ttDieuChinh.trim(),
-          LYDO_DIEUCHINH:
-            mf.lyDoDieuChinh.trim() ||
-            row.withdrawReason.trim() ||
-            row.lyDoTuChoi.trim() ||
-            `Điều chỉnh chỉ tiêu ${mf.field}`,
+          LYDO_DIEUCHINH: effectiveLyDoDc,
         });
       }
     }
@@ -586,22 +591,28 @@ export function buildMau09BhXml(record: Mau09BhRecord): string {
 
   const chiPhiNodes = dscp
     .map(
-      (cp, idx) =>
-        `<CHIPHI>` +
-        xmlTag('STT', idx + 1) +
-        xmlTag('SOBANG_XML', cp.SOBANG_XML) +
-        xmlTag('ID_CP', cp.ID_CP) +
-        xmlTag('STT_XML', cp.STT_XML) +
-        xmlTag('NGAY_YL', normalizeTo12DigitDateTime(cp.NGAY_YL) || cp.NGAY_YL) +
-        xmlTag('TRANGTHAI', cp.TRANGTHAI || '2') +
-        xmlTag('TRUONG_TT_GOC', cp.TRUONG_TT_GOC) +
-        xmlTag('TT_GOC', cp.TT_GOC) +
-        xmlTag('LYDO', cp.LYDO) +
-        xmlTag('TUCHOI', cp.TUCHOI || '0') +
-        xmlTag('TRUONG_TT_DIEUCHINH', cp.TRUONG_TT_DIEUCHINH) +
-        xmlTag('TT_DIEUCHINH', cp.TT_DIEUCHINH) +
-        xmlTag('LYDO_DIEUCHINH', cp.LYDO_DIEUCHINH) +
-        `</CHIPHI>`
+      (cp, idx) => {
+        const effectiveLyDo = (cp.LYDO || '').trim() || (cp.LYDO_DIEUCHINH || '').trim();
+        const rawTuChoi = (cp.TUCHOI || '').trim();
+        const effectiveTuChoi = rawTuChoi === '0' ? '' : rawTuChoi;
+        return (
+          `<CHIPHI>` +
+          xmlTag('STT', idx + 1) +
+          xmlTag('SOBANG_XML', cp.SOBANG_XML) +
+          xmlTag('ID_CP', cp.ID_CP) +
+          xmlTag('STT_XML', cp.STT_XML) +
+          xmlTag('NGAY_YL', normalizeTo12DigitDateTime(cp.NGAY_YL) || cp.NGAY_YL) +
+          xmlTag('TRANGTHAI', cp.TRANGTHAI || '2') +
+          xmlTag('TRUONG_TT_GOC', cp.TRUONG_TT_GOC) +
+          xmlTag('TT_GOC', cp.TT_GOC) +
+          xmlTag('LYDO', effectiveLyDo) +
+          xmlTag('TUCHOI', effectiveTuChoi) +
+          xmlTag('TRUONG_TT_DIEUCHINH', cp.TRUONG_TT_DIEUCHINH) +
+          xmlTag('TT_DIEUCHINH', cp.TT_DIEUCHINH) +
+          xmlTag('LYDO_DIEUCHINH', cp.LYDO_DIEUCHINH) +
+          `</CHIPHI>`
+        );
+      }
     )
     .join('');
 
@@ -673,8 +684,8 @@ export function exportMau09BhToExcel(records: Mau09BhRecord[], fileName?: string
         NGAY_Y_LENH: '',
         TRUONG_THONG_TIN_GOC: x1.TRUONG_TT_GOC,
         THONG_TIN_GOC: x1.TT_GOC,
-        LY_DO: '',
-        TU_CHOI: '0',
+        LY_DO: x1.LYDO_DIEUCHINH || '',
+        TU_CHOI: '',
         TRUONG_THONG_TIN_DIEU_CHINH: x1.TRUONG_TT_DIEUCHINH,
         THONG_TIN_DIEU_CHINH: x1.TT_DIEUCHINH,
         LY_DO_DIEU_CHINH: x1.LYDO_DIEUCHINH,
@@ -700,8 +711,8 @@ export function exportMau09BhToExcel(records: Mau09BhRecord[], fileName?: string
         NGAY_Y_LENH: normalizeTo12DigitDateTime(cp.NGAY_YL) || cp.NGAY_YL,
         TRUONG_THONG_TIN_GOC: cp.TRUONG_TT_GOC,
         THONG_TIN_GOC: cp.TT_GOC,
-        LY_DO: cp.LYDO || '',
-        TU_CHOI: cp.TUCHOI || '0',
+        LY_DO: (cp.LYDO || '').trim() || (cp.LYDO_DIEUCHINH || '').trim(),
+        TU_CHOI: (cp.TUCHOI || '').trim() === '0' ? '' : (cp.TUCHOI || '').trim(),
         TRUONG_THONG_TIN_DIEU_CHINH: cp.TRUONG_TT_DIEUCHINH,
         THONG_TIN_DIEU_CHINH: cp.TT_DIEUCHINH,
         LY_DO_DIEU_CHINH: cp.LYDO_DIEUCHINH,
@@ -1124,14 +1135,197 @@ export function recalculateAndSyncMau09Prices(
 }
 
 /**
+ * Xuất thẳng 1 file PDF Mẫu số 09/BH tải về máy (A4 ngang, không mở hộp thoại in)
+ */
+export function exportMau09BhToPdf(
+  records: Mau09BhRecord[],
+  tenDonVi = '',
+  fileName?: string
+): void {
+  if (records.length === 0) return;
+  const first = records[0];
+  const maDonVi = (first.ttMau.MA_CSKCB || '').trim();
+  const displayTenDonVi = tenDonVi.trim() || (maDonVi ? `Cơ sở KCB ${maDonVi}` : '');
+
+  const rawNguoiLap = (first.ttMau.NGUOILAPBIEU || '').trim();
+  const rawThuTruong = (first.ttMau.THUTRUONG_DV || '').trim();
+  const nguoiLap =
+    rawNguoiLap && rawNguoiLap.toUpperCase() !== 'NGƯỜI LẬP BIỂU' ? rawNguoiLap : '';
+  const thuTruong =
+    rawThuTruong && rawThuTruong.toUpperCase() !== 'THỦ TRƯỞNG ĐƠN VỊ' ? rawThuTruong : '';
+
+  const ngayDigits = String(first.ttMau.NGAYTHANGNAM || getTodayYyyyMmDd()).replace(/\D/g, '');
+  const nowDate = new Date();
+  const yyyy = ngayDigits.length >= 4 ? ngayDigits.slice(0, 4) : String(nowDate.getFullYear());
+  const mm =
+    ngayDigits.length >= 6
+      ? ngayDigits.slice(4, 6)
+      : String(nowDate.getMonth() + 1).padStart(2, '0');
+  const dd =
+    ngayDigits.length >= 8
+      ? ngayDigits.slice(6, 8)
+      : String(nowDate.getDate()).padStart(2, '0');
+  const ngayThangNamText = `Ngày ${dd} tháng ${mm} năm ${yyyy}`;
+
+  const rows: string[][] = [];
+  for (const rec of records) {
+    const { dsXml1, dscp } = resolveEffectiveAdjustments(rec);
+    const trangThaiText =
+      rec.ttXml1.TRANGTHAI === '1'
+        ? 'Thu hồi đề nghị thanh toán'
+        : rec.ttXml1.TRANGTHAI === '4'
+        ? 'Xin ý kiến cấp có thẩm quyền'
+        : 'Điều chỉnh thông tin dữ liệu gốc';
+
+    for (const x1 of dsXml1) {
+      rows.push([
+        rec.ttXml1.XML1_ID || '',
+        '',
+        '1',
+        rec.ttXml1.MA_LK || '',
+        '1',
+        rec.ttXml1.MA_BN || '',
+        rec.ttXml1.HO_TEN || '',
+        rec.ttXml1.MA_THE || '',
+        formatDisplayDateTime12(rec.ttXml1.NGAY_VAO),
+        formatDisplayDateTime12(rec.ttXml1.NGAY_RA),
+        '',
+        x1.TRUONG_TT_GOC || '',
+        x1.TT_GOC || '',
+        x1.LYDO_DIEUCHINH || '',
+        '',
+        x1.TRUONG_TT_DIEUCHINH || '',
+        x1.TT_DIEUCHINH || '',
+        x1.LYDO_DIEUCHINH || '',
+        trangThaiText,
+      ]);
+    }
+
+    for (const cp of dscp) {
+      const cpTrangThai =
+        cp.TRANGTHAI === '1'
+          ? 'Thu hồi đề nghị thanh toán'
+          : cp.TRANGTHAI === '4'
+          ? 'Xin ý kiến cấp có thẩm quyền'
+          : 'Điều chỉnh thông tin dữ liệu gốc';
+      const effectiveLyDo = (cp.LYDO || '').trim() || (cp.LYDO_DIEUCHINH || '').trim();
+      const rawTuChoi = (cp.TUCHOI || '').trim();
+      const effectiveTuChoi = rawTuChoi === '0' ? '' : rawTuChoi;
+      rows.push([
+        rec.ttXml1.XML1_ID || '',
+        cp.ID_CP || '',
+        String(cp.SOBANG_XML ?? ''),
+        rec.ttXml1.MA_LK || '',
+        String(cp.STT_XML ?? ''),
+        rec.ttXml1.MA_BN || '',
+        rec.ttXml1.HO_TEN || '',
+        rec.ttXml1.MA_THE || '',
+        formatDisplayDateTime12(rec.ttXml1.NGAY_VAO),
+        formatDisplayDateTime12(rec.ttXml1.NGAY_RA),
+        formatDisplayDateTime12(cp.NGAY_YL),
+        cp.TRUONG_TT_GOC || '',
+        cp.TT_GOC || '',
+        effectiveLyDo,
+        effectiveTuChoi,
+        cp.TRUONG_TT_DIEUCHINH || '',
+        cp.TT_DIEUCHINH || '',
+        cp.LYDO_DIEUCHINH || '',
+        cpTrangThai,
+      ]);
+    }
+
+    if (dsXml1.length === 0 && dscp.length === 0) {
+      const fallbackReason =
+        rec.ttXml1.TRANGTHAI === '1'
+          ? 'Thu hồi đề nghị thanh toán'
+          : 'Đề nghị điều chỉnh hồ sơ KCB';
+      rows.push([
+        rec.ttXml1.XML1_ID || '',
+        '',
+        '1',
+        rec.ttXml1.MA_LK || '',
+        '1',
+        rec.ttXml1.MA_BN || '',
+        rec.ttXml1.HO_TEN || '',
+        rec.ttXml1.MA_THE || '',
+        formatDisplayDateTime12(rec.ttXml1.NGAY_VAO),
+        formatDisplayDateTime12(rec.ttXml1.NGAY_RA),
+        '',
+        'MA_LK',
+        rec.ttXml1.MA_LK || '',
+        fallbackReason,
+        '',
+        'MA_LK',
+        rec.ttXml1.MA_LK || '',
+        fallbackReason,
+        trangThaiText,
+      ]);
+    }
+  }
+
+  const pdfBytes = renderMau09PdfBytes({
+    tenDonVi: displayTenDonVi,
+    maDonVi,
+    ngayThangNamText,
+    nguoiLap,
+    thuTruong,
+    rows,
+  });
+
+  const safeLk = (first.ttXml1.MA_LK || 'HOSO').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const outName =
+    fileName ||
+    (records.length === 1
+      ? `Mau_09BH_${safeLk}_${yyyy}${mm}${dd}.pdf`
+      : `Mau_09BH_${records.length}HS_${yyyy}${mm}${dd}.pdf`);
+
+  const copy = new Uint8Array(pdfBytes.byteLength);
+  copy.set(pdfBytes);
+  const blob = new Blob([copy], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = outName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+/**
  * Mở cửa sổ In / Xuất PDF Bảng kê chi tiết điều chỉnh Mẫu số 09/BH (đúng biểu mẫu trang 16 Tài liệu HDSD)
  */
 export function printMau09BhPdfWindow(records: Mau09BhRecord[], tenDonVi = ''): void {
   if (records.length === 0) return;
   const first = records[0];
-  const maDonVi = first.ttMau.MA_CSKCB || '';
-  const nguoiLap = first.ttMau.NGUOILAPBIEU || '';
-  const thuTruong = first.ttMau.THUTRUONG_DV || '';
+  const maDonVi = (first.ttMau.MA_CSKCB || '').trim();
+  const displayTenDonVi = tenDonVi.trim() || (maDonVi ? `Cơ sở KCB ${maDonVi}` : '');
+
+  const rawNguoiLap = (first.ttMau.NGUOILAPBIEU || '').trim();
+  const rawThuTruong = (first.ttMau.THUTRUONG_DV || '').trim();
+  const nguoiLap =
+    rawNguoiLap && rawNguoiLap.toUpperCase() !== 'NGƯỜI LẬP BIỂU' ? rawNguoiLap : '';
+  const thuTruong =
+    rawThuTruong && rawThuTruong.toUpperCase() !== 'THỦ TRƯỞNG ĐƠN VỊ' ? rawThuTruong : '';
+
+  const ngayDigits = String(first.ttMau.NGAYTHANGNAM || getTodayYyyyMmDd()).replace(/\D/g, '');
+  const nowDate = new Date();
+  const yyyy = ngayDigits.length >= 4 ? ngayDigits.slice(0, 4) : String(nowDate.getFullYear());
+  const mm =
+    ngayDigits.length >= 6
+      ? ngayDigits.slice(4, 6)
+      : String(nowDate.getMonth() + 1).padStart(2, '0');
+  const dd =
+    ngayDigits.length >= 8
+      ? ngayDigits.slice(6, 8)
+      : String(nowDate.getDate()).padStart(2, '0');
+  const ngayThangNamText = `Ngày ${dd} tháng ${mm} năm ${yyyy}`;
+
+  const safeLkTitle = (first.ttXml1.MA_LK || 'HOSO').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const docTitle =
+    records.length === 1
+      ? `Mau_09BH_${safeLkTitle}_${yyyy}${mm}${dd}`
+      : `Mau_09BH_${records.length}HS_${yyyy}${mm}${dd}`;
 
   const tableBodyRows: string[] = [];
   for (const rec of records) {
@@ -1148,9 +1342,9 @@ export function printMau09BhPdfWindow(records: Mau09BhRecord[], tenDonVi = ''): 
         <tr>
           <td>${escXml(rec.ttXml1.XML1_ID)}</td>
           <td></td>
-          <td style="text-align:center">1</td>
+          <td>1</td>
           <td>${escXml(rec.ttXml1.MA_LK)}</td>
-          <td style="text-align:center">1</td>
+          <td>1</td>
           <td>${escXml(rec.ttXml1.MA_BN)}</td>
           <td>${escXml(rec.ttXml1.HO_TEN)}</td>
           <td>${escXml(rec.ttXml1.MA_THE)}</td>
@@ -1159,8 +1353,8 @@ export function printMau09BhPdfWindow(records: Mau09BhRecord[], tenDonVi = ''): 
           <td></td>
           <td>${escXml(x1.TRUONG_TT_GOC)}</td>
           <td>${escXml(x1.TT_GOC)}</td>
+          <td>${escXml(x1.LYDO_DIEUCHINH)}</td>
           <td></td>
-          <td style="text-align:center">0</td>
           <td>${escXml(x1.TRUONG_TT_DIEUCHINH)}</td>
           <td>${escXml(x1.TT_DIEUCHINH)}</td>
           <td>${escXml(x1.LYDO_DIEUCHINH)}</td>
@@ -1176,13 +1370,16 @@ export function printMau09BhPdfWindow(records: Mau09BhRecord[], tenDonVi = ''): 
           : cp.TRANGTHAI === '4'
           ? 'Xin ý kiến cấp có thẩm quyền'
           : 'Điều chỉnh thông tin dữ liệu gốc';
+      const effectiveLyDo = (cp.LYDO || '').trim() || (cp.LYDO_DIEUCHINH || '').trim();
+      const rawTuChoi = (cp.TUCHOI || '').trim();
+      const effectiveTuChoi = rawTuChoi === '0' ? '' : rawTuChoi;
       tableBodyRows.push(`
         <tr>
           <td>${escXml(rec.ttXml1.XML1_ID)}</td>
           <td>${escXml(cp.ID_CP)}</td>
-          <td style="text-align:center">${escXml(cp.SOBANG_XML)}</td>
+          <td>${escXml(cp.SOBANG_XML)}</td>
           <td>${escXml(rec.ttXml1.MA_LK)}</td>
-          <td style="text-align:center">${escXml(cp.STT_XML)}</td>
+          <td>${escXml(cp.STT_XML)}</td>
           <td>${escXml(rec.ttXml1.MA_BN)}</td>
           <td>${escXml(rec.ttXml1.HO_TEN)}</td>
           <td>${escXml(rec.ttXml1.MA_THE)}</td>
@@ -1191,8 +1388,8 @@ export function printMau09BhPdfWindow(records: Mau09BhRecord[], tenDonVi = ''): 
           <td>${escXml(formatDisplayDateTime12(cp.NGAY_YL))}</td>
           <td>${escXml(cp.TRUONG_TT_GOC)}</td>
           <td>${escXml(cp.TT_GOC)}</td>
-          <td>${escXml(cp.LYDO)}</td>
-          <td style="text-align:center">${escXml(cp.TUCHOI || '0')}</td>
+          <td>${escXml(effectiveLyDo)}</td>
+          <td>${escXml(effectiveTuChoi)}</td>
           <td>${escXml(cp.TRUONG_TT_DIEUCHINH)}</td>
           <td>${escXml(cp.TT_DIEUCHINH)}</td>
           <td>${escXml(cp.LYDO_DIEUCHINH)}</td>
@@ -1202,13 +1399,17 @@ export function printMau09BhPdfWindow(records: Mau09BhRecord[], tenDonVi = ''): 
     }
 
     if (dsXml1.length === 0 && dscp.length === 0) {
+      const fallbackReason =
+        rec.ttXml1.TRANGTHAI === '1'
+          ? 'Thu hồi đề nghị thanh toán'
+          : 'Đề nghị điều chỉnh hồ sơ KCB';
       tableBodyRows.push(`
         <tr>
           <td>${escXml(rec.ttXml1.XML1_ID)}</td>
           <td></td>
-          <td style="text-align:center">1</td>
+          <td>1</td>
           <td>${escXml(rec.ttXml1.MA_LK)}</td>
-          <td style="text-align:center">1</td>
+          <td>1</td>
           <td>${escXml(rec.ttXml1.MA_BN)}</td>
           <td>${escXml(rec.ttXml1.HO_TEN)}</td>
           <td>${escXml(rec.ttXml1.MA_THE)}</td>
@@ -1217,11 +1418,11 @@ export function printMau09BhPdfWindow(records: Mau09BhRecord[], tenDonVi = ''): 
           <td></td>
           <td>MA_LK</td>
           <td>${escXml(rec.ttXml1.MA_LK)}</td>
+          <td>${escXml(fallbackReason)}</td>
           <td></td>
-          <td style="text-align:center">0</td>
           <td>MA_LK</td>
           <td>${escXml(rec.ttXml1.MA_LK)}</td>
-          <td>Thu hồi / điều chỉnh hồ sơ KCB</td>
+          <td>${escXml(fallbackReason)}</td>
           <td>${escXml(trangThaiText)}</td>
         </tr>
       `);
@@ -1234,78 +1435,108 @@ export function printMau09BhPdfWindow(records: Mau09BhRecord[], tenDonVi = ''): 
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Mẫu số 09/BH - Bảng kê chi tiết điều chỉnh</title>
+  <title>${escXml(docTitle)}</title>
   <style>
-    @page { size: A4 landscape; margin: 10mm; }
-    body { font-family: "Times New Roman", serif; font-size: 11px; color: #000; margin: 0; padding: 12px; }
-    .top-bar { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
-    .mau-so { text-align: right; font-weight: bold; font-size: 12px; margin-bottom: 4px; }
-    .title { text-align: center; font-weight: bold; font-size: 14px; margin: 12px 0; text-transform: uppercase; }
-    table { width: 100%; border-collapse: collapse; table-layout: fixed; word-wrap: break-word; }
-    th, td { border: 1px solid #000; padding: 4px 3px; font-size: 10px; vertical-align: middle; }
-    th { font-weight: bold; text-align: center; background: #f8fafc; }
-    .col-code td { text-align: center; font-weight: bold; font-size: 9.5px; }
-    .footer { display: flex; justify-content: space-around; margin-top: 22px; text-align: center; }
+    @page { size: A4 landscape; margin: 10mm 8mm; }
+    * { box-sizing: border-box; }
+    body { font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000; margin: 0; padding: 14px 18px; background: #fff; }
+    .no-print {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 8px 14px; margin-bottom: 14px; border-radius: 8px;
+      background: #eff6ff; border: 1px solid #bfdbfe;
+      font-family: system-ui, -apple-system, Segoe UI, sans-serif; font-size: 12.5px; color: #1e3a8a;
+    }
+    .no-print button {
+      padding: 7px 14px; border: none; border-radius: 6px; background: #1d4ed8; color: #fff;
+      font-weight: 700; font-size: 12.5px; cursor: pointer;
+    }
+    .no-print button:hover { background: #1e40af; }
+    @media print {
+      body { padding: 0; }
+      .no-print { display: none !important; }
+    }
+    .mau-so { text-align: right; font-weight: bold; font-size: 13pt; margin-bottom: 6px; padding-right: 4%; }
+    .top-bar { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
+    .top-left { font-weight: bold; font-size: 11.5pt; line-height: 1.5; }
+    .top-right { text-align: center; font-weight: bold; font-size: 11.5pt; line-height: 1.5; width: 48%; }
+    .title { text-align: center; font-weight: bold; font-size: 15pt; margin: 16px 0 14px; text-transform: uppercase; letter-spacing: 0.3px; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    th, td {
+      border: 1px solid #000; padding: 5px 4px; font-size: 9pt;
+      vertical-align: top; text-align: left;
+      word-wrap: break-word; overflow-wrap: anywhere; line-height: 1.3;
+    }
+    th { font-weight: bold; background: #fff; }
+    .col-code td { font-weight: bold; font-size: 8.5pt; padding: 4px; }
+    .footer-date-row { display: flex; justify-content: flex-end; margin-top: 12px; padding-right: 11%; font-size: 11pt; }
+    .footer { display: flex; justify-content: space-between; margin-top: 8px; padding: 0 12%; text-align: center; }
+    .sig-box { min-width: 220px; }
+    .sig-title { font-weight: bold; font-size: 11pt; }
+    .sig-sub { font-size: 10.5pt; margin-top: 4px; }
+    .sig-name { margin-top: 56px; font-weight: bold; font-size: 11pt; }
   </style>
 </head>
 <body>
+  <div class="no-print">
+    <div>💡 <b>Mẫu số 09/BH — Khổ A4 Ngang:</b> Chọn <b>Lưu dưới dạng PDF (Save as PDF)</b> trong hộp thoại in để xuất 1 file <b>${escXml(docTitle)}.pdf</b>.</div>
+    <button type="button" onclick="window.print()">💾 Xuất file PDF / In (A4 Ngang)</button>
+  </div>
   <div class="mau-so">Mẫu số 09/BH</div>
   <div class="top-bar">
-    <div>
-      <div><b>TÊN ĐƠN VỊ: ${escXml(tenDonVi || maDonVi)}</b></div>
-      <div><b>MÃ ĐƠN VỊ: ${escXml(maDonVi)}</b></div>
+    <div class="top-left">
+      <div>TÊN ĐƠN VỊ: ${escXml(displayTenDonVi)}</div>
+      <div>MÃ ĐƠN VỊ: ${escXml(maDonVi)}</div>
     </div>
-    <div style="text-align:center">
-      <div><b>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</b></div>
-      <div style="text-decoration:underline"><b>Độc lập - Tự do - Hạnh phúc</b></div>
+    <div class="top-right">
+      <div>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+      <div>Độc lập - Tự do - Hạnh phúc</div>
     </div>
   </div>
   <div class="title">BẢNG KÊ CHI TIẾT ĐIỀU CHỈNH</div>
   <table>
     <thead>
       <tr>
-        <th style="width:5%">XML1_ID</th>
-        <th style="width:5%">ID chi phí</th>
-        <th style="width:3.5%">Số bảng XML</th>
-        <th style="width:6%">Mã liên kết</th>
-        <th style="width:3.5%">STT trong bảng XML</th>
-        <th style="width:5%">Mã bệnh nhân</th>
-        <th style="width:7%">Họ tên</th>
-        <th style="width:7%">Mã thẻ</th>
-        <th style="width:5.5%">Ngày vào</th>
-        <th style="width:5.5%">Ngày ra</th>
-        <th style="width:5.5%">Ngày y lệnh</th>
-        <th style="width:6%">Trường thông tin gốc</th>
-        <th style="width:7%">Thông tin gốc</th>
-        <th style="width:6%">Lý do</th>
-        <th style="width:3%">Từ chối</th>
-        <th style="width:6%">Trường thông tin điều chỉnh</th>
-        <th style="width:7%">Thông tin điều chỉnh</th>
-        <th style="width:6.5%">Lý do điều chỉnh</th>
-        <th style="width:5.5%">Trạng thái</th>
+        <th style="width:4.5%">XML1_ID</th>
+        <th style="width:4.2%">ID chi phí</th>
+        <th style="width:3.8%">Số bảng XML</th>
+        <th style="width:6.2%">Mã liên kết</th>
+        <th style="width:4.2%">STT trong bảng XML</th>
+        <th style="width:5.5%">Mã bệnh nhân</th>
+        <th style="width:6.5%">Họ tên</th>
+        <th style="width:6.8%">Mã thẻ</th>
+        <th style="width:5.6%">Ngày vào</th>
+        <th style="width:5.6%">Ngày ra</th>
+        <th style="width:5.6%">Ngày y lệnh</th>
+        <th style="width:5.5%">Trường thông tin gốc</th>
+        <th style="width:6%">Thông tin gốc</th>
+        <th style="width:5.4%">Lý do</th>
+        <th style="width:3.2%">Từ chối</th>
+        <th style="width:5.6%">Trường thông tin điều chỉnh</th>
+        <th style="width:6.4%">Thông tin điều chỉnh</th>
+        <th style="width:5.4%">Lý do điều chỉnh</th>
+        <th style="width:4%">Trạng thái</th>
       </tr>
       <tr class="col-code">
         <td>(A)</td><td>(B)</td><td>(C)</td><td>(D)</td><td>(E)</td><td>(G)</td><td>(H)</td>
         <td>(I)</td><td>(K)</td><td>(L)</td><td>(M)</td><td>(N)</td><td>(O)</td><td>(P)</td>
-        <td>(Q)</td><td>(R)</td><td>(S)</td><td>(T)</td><td>(U)</td>
+        <td>(Q)</td><td>(R)</td><td>(S)</td><td>(T)</td><td>(1)</td>
       </tr>
     </thead>
     <tbody>
       ${tableBodyRows.join('\n')}
     </tbody>
   </table>
+  <div class="footer-date-row">${escXml(ngayThangNamText)}</div>
   <div class="footer">
-    <div>
-      <div>&nbsp;</div>
-      <div><b>NGƯỜI LẬP BIỂU</b></div>
-      <div><i>(Ký, họ tên)</i></div>
-      <div style="margin-top:55px;font-weight:bold">${escXml(nguoiLap)}</div>
+    <div class="sig-box">
+      <div class="sig-title">NGƯỜI LẬP BIỂU</div>
+      <div class="sig-sub">(Ký, họ tên)</div>
+      ${nguoiLap ? `<div class="sig-name">${escXml(nguoiLap)}</div>` : ''}
     </div>
-    <div>
-      <div><i>Ngày ..... tháng ..... năm .........</i></div>
-      <div><b>THỦ TRƯỞNG ĐƠN VỊ</b></div>
-      <div><i>(Ký, họ tên, đóng dấu)</i></div>
-      <div style="margin-top:55px;font-weight:bold">${escXml(thuTruong)}</div>
+    <div class="sig-box">
+      <div class="sig-title">THỦ TRƯỞNG ĐƠN VỊ</div>
+      <div class="sig-sub">(Ký, họ tên, đóng dấu)</div>
+      ${thuTruong ? `<div class="sig-name">${escXml(thuTruong)}</div>` : ''}
     </div>
   </div>
   <script>window.onload = () => { setTimeout(() => window.print(), 300); };</script>

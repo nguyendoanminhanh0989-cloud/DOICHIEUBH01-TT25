@@ -4,7 +4,7 @@ import {
   Save,
   FileCode2,
   FileSpreadsheet,
-  Printer,
+  Download,
   Upload,
   ChevronDown,
   ChevronRight,
@@ -30,7 +30,7 @@ import {
   buildMau09BhXml,
   exportMau09BhToExcel,
   importMau09BhExcelRows,
-  printMau09BhPdfWindow,
+  exportMau09BhToPdf,
   recalculateSingleMau09CostRow,
   recalculateAndSyncMau09Prices,
 } from '../lib/mau09BhService';
@@ -1690,11 +1690,12 @@ export default function Mau09BhModal({
 
             <button
               type="button"
-              onClick={() => printMau09BhPdfWindow(draftRecords, tenCskcb)}
+              onClick={() => exportMau09BhToPdf(draftRecords, tenCskcb)}
               className="px-3 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+              title="Tải trực tiếp file PDF Mẫu số 09/BH (khổ A4 ngang, không mở hộp thoại in)"
             >
-              <Printer className="w-3.5 h-3.5 text-purple-700" />
-              In Mẫu 09/BH (PDF)
+              <Download className="w-3.5 h-3.5 text-purple-700" />
+              Xuất PDF 09/BH
             </button>
 
             <button

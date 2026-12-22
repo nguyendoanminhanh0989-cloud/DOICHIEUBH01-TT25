@@ -65,7 +65,7 @@ import {
   createMau09DraftFromHoso,
   buildMau09BhXml,
   exportMau09BhToExcel,
-  printMau09BhPdfWindow,
+  exportMau09BhToPdf,
   formatDisplayDateTime12,
   compileMau09Adjustments,
   isXml1FieldAdjusted,
@@ -2989,7 +2989,7 @@ export default function Xml3176Module() {
                       <button
                         type="button"
                         onClick={() =>
-                          printMau09BhPdfWindow(
+                          exportMau09BhToPdf(
                             mau09Records.filter(r => selectedMau09Ids.has(r.id)).length > 0
                               ? mau09Records.filter(r => selectedMau09Ids.has(r.id))
                               : mau09Records,
@@ -2997,9 +2997,10 @@ export default function Xml3176Module() {
                           )
                         }
                         className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        title="Tải trực tiếp file PDF Mẫu số 09/BH (khổ A4 ngang, không mở hộp thoại in)"
                       >
-                        <Printer className="w-3.5 h-3.5" />
-                        In Mẫu 09/BH (PDF)
+                        <Download className="w-3.5 h-3.5" />
+                        Xuất PDF 09/BH
                       </button>
                     </>
                   )}
@@ -3295,12 +3296,12 @@ export default function Xml3176Module() {
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    printMau09BhPdfWindow([rec], getOrgConfig().ten_cskcb)
+                                    exportMau09BhToPdf([rec], getOrgConfig().ten_cskcb)
                                   }
                                   className="px-1.5 py-1 rounded bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-bold text-[10.5px] cursor-pointer"
-                                  title="In biểu mẫu 09/BH dưới dạng PDF"
+                                  title="Xuất file PDF Mẫu 09/BH (tải thẳng .pdf)"
                                 >
-                                  <Printer className="w-3 h-3" />
+                                  PDF
                                 </button>
                                 <button
                                   type="button"
