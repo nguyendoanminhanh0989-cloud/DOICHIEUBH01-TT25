@@ -243,15 +243,21 @@ function Get-AllUsbCertificates {
     $unique = @()
     $seen = @{}
     foreach ($c in $found) {
-        # Bo qua cac cert localhost / IIS Express / Dev
-        if ($c.Subject -match "CN=localhost|IIS Express|DO_NOT_TRUST|Charles Proxy|Fiddler") { continue }
+        # Bo qua cac cert he thong Windows / Intune / Azure AD / localhost / Dev (khong phai USB Token)
+        if ($c.Subject -match "CN=localhost|IIS Express|DO_NOT_TRUST|Charles Proxy|Fiddler|WMSvc") { continue }
+        if ($c.Issuer -match "MS-Organization-Access|MS-Organization-P2P-Access|Microsoft Intune|Microsoft Pluton|Windows Hello") { continue }
+        if ($c.Subject -match "CN=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" -and $c.Issuer -notmatch "VNPT|Viettel|Bkav|FPT|CA2|Nacencomm|EasyCA|NewCA|SmartSign|Vina|Safe-CA|MISA|EFY|TrustCA|I-CA|LCS|CMC|NEAC|VGCA") { continue }
         $s = ($c.SerialNumber -replace '\s','').ToUpper()
         if ($s -and -not $seen.ContainsKey($s)) {
             $seen[$s] = $true
             $unique += $c
         }
     }
-    return $unique
+    return @($unique | Sort-Object -Property @{
+        Expression = { if ($_.Issuer -match "VNPT|Viettel|Bkav|FPT|CA2|Nacencomm|EasyCA|NewCA|SmartSign|Vina|Safe-CA|MISA|EFY|TrustCA|I-CA|LCS|CMC") { 0 } else { 1 } }
+    }, @{
+        Expression = { $_.NotAfter }; Descending = $true
+    })
 }
 
 function Format-CertObject($c) {

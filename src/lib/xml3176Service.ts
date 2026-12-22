@@ -1562,6 +1562,242 @@ export function buildXml3176(
   return xmlOut;
 }
 
+export interface SplitXml3176FileItem {
+  hosoIndex: number;
+  maLk: string;
+  hoTen: string;
+  fileName: string;
+  xml: string;
+  isSigned: boolean;
+}
+
+function sanitizeSplitXmlFilePart(raw: string): string {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/[\\/:*?"<>|\s]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '');
+  return cleaned || 'HS';
+}
+
+/**
+ * Tách lẻ từng hồ sơ KCB thành các file XML <GIAMDINHHS> độc lập (SOLUONGHOSO = 1),
+ * tuân thủ chuẩn QĐ 3176 hoặc QĐ 3556. Đánh chỉ mục O(N) một lần nên tách 1.800+ hồ sơ vẫn rất nhanh.
+ */
+export function buildSplitXml3176Files(
+  doc: Xml3176ParsedDoc,
+  options?: {
+    selectedHosoIndices?: number[];
+    targetStandard?: XmlStandardVersion;
+    includeSignature?: boolean;
+    encodeBase64?: boolean;
+    fileSuffix?: string;
+  }
+): SplitXml3176FileItem[] {
+  const includeSig = options?.includeSignature ?? false;
+  const shouldEncodeBase64 = options?.encodeBase64 ?? true;
+  const effectiveStandard: XmlStandardVersion =
+    options?.targetStandard ?? doc.detectedStandard ?? '3176';
+  const bom = doc.hasUtf8Bom ? '\uFEFF' : '';
+  const suffix = (options?.fileSuffix || '').trim();
+
+  const targetIndices =
+    options?.selectedHosoIndices && options.selectedHosoIndices.length > 0
+      ? options.selectedHosoIndices
+      : Array.from({ length: doc.hosoFiles.length }, (_, i) => i);
+
+  // Tiền chỉ mục O(N) toàn bộ bảng XML1..XML15 một lần duy nhất
+  const rowsByTableAndFile = new Map<Xml3176TableId, Map<string, Xml3176Row[]>>();
+  const rowsByHosoXml2 = new Map<number, Xml3176Row[]>();
+  const rowsByHosoXml3 = new Map<number, Xml3176Row[]>();
+  const xml1ByHoso = new Map<number, Xml3176Row>();
+
+  for (const meta of XML3176_TABLES) {
+    const tId = meta.id;
+    const rows = doc.tables[tId] || [];
+    const fileMap = new Map<string, Xml3176Row[]>();
+    for (const r of rows) {
+      const fKey = `${r.hosoIndex}:${r.fileHosoIndex}`;
+      const arr = fileMap.get(fKey);
+      if (arr) arr.push(r);
+      else fileMap.set(fKey, [r]);
+
+      if (tId === 'XML1' && !xml1ByHoso.has(r.hosoIndex)) {
+        xml1ByHoso.set(r.hosoIndex, r);
+      } else if (tId === 'XML2') {
+        const a2 = rowsByHosoXml2.get(r.hosoIndex);
+        if (a2) a2.push(r);
+        else rowsByHosoXml2.set(r.hosoIndex, [r]);
+      } else if (tId === 'XML3') {
+        const a3 = rowsByHosoXml3.get(r.hosoIndex);
+        if (a3) a3.push(r);
+        else rowsByHosoXml3.set(r.hosoIndex, [r]);
+      }
+    }
+    rowsByTableAndFile.set(tId, fileMap);
+  }
+
+  const usedFileNames = new Set<string>();
+  const result: SplitXml3176FileItem[] = [];
+
+  for (const hIdx of targetIndices) {
+    const filesInHoso = doc.hosoFiles[hIdx];
+    if (!filesInHoso || filesInHoso.length === 0) continue;
+
+    const xml1Row = xml1ByHoso.get(hIdx);
+    const maLk = (xml1Row?.fields.MA_LK || `HS_${hIdx + 1}`).trim();
+    const hoTen = (xml1Row?.fields.HO_TEN || xml1Row?.hoTen || '').trim();
+    const st = doc.hosoSignStates[hIdx];
+    const sameStdSig = Boolean(
+      st?.isSigned &&
+        !st.isModified &&
+        (st.signedStandard ?? doc.detectedStandard ?? '3176') === effectiveStandard
+    );
+
+    const safeMaLk = sanitizeSplitXmlFilePart(maLk);
+    const suffixPart = suffix ? `_${suffix}` : '';
+    let candidateName = `${safeMaLk}_${effectiveStandard}${suffixPart}.xml`;
+    if (usedFileNames.has(candidateName.toLowerCase())) {
+      candidateName = `${safeMaLk}_HS${hIdx + 1}_${effectiveStandard}${suffixPart}.xml`;
+    }
+    usedFileNames.add(candidateName.toLowerCase());
+
+    // Nếu đã có bản ký số riêng khớp chuẩn -> dùng nguyên bản đã ký
+    if (includeSig && shouldEncodeBase64 && sameStdSig && st?.signedXmlContent) {
+      result.push({
+        hosoIndex: hIdx,
+        maLk,
+        hoTen,
+        fileName: candidateName,
+        xml: st.signedXmlContent,
+        isSigned: true,
+      });
+      continue;
+    }
+
+    let hosoFallback: { tThuoc?: string; tVtyt?: string } | undefined;
+    if (effectiveStandard === '3176') {
+      const rows2 = rowsByHosoXml2.get(hIdx) || [];
+      const rows3 = rowsByHosoXml3.get(hIdx) || [];
+      const sumThuoc = rows2.reduce((acc, x) => acc + parseMoney3176(x.fields.THANH_TIEN_BV, 0), 0);
+      const sumVtyt = rows3.reduce((acc, x) => {
+        const maNhom = (x.fields.MA_NHOM || '').trim();
+        const maVt = (x.fields.MA_VAT_TU || '').trim();
+        if (maNhom === '10' || maNhom === '11' || maVt !== '') {
+          return acc + parseMoney3176(x.fields.THANH_TIEN_BV, 0);
+        }
+        return acc;
+      }, 0);
+      hosoFallback = {
+        tThuoc: formatMoney3176(sumThuoc),
+        tVtyt: formatMoney3176(sumVtyt),
+      };
+    }
+
+    const fileHosoXmlList: string[] = [];
+    for (const fNode of filesInHoso) {
+      const rowsForFile =
+        rowsByTableAndFile.get(fNode.loaiHoso)?.get(`${fNode.hosoIndex}:${fNode.fileHosoIndex}`) ||
+        [];
+      if (rowsForFile.length === 0) continue;
+
+      const nodeSourceStd = fNode.sourceStandard ?? doc.detectedStandard ?? '3176';
+      const hasRowEdits = rowsForFile.some(r => (r.editedFields?.length || 0) > 0);
+      const rowCountChanged =
+        fNode.originalRowCount !== undefined && rowsForFile.length !== fNode.originalRowCount;
+      const canPreserveOriginal =
+        shouldEncodeBase64 &&
+        Boolean(fNode.originalBase64) &&
+        !fNode.isModified &&
+        !hasRowEdits &&
+        !rowCountChanged &&
+        nodeSourceStd === effectiveStandard;
+
+      if (shouldEncodeBase64) {
+        const b64Content = canPreserveOriginal
+          ? fNode.originalBase64.replace(/\s+/g, '')
+          : encodeUtf8Base64(
+              buildInnerFileHosoXml(fNode, rowsForFile, effectiveStandard, hosoFallback),
+              false
+            );
+        fileHosoXmlList.push(
+          `<FILEHOSO>\n` +
+            `<LOAIHOSO>${fNode.loaiHoso}</LOAIHOSO>\n` +
+            `<NOIDUNGFILE>${b64Content}</NOIDUNGFILE>\n` +
+            `</FILEHOSO>`
+        );
+      } else {
+        const rebuiltInnerXml = buildInnerFileHosoXml(
+          fNode,
+          rowsForFile,
+          effectiveStandard,
+          hosoFallback
+        );
+        const innerWithoutDecl = rebuiltInnerXml
+          .replace(/^\s*<\?xml[^>]*\?>\s*/, '')
+          .split(/\r?\n/)
+          .map(line => `                        ${line}`)
+          .join('\n');
+        fileHosoXmlList.push(
+          `                <FILEHOSO>\n` +
+            `                    <LOAIHOSO>${fNode.loaiHoso}</LOAIHOSO>\n` +
+            `                    <NOIDUNGFILE>\n${innerWithoutDecl}\n                    </NOIDUNGFILE>\n` +
+            `                </FILEHOSO>`
+        );
+      }
+    }
+
+    if (fileHosoXmlList.length === 0) continue;
+
+    const chuKyIndent = shouldEncodeBase64 ? '' : '    ';
+    const hasCustomSig = Boolean(includeSig && sameStdSig && st?.rawChuKyDonViXml);
+    const chuKyLine = hasCustomSig
+      ? `${chuKyIndent}${st!.rawChuKyDonViXml!.trim()}`
+      : `${chuKyIndent}<CHUKYDONVI />`;
+
+    const xmlOut = shouldEncodeBase64
+      ? `${bom}<?xml version="1.0" encoding="utf-8"?>\n` +
+        `<GIAMDINHHS xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n` +
+        `<THONGTINDONVI>\n` +
+        `<MACSKCB>${escapeXmlText(doc.maCskcb)}</MACSKCB>\n` +
+        `</THONGTINDONVI>\n` +
+        `<THONGTINHOSO>\n` +
+        `<NGAYLAP>${escapeXmlText(doc.ngayLap)}</NGAYLAP>\n` +
+        `<SOLUONGHOSO>1</SOLUONGHOSO>\n` +
+        `<DANHSACHHOSO>\n` +
+        `<HOSO>\n${fileHosoXmlList.join('\n')}\n</HOSO>\n` +
+        `</DANHSACHHOSO>\n` +
+        `</THONGTINHOSO>\n` +
+        `${chuKyLine}\n` +
+        `</GIAMDINHHS>`
+      : `${bom}<?xml version="1.0" encoding="utf-8"?>\n` +
+        `<GIAMDINHHS>\n` +
+        `    <THONGTINDONVI>\n` +
+        `        <MACSKCB>${escapeXmlText(doc.maCskcb)}</MACSKCB>\n` +
+        `    </THONGTINDONVI>\n` +
+        `    <THONGTINHOSO>\n` +
+        `        <NGAYLAP>${escapeXmlText(doc.ngayLap)}</NGAYLAP>\n` +
+        `        <SOLUONGHOSO>1</SOLUONGHOSO>\n` +
+        `        <DANHSACHHOSO>\n` +
+        `            <HOSO>\n${fileHosoXmlList.join('\n')}\n            </HOSO>\n` +
+        `        </DANHSACHHOSO>\n` +
+        `    </THONGTINHOSO>\n` +
+        `${chuKyLine}\n` +
+        `</GIAMDINHHS>`;
+
+    result.push({
+      hosoIndex: hIdx,
+      maLk,
+      hoTen,
+      fileName: candidateName,
+      xml: xmlOut,
+      isSigned: hasCustomSig,
+    });
+  }
+
+  return result;
+}
+
 /**
  * Gop nhieu file XML 3176 da parse thanh 1 bo du lieu (danh so lai hosoIndex, rowId; hop nhat cot).
  */

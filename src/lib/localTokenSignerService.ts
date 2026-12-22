@@ -124,6 +124,21 @@ function detectBrandFromText(issuer = '', subject = '', provider = ''): string {
   return 'USB Token PKI';
 }
 
+const KNOWN_VN_CA_REGEX =
+  /VNPT|Viettel|Bkav|FPT|CA2|Nacencomm|EasyCA|NewCA|SmartSign|Vina-?CA|Safe-?CA|MISA|EFY|TrustCA|I-CA|LCS|CMC|NEAC|VGCA|VDC/i;
+const SYSTEM_NON_TOKEN_CERT_REGEX =
+  /MS-Organization-Access|MS-Organization-P2P-Access|Microsoft Intune|Microsoft Pluton|Windows Hello|IIS Express|DO_NOT_TRUST|Charles Proxy|Fiddler|WMSvc|CN=localhost\b/i;
+const PURE_GUID_CN_REGEX =
+  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+function isNonTokenSystemCert(subject = '', issuer = ''): boolean {
+  const combined = `${subject} | ${issuer}`;
+  if (SYSTEM_NON_TOKEN_CERT_REGEX.test(combined)) return true;
+  const cn = parseCnFromDn(subject);
+  if (PURE_GUID_CN_REGEX.test(cn) && !KNOWN_VN_CA_REGEX.test(combined)) return true;
+  return false;
+}
+
 function parseCnFromDn(dn = ''): string {
   const m = dn.match(/(?:^|,\s*)CN=([^,]+)/i);
   return m ? m[1].trim() : dn;
@@ -237,7 +252,12 @@ export async function checkLocalTokenSigner(
       : [];
 
     const certificates: TokenCertificateItem[] = rawList
-      .filter(c => c && (c.subject || c.serial))
+      .filter(c => {
+        if (!c || (!c.subject && !c.serial)) return false;
+        const subj = String(c.subject || '').trim();
+        const iss = String(c.issuer || '').trim();
+        return !isNonTokenSystemCert(subj, iss);
+      })
       .map(c => {
         const subject = String(c.subject || '').trim();
         const serial = String(c.serial || '').replace(/\s+/g, '').toUpperCase();
@@ -263,6 +283,14 @@ export async function checkLocalTokenSigner(
           rawCertBase64: c.certificate ? String(c.certificate) : undefined,
           verifiedWithPin: Boolean(unlockedItem),
         };
+      })
+      .sort((a, b) => {
+        const score = (x: TokenCertificateItem) =>
+          (x.verifiedWithPin ? 8 : 0) +
+          (KNOWN_VN_CA_REGEX.test(`${x.issuer || ''} | ${x.subject}`) ? 4 : 0) +
+          (x.isHardwareToken ? 2 : 0) +
+          (x.mst ? 1 : 0);
+        return score(b) - score(a);
       });
 
     const detectedBrands = Array.from(

@@ -15,12 +15,14 @@ import {
   parseXml3176,
   mergeXml3176Docs,
   buildXml3176,
+  buildSplitXml3176Files,
   buildInnerFileHosoXml,
   validateXml3176Doc,
   recalculateXml3176HosoCosts,
   getDefaultFieldsForStandard,
   getDisplayColumnsForStandard,
 } from '../lib/xml3176Service';
+import { createZipBlob } from '../lib/simpleZip';
 import {
   XML3176_ERROR_CATEGORY_META,
   BUILTIN_MANDATORY_MACHINE_COUNT,
@@ -257,6 +259,10 @@ export default function Xml3176Module() {
       normalizeCachedXml3176Doc(getSessionSync<any>('xml3176_doc_v1', null))?.detectedStandard || '3176'
     )
   );
+  const [exportPackageMode, setExportPackageMode] = useState<'COMBINED' | 'SPLIT'>(() =>
+    getSessionSync<'COMBINED' | 'SPLIT'>('xml3176_export_package_mode_v1', 'COMBINED')
+  );
+  const [isExportingZip, setIsExportingZip] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     getSessionSync<ActiveTab>('xml3176_active_tab_v1', 'XML1')
   );
@@ -308,7 +314,8 @@ export default function Xml3176Module() {
     setSessionSync('xml3176_active_tab_v1', activeTab);
     setSessionSync('xml3176_selected_indices_v1', Array.from(selectedHosoIndices));
     setSessionSync('xml3176_export_standard_v1', exportStandard);
-  }, [cacheHydrated, doc, activeTab, selectedHosoIndices, exportStandard]);
+    setSessionSync('xml3176_export_package_mode_v1', exportPackageMode);
+  }, [cacheHydrated, doc, activeTab, selectedHosoIndices, exportStandard, exportPackageMode]);
 
   // Cấu hình bộ quy tắc quét lỗi XML (lưu localStorage) & bộ lọc Bảng lỗi
   const [auditConfig, setAuditConfig] = useState<Xml3176AuditConfig>(() => loadXml3176AuditConfig());
@@ -639,6 +646,50 @@ export default function Xml3176Module() {
     a.download = `MAU_09BH_${safeLk}${rec.isSigned ? '_signed' : ''}.xml`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
+  // Xuất XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) hàng loạt cho các hồ sơ 09/BH đã chọn (1 HS -> .xml, >1 HS -> .zip)
+  const handleExportMau09XmlBatch = async () => {
+    const targetList =
+      selectedMau09Ids.size > 0
+        ? mau09Records.filter(r => selectedMau09Ids.has(r.id))
+        : mau09Records;
+    if (targetList.length === 0) {
+      setMau09StatusMsg({ ok: false, text: 'Chưa có hồ sơ Mẫu 09/BH nào để xuất XML!' });
+      return;
+    }
+
+    const unsignedCount = targetList.filter(r => !r.isSigned || !r.signedXml).length;
+    if (targetList.length === 1) {
+      handleDownloadMau09XmlFile(targetList[0]);
+    } else {
+      setIsExportingZip(true);
+      try {
+        const entries = targetList.map((rec, idx) => {
+          const xml = rec.isSigned && rec.signedXml ? rec.signedXml : buildMau09BhXml(rec);
+          const safeLk = (rec.ttXml1.MA_LK || `HS_${idx + 1}`).replace(/[^a-zA-Z0-9._-]/g, '_');
+          return {
+            name: `MAU_09BH_${safeLk}${rec.isSigned ? '_DaKySo' : '_ChuaKy'}.xml`,
+            content: xml,
+          };
+        });
+        const zipBlob = await createZipBlob(entries);
+        triggerDownloadBlob(zipBlob, `MAU_09BH_${targetList.length}HS.zip`);
+      } catch (err: any) {
+        setMau09StatusMsg({ ok: false, text: `Lỗi đóng gói ZIP Mẫu 09/BH: ${err?.message || err}` });
+        return;
+      } finally {
+        setIsExportingZip(false);
+      }
+    }
+
+    setMau09StatusMsg({
+      ok: unsignedCount === 0,
+      text:
+        unsignedCount === 0
+          ? `✅ Đã xuất ${targetList.length} file XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) đã ký số, sẵn sàng nộp lên Cổng BHXH.`
+          : `⚠️ Đã xuất ${targetList.length} file XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>), trong đó có ${unsignedCount} hồ sơ CHƯA KÝ SỐ — hãy bấm "Ký số 09/BH" trước khi nộp lên Cổng BHXH.`,
+    });
   };
 
   // Ký số (VNPT SmartCA / USB Token) và tùy chọn Gửi trực tiếp Hồ sơ Mẫu 09/BH lên Cổng BHXH (Loại hồ sơ = 73)
@@ -1406,18 +1457,23 @@ export default function Xml3176Module() {
     setDoc(nextDoc);
   };
 
+  // Tải file Blob / ZIP
+  const triggerDownloadBlob = (blob: Blob, fileName: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
   // Tải file XML
   const triggerDownloadXml = (xmlString: string, suffix: string) => {
     const baseName = (doc?.fileName || 'HOSO_3176').replace(/\.xml$/i, '');
     const blob = new Blob([xmlString], { type: 'application/xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${baseName}_${suffix}.xml`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    triggerDownloadBlob(blob, `${baseName}_${suffix}.xml`);
   };
 
   // Lấy danh sách hosoIndex sẽ xuất / ký
@@ -1431,8 +1487,8 @@ export default function Xml3176Module() {
     return Array.from({ length: doc.hosoFiles.length }, (_, i) => i);
   };
 
-  // Xuất XML Không ký số (cho các hồ sơ đã tích chọn ở Bảng 1, theo chuẩn exportStandard đã chọn)
-  const handleExportUnsignedXml = (singleHosoIdx?: number) => {
+  // Xuất XML Không ký số (Gộp 1 file hoặc Tách lẻ từng hồ sơ đóng gói .zip, đúng chuẩn exportStandard)
+  const handleExportUnsignedXml = async (singleHosoIdx?: number) => {
     if (!doc) return;
     if (typeof singleHosoIdx === 'number') {
       const rowXml1 = doc.tables.XML1.find(r => r.hosoIndex === singleHosoIdx);
@@ -1451,6 +1507,49 @@ export default function Xml3176Module() {
       return;
     }
 
+    if (exportPackageMode === 'SPLIT') {
+      if (sortedSelectedIndices.length === 1) {
+        const onlyIdx = sortedSelectedIndices[0];
+        const rowXml1 = doc.tables.XML1.find(r => r.hosoIndex === onlyIdx);
+        const maLk = rowXml1?.fields.MA_LK || `HS${onlyIdx + 1}`;
+        const unsignedSingle = buildXml3176(doc, {
+          includeSignature: false,
+          selectedHosoIndices: [onlyIdx],
+          targetStandard: exportStandard,
+        });
+        triggerDownloadXml(unsignedSingle, `${maLk}_${exportStandard}_KhongKySo`);
+        return;
+      }
+
+      setIsExportingZip(true);
+      try {
+        const baseName = (doc.fileName || 'HOSO_3176').replace(/\.xml$/i, '');
+        const splitFiles = buildSplitXml3176Files(doc, {
+          selectedHosoIndices: sortedSelectedIndices,
+          targetStandard: exportStandard,
+          includeSignature: false,
+          encodeBase64: true,
+          fileSuffix: 'KhongKySo',
+        });
+        if (splitFiles.length === 0) {
+          alert('Không có hồ sơ hợp lệ để tách lẻ.');
+          return;
+        }
+        const zipBlob = await createZipBlob(
+          splitFiles.map(f => ({ name: f.fileName, content: f.xml }))
+        );
+        triggerDownloadBlob(
+          zipBlob,
+          `${baseName}_TachLe_${splitFiles.length}HS_${exportStandard}_KhongKySo.zip`
+        );
+      } catch (err: any) {
+        alert('Lỗi đóng gói ZIP tách lẻ XML: ' + (err?.message || err));
+      } finally {
+        setIsExportingZip(false);
+      }
+      return;
+    }
+
     const unsignedXml = buildXml3176(doc, {
       includeSignature: false,
       selectedHosoIndices: sortedSelectedIndices,
@@ -1463,8 +1562,8 @@ export default function Xml3176Module() {
     triggerDownloadXml(unsignedXml, suffix);
   };
 
-  // Xuất XML KHÔNG MÃ HÓA Base64 (hiển thị đầy đủ rõ ràng toàn bộ các thẻ XML1..XML15 theo chuẩn exportStandard)
-  const handleExportUnencodedXml = (singleHosoIdx?: number) => {
+  // Xuất XML KHÔNG MÃ HÓA Base64 (Gộp 1 file hoặc Tách lẻ từng hồ sơ đóng gói .zip, đúng chuẩn exportStandard)
+  const handleExportUnencodedXml = async (singleHosoIdx?: number) => {
     if (!doc) return;
     if (typeof singleHosoIdx === 'number') {
       const st = doc.hosoSignStates[singleHosoIdx];
@@ -1487,6 +1586,53 @@ export default function Xml3176Module() {
       return;
     }
 
+    if (exportPackageMode === 'SPLIT') {
+      if (sortedSelectedIndices.length === 1) {
+        const onlyIdx = sortedSelectedIndices[0];
+        const st = doc.hosoSignStates[onlyIdx];
+        const rowXml1 = doc.tables.XML1.find(r => r.hosoIndex === onlyIdx);
+        const maLk = rowXml1?.fields.MA_LK || `HS${onlyIdx + 1}`;
+        const sameStdSig = Boolean(st?.isSigned && !st?.isModified && (st.signedStandard ?? doc.detectedStandard) === exportStandard);
+        const unencodedSingle = buildXml3176(doc, {
+          includeSignature: sameStdSig,
+          customChuKyDonViXml: sameStdSig ? st?.rawChuKyDonViXml : undefined,
+          selectedHosoIndices: [onlyIdx],
+          encodeBase64: false,
+          targetStandard: exportStandard,
+        });
+        triggerDownloadXml(unencodedSingle, `${maLk}_${exportStandard}_KhongMaHoa_ChiTiet`);
+        return;
+      }
+
+      setIsExportingZip(true);
+      try {
+        const baseName = (doc.fileName || 'HOSO_3176').replace(/\.xml$/i, '');
+        const splitFiles = buildSplitXml3176Files(doc, {
+          selectedHosoIndices: sortedSelectedIndices,
+          targetStandard: exportStandard,
+          includeSignature: true,
+          encodeBase64: false,
+          fileSuffix: 'KhongMaHoa',
+        });
+        if (splitFiles.length === 0) {
+          alert('Không có hồ sơ hợp lệ để tách lẻ.');
+          return;
+        }
+        const zipBlob = await createZipBlob(
+          splitFiles.map(f => ({ name: f.fileName, content: f.xml }))
+        );
+        triggerDownloadBlob(
+          zipBlob,
+          `${baseName}_TachLe_${splitFiles.length}HS_${exportStandard}_KhongMaHoa.zip`
+        );
+      } catch (err: any) {
+        alert('Lỗi đóng gói ZIP tách lẻ XML rõ: ' + (err?.message || err));
+      } finally {
+        setIsExportingZip(false);
+      }
+      return;
+    }
+
     const sameCombinedSig = Boolean(
       doc.signature.isSigned && (doc.signature.signedStandard ?? doc.detectedStandard) === exportStandard
     );
@@ -1504,8 +1650,8 @@ export default function Xml3176Module() {
     triggerDownloadXml(unencodedXml, suffix);
   };
 
-  // Xuất XML Có ký số (chỉ giữ chữ ký cũ nếu khớp chuẩn exportStandard và chưa sửa nội dung; nếu khác chuẩn sẽ mở ký lại)
-  const handleExportSignedXml = (singleHosoIdx?: number) => {
+  // Xuất XML Có ký số (Gộp 1 file hoặc Tách lẻ từng hồ sơ đóng gói .zip, đúng chuẩn exportStandard)
+  const handleExportSignedXml = async (singleHosoIdx?: number) => {
     if (!doc) return;
     if (typeof singleHosoIdx === 'number') {
       const st = doc.hosoSignStates[singleHosoIdx];
@@ -1564,6 +1710,50 @@ export default function Xml3176Module() {
         triggerDownloadXml(xmlOut, `${maLk}_${exportStandard}_DaKySo`);
         return;
       }
+    }
+
+    // Chế độ xuất Tách lẻ từng hồ sơ (>1 HS): nén 1 file .zip nếu tất cả đã ký riêng đúng chuẩn; ngược lại mở ký tách lẻ từng hồ sơ rồi tự tải ZIP
+    if (exportPackageMode === 'SPLIT' && sortedSelectedIndices.length > 1) {
+      const allIndividuallySignedSameStd = sortedSelectedIndices.every(idx => {
+        const st = doc.hosoSignStates[idx];
+        return Boolean(
+          st?.isSigned &&
+            !st.isModified &&
+            (st.signedStandard ?? doc.detectedStandard ?? '3176') === exportStandard &&
+            (st.signedXmlContent || st.rawChuKyDonViXml)
+        );
+      });
+
+      if (allIndividuallySignedSameStd) {
+        setIsExportingZip(true);
+        try {
+          const baseName = (doc.fileName || 'HOSO_3176').replace(/\.xml$/i, '');
+          const splitFiles = buildSplitXml3176Files(doc, {
+            selectedHosoIndices: sortedSelectedIndices,
+            targetStandard: exportStandard,
+            includeSignature: true,
+            encodeBase64: true,
+            fileSuffix: 'DaKySo',
+          });
+          const zipBlob = await createZipBlob(
+            splitFiles.map(f => ({ name: f.fileName, content: f.xml }))
+          );
+          triggerDownloadBlob(
+            zipBlob,
+            `${baseName}_TachLe_${splitFiles.length}HS_${exportStandard}_DaKySo.zip`
+          );
+        } catch (err: any) {
+          alert('Lỗi đóng gói ZIP tách lẻ XML đã ký: ' + (err?.message || err));
+        } finally {
+          setIsExportingZip(false);
+        }
+        return;
+      }
+
+      setSignPackageMode('INDIVIDUAL');
+      setAutoDownloadAfterSign(true);
+      openSignModal('SELECTED');
+      return;
     }
 
     // Nếu gói đang chọn trùng khớp với gói đã ký số cùng chuẩn và không có hồ sơ nào bị sửa sau khi ký
@@ -1817,6 +2007,8 @@ export default function Xml3176Module() {
       if (signPackageMode === 'INDIVIDUAL' || indicesToSign.length === 1 || sendToGateway) {
         // Ký riêng từng hồ sơ trong danh sách chọn
         const nextHosoSignStates = { ...doc.hosoSignStates };
+        const signedBatchForZip: { name: string; content: string }[] = [];
+        const usedZipNames = new Set<string>();
         let lastChuKyBlock = '';
         let lastSignedXml = '';
         let lastSigInfo = doc.signature;
@@ -1885,7 +2077,17 @@ export default function Xml3176Module() {
           };
 
           if (autoDownloadAfterSign) {
-            triggerDownloadXml(signedXmlFull, `${maLk}_${exportStandard}_DaKySo`);
+            if (indicesToSign.length === 1) {
+              triggerDownloadXml(signedXmlFull, `${maLk}_${exportStandard}_DaKySo`);
+            } else {
+              const safeLk = maLk.replace(/[\\/:*?"<>|\s]+/g, '_').replace(/_+/g, '_') || `HS_${hIdx + 1}`;
+              let zName = `${safeLk}_${exportStandard}_DaKySo.xml`;
+              if (usedZipNames.has(zName.toLowerCase())) {
+                zName = `${safeLk}_HS${hIdx + 1}_${exportStandard}_DaKySo.xml`;
+              }
+              usedZipNames.add(zName.toLowerCase());
+              signedBatchForZip.push({ name: zName, content: signedXmlFull });
+            }
           }
 
           if (sendToGateway && gwTokens) {
@@ -1922,6 +2124,14 @@ export default function Xml3176Module() {
           signature: indicesToSign.length === 1 ? lastSigInfo : doc.signature,
         };
         setDoc(updatedDoc);
+        if (autoDownloadAfterSign && signedBatchForZip.length > 0) {
+          const baseName = (doc.fileName || 'HOSO_3176').replace(/\.xml$/i, '');
+          const zipBlob = await createZipBlob(signedBatchForZip);
+          triggerDownloadBlob(
+            zipBlob,
+            `${baseName}_TachLe_${signedBatchForZip.length}HS_${exportStandard}_DaKySo.zip`
+          );
+        }
         setAutoDownloadAfterSign(false);
         if (sendToGateway) {
           const okCount = gwResults.filter(r => r.ok).length;
@@ -2212,31 +2422,88 @@ export default function Xml3176Module() {
               Ký &amp; Gửi Cổng ({selectedHosoIndices.size})
             </button>
 
+            {/* Nút chọn kiểu xuất: Gộp 1 file hoặc Tách lẻ từng hồ sơ (.zip) */}
+            <div
+              className="flex items-center gap-0.5 bg-slate-100 border border-slate-300 rounded-md p-0.5"
+              title="Chọn xuất Gộp 1 file XML chung hoặc Tách lẻ từng hồ sơ thành nhiều file XML riêng (đóng gói .zip nếu >1 HS), vẫn giữ đúng chuẩn 3176 / 3556"
+            >
+              <span className="text-[10.5px] font-bold text-slate-600 px-1.5">Xuất:</span>
+              <button
+                type="button"
+                onClick={() => setExportPackageMode('COMBINED')}
+                className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer transition ${
+                  exportPackageMode === 'COMBINED'
+                    ? 'bg-slate-800 text-white shadow-2xs'
+                    : 'text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                Gộp
+              </button>
+              <button
+                type="button"
+                onClick={() => setExportPackageMode('SPLIT')}
+                className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer transition ${
+                  exportPackageMode === 'SPLIT'
+                    ? 'bg-indigo-600 text-white shadow-2xs'
+                    : 'text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                Tách lẻ
+              </button>
+            </div>
+
             <button
               onClick={() => handleExportUnsignedXml()}
-              disabled={!doc || selectedHosoIndices.size === 0}
+              disabled={!doc || selectedHosoIndices.size === 0 || isExportingZip}
+              title={
+                exportPackageMode === 'SPLIT' && selectedHosoIndices.size > 1
+                  ? `Tách lẻ ${selectedHosoIndices.size} hồ sơ thành ${selectedHosoIndices.size} file XML không ký (chuẩn QĐ ${exportStandard}) và nén .zip`
+                  : `Xuất XML không ký số chuẩn QĐ ${exportStandard}`
+              }
               className="flex items-center gap-1 px-2 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 disabled:opacity-50 text-[11px] font-bold transition-colors cursor-pointer"
             >
               <Download className="w-3 h-3" />
-              Xuất K.Ký ({selectedHosoIndices.size})
+              {isExportingZip
+                ? 'Đang nén ZIP...'
+                : exportPackageMode === 'SPLIT' && selectedHosoIndices.size > 1
+                ? `Xuất K.Ký (${selectedHosoIndices.size} • Lẻ)`
+                : `Xuất K.Ký (${selectedHosoIndices.size})`}
             </button>
 
             <button
               onClick={() => handleExportSignedXml()}
-              disabled={!doc || selectedHosoIndices.size === 0}
+              disabled={!doc || selectedHosoIndices.size === 0 || isExportingZip}
+              title={
+                exportPackageMode === 'SPLIT' && selectedHosoIndices.size > 1
+                  ? `Tách lẻ ${selectedHosoIndices.size} hồ sơ thành ${selectedHosoIndices.size} file XML đã ký số (chuẩn QĐ ${exportStandard}) và nén .zip`
+                  : `Xuất XML đã ký số chuẩn QĐ ${exportStandard}`
+              }
               className="flex items-center gap-1 px-2 py-1 rounded-md bg-teal-600 hover:bg-teal-700 text-white disabled:opacity-50 text-[11px] font-bold shadow-2xs transition-colors cursor-pointer"
             >
               <Download className="w-3 h-3" />
-              Xuất Đã Ký ({selectedHosoIndices.size})
+              {isExportingZip
+                ? 'Đang nén ZIP...'
+                : exportPackageMode === 'SPLIT' && selectedHosoIndices.size > 1
+                ? `Xuất Đã Ký (${selectedHosoIndices.size} • Lẻ)`
+                : `Xuất Đã Ký (${selectedHosoIndices.size})`}
             </button>
 
             <button
               onClick={() => handleExportUnencodedXml()}
-              disabled={!doc || selectedHosoIndices.size === 0}
+              disabled={!doc || selectedHosoIndices.size === 0 || isExportingZip}
+              title={
+                exportPackageMode === 'SPLIT' && selectedHosoIndices.size > 1
+                  ? `Tách lẻ ${selectedHosoIndices.size} hồ sơ thành ${selectedHosoIndices.size} file XML giải mã rõ (chuẩn QĐ ${exportStandard}) và nén .zip`
+                  : `Xuất XML không mã hóa Base64 chuẩn QĐ ${exportStandard}`
+              }
               className="flex items-center gap-1 px-2 py-1 rounded-md bg-purple-600 hover:bg-purple-700 text-white disabled:opacity-50 text-[11px] font-bold shadow-2xs transition-colors cursor-pointer"
             >
               <FileCode2 className="w-3 h-3" />
-              Xuất Rõ ({selectedHosoIndices.size})
+              {isExportingZip
+                ? 'Đang nén ZIP...'
+                : exportPackageMode === 'SPLIT' && selectedHosoIndices.size > 1
+                ? `Xuất Rõ (${selectedHosoIndices.size} • Lẻ)`
+                : `Xuất Rõ (${selectedHosoIndices.size})`}
             </button>
 
             <button
@@ -2812,6 +3079,17 @@ export default function Xml3176Module() {
                       {isSigningMau09
                         ? 'Đang ký...'
                         : `Ký số 09/BH (${selectedMau09Ids.size})`}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSigningMau09 || isExportingZip || mau09Records.length === 0}
+                      onClick={handleExportMau09XmlBatch}
+                      className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
+                      title="Xuất đúng file XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) để nộp Cổng BHXH (KHÔNG dùng nút Xuất Đã Ký XML 3176 ở thanh trên)"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Xuất XML 09/BH ({selectedMau09Ids.size > 0 ? selectedMau09Ids.size : mau09Records.length})
                     </button>
 
                     <button
