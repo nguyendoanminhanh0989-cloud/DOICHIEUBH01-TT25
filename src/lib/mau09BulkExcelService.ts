@@ -815,13 +815,13 @@ export function importEditedExcelBuffersToMau09Records(
           '48225'
         ).trim(),
         NGUOILAPBIEU: (
-          existing?.ttMau.NGUOILAPBIEU ||
           options.nguoiLapBieu ||
+          existing?.ttMau.NGUOILAPBIEU ||
           'NGƯỜI LẬP BIỂU'
         ).trim(),
         THUTRUONG_DV: (
-          existing?.ttMau.THUTRUONG_DV ||
           options.thuTruongDv ||
+          existing?.ttMau.THUTRUONG_DV ||
           'THỦ TRƯỞNG ĐƠN VỊ'
         ).trim(),
         NGAYTHANGNAM: today,

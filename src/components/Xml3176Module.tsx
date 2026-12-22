@@ -469,8 +469,70 @@ export default function Xml3176Module() {
   const [mau09StatusMsg, setMau09StatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [previewMau09XmlRec, setPreviewMau09XmlRec] = useState<Mau09BhRecord | null>(null);
   const [mau09BulkDefaultReason, setMau09BulkDefaultReason] = useState<string>('');
+  const [mau09NguoiLapBieu, setMau09NguoiLapBieu] = useState<string>(() => {
+    try {
+      return localStorage.getItem('mau09_nguoi_lap_bieu_v1') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [mau09ThuTruongDv, setMau09ThuTruongDv] = useState<string>(() => {
+    try {
+      return localStorage.getItem('mau09_thu_truong_dv_v1') || '';
+    } catch {
+      return '';
+    }
+  });
   const [isImportingMau09Excel, setIsImportingMau09Excel] = useState<boolean>(false);
   const mau09BulkExcelInputRef = useRef<HTMLInputElement>(null);
+
+  const handleChangeMau09NguoiLap = (val: string) => {
+    setMau09NguoiLapBieu(val);
+    try {
+      localStorage.setItem('mau09_nguoi_lap_bieu_v1', val);
+    } catch {
+      // ignore storage quota errors
+    }
+    const nextName = val.trim() || 'NGƯỜI LẬP BIỂU';
+    setMau09Records(prev => {
+      if (prev.length === 0) return prev;
+      return prev.map(r => {
+        if (r.ttMau.NGUOILAPBIEU === nextName) return r;
+        return {
+          ...r,
+          ttMau: { ...r.ttMau, NGUOILAPBIEU: nextName },
+          isSigned: false,
+          signedXml: undefined,
+          signerSubject: undefined,
+          signingTime: undefined,
+        };
+      });
+    });
+  };
+
+  const handleChangeMau09ThuTruong = (val: string) => {
+    setMau09ThuTruongDv(val);
+    try {
+      localStorage.setItem('mau09_thu_truong_dv_v1', val);
+    } catch {
+      // ignore storage quota errors
+    }
+    const nextName = val.trim() || 'THỦ TRƯỞNG ĐƠN VỊ';
+    setMau09Records(prev => {
+      if (prev.length === 0) return prev;
+      return prev.map(r => {
+        if (r.ttMau.THUTRUONG_DV === nextName) return r;
+        return {
+          ...r,
+          ttMau: { ...r.ttMau, THUTRUONG_DV: nextName },
+          isSigned: false,
+          signedXml: undefined,
+          signerSubject: undefined,
+          signingTime: undefined,
+        };
+      });
+    });
+  };
 
   React.useEffect(() => {
     try {
@@ -506,6 +568,8 @@ export default function Xml3176Module() {
       }
       return createMau09DraftFromHoso(doc, hIdx, {
         maCskcb: doc.maCskcb || org.ma_cskcb || '48225',
+        nguoiLapBieu: mau09NguoiLapBieu.trim() || undefined,
+        thuTruongDv: mau09ThuTruongDv.trim() || undefined,
         trangThai: defaultTrangThai,
       });
     });
@@ -721,6 +785,8 @@ export default function Xml3176Module() {
       const org = getOrgConfig();
       const result = importEditedExcelBuffersToMau09Records(doc, buffers, {
         maCskcb: doc.maCskcb || org.ma_cskcb || '48225',
+        nguoiLapBieu: mau09NguoiLapBieu.trim() || undefined,
+        thuTruongDv: mau09ThuTruongDv.trim() || undefined,
         defaultReason: mau09BulkDefaultReason.trim(),
         existingRecords: mau09Records,
       });
@@ -3368,6 +3434,24 @@ export default function Xml3176Module() {
                   placeholder="Lý do ĐC mặc định (VD: Cập nhật mã máy)"
                   className="px-2 py-1 rounded-md border border-amber-300 bg-white text-[11px] text-slate-800 w-56 outline-none focus:ring-1 focus:ring-amber-500"
                   title="Nếu trong Excel bạn bỏ trống cột LYDO_DIEUCHINH, phần mềm sẽ dùng lý do này khi Import"
+                />
+
+                <input
+                  type="text"
+                  value={mau09NguoiLapBieu}
+                  onChange={e => handleChangeMau09NguoiLap(e.target.value)}
+                  placeholder="Người lập biểu (VD: Lê Thị Hoàng)"
+                  className="px-2 py-1 rounded-md border border-amber-300 bg-white text-[11px] text-slate-800 w-44 outline-none focus:ring-1 focus:ring-amber-500"
+                  title="Ghi trực tiếp vào thẻ <NGUOILAPBIEU> trong XML 09/BH và hiển thị dưới mục Người lập biểu trên PDF"
+                />
+
+                <input
+                  type="text"
+                  value={mau09ThuTruongDv}
+                  onChange={e => handleChangeMau09ThuTruong(e.target.value)}
+                  placeholder="Thủ trưởng ĐV (VD: Trần Quang Đạt)"
+                  className="px-2 py-1 rounded-md border border-amber-300 bg-white text-[11px] text-slate-800 w-44 outline-none focus:ring-1 focus:ring-amber-500"
+                  title="Ghi trực tiếp vào thẻ <THUTRUONG_DV> trong XML 09/BH và hiển thị dưới mục Thủ trưởng đơn vị trên PDF"
                 />
 
                 <button
