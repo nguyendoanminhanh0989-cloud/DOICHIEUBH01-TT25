@@ -59,6 +59,8 @@ let sessionTokenPin = '';
 const unlockedTokensBySerial = new Map<string, TokenCertificateItem>();
 let lastUnlockedSerial = '';
 let autoLaunchAttemptedAt = 0;
+let lastGoodSignerStatus: { status: LocalSignerStatus; ts: number } | null = null;
+const SIGNER_CACHE_TTL_MS = 15000;
 
 export function setSessionTokenPin(pin: string): void {
   sessionTokenPin = pin;
@@ -141,7 +143,7 @@ function parseMstFromDn(dn = ''): string {
 export async function checkSmartCaIpProxy(): Promise<boolean> {
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 900);
+    const timeoutId = setTimeout(() => controller.abort(), 3500);
     const res = await fetch(`http://127.0.0.1:${LOCAL_PORT}/ping`, {
       method: 'GET',
       signal: controller.signal,
@@ -158,8 +160,41 @@ export async function checkSmartCaIpProxy(): Promise<boolean> {
  * Nếu dịch vụ chưa chạy, tự động gọi giao thức bhxhtoken://start để đánh thức dịch vụ ngầm.
  * LƯU Ý: Chỉ trả về thông tin CKS (certSubject, serialNumber) sau khi người dùng đã nhập mật khẩu (PIN) mở khóa Token!
  */
-export async function checkLocalTokenSigner(autoWake = true): Promise<LocalSignerStatus> {
-  const fetchCerts = async (timeoutMs: number) => {
+export async function checkLocalTokenSigner(
+  autoWake = true,
+  forceRefresh = false
+): Promise<LocalSignerStatus> {
+  // Dùng cache ngắn 15s để khi ký hàng loạt (BH09 / XML 3176) không gọi lặp /certificates liên tục
+  if (
+    !forceRefresh &&
+    lastGoodSignerStatus &&
+    Date.now() - lastGoodSignerStatus.ts < SIGNER_CACHE_TTL_MS &&
+    lastGoodSignerStatus.status.available &&
+    lastGoodSignerStatus.status.hasToken
+  ) {
+    const cachedCerts = lastGoodSignerStatus.status.certificates.map(c => ({
+      ...c,
+      verifiedWithPin: Boolean(unlockedTokensBySerial.get(c.serial)),
+    }));
+    const unlockedCert =
+      cachedCerts.find(c => c.verifiedWithPin && c.serial === lastUnlockedSerial) ||
+      cachedCerts.find(c => c.verifiedWithPin);
+    return {
+      ...lastGoodSignerStatus.status,
+      unlocked: Boolean(unlockedCert),
+      certSubject: unlockedCert?.subject,
+      serialNumber: unlockedCert?.serial,
+      unlockedCert,
+      certificates: cachedCerts,
+      message: unlockedCert
+        ? `Đã mở khóa & lấy thông tin CKS từ ${unlockedCert.tokenBrand}: ${unlockedCert.commonName}`
+        : lastGoodSignerStatus.status.message,
+    };
+  }
+
+  const fetchCerts = async (
+    timeoutMs: number
+  ): Promise<{ ok: true; data: any } | { ok: false; aborted: boolean }> => {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -169,22 +204,31 @@ export async function checkLocalTokenSigner(autoWake = true): Promise<LocalSigne
       });
       clearTimeout(timeoutId);
       if (res.ok) {
-        return await res.json().catch(() => ({}));
+        return { ok: true, data: await res.json().catch(() => ({})) };
       }
-    } catch {
+      return { ok: false, aborted: false };
+    } catch (err: any) {
       clearTimeout(timeoutId);
+      const isAbort = err?.name === 'AbortError' || controller.signal.aborted;
+      return { ok: false, aborted: isAbort };
     }
-    return null;
   };
 
-  let data = await fetchCerts(1000);
+  let attempt = await fetchCerts(6000);
 
-  // Nếu chưa phản hồi, thử tự động kích hoạt qua bhxhtoken://start và đợi 1.5s
-  if (!data && autoWake) {
-    tryAutoLaunchTokenAgent();
-    await new Promise(r => setTimeout(r, 1400));
-    data = await fetchCerts(1200);
+  if (!attempt.ok) {
+    if (attempt.aborted) {
+      // Cổng 18088 đã nhận kết nối nhưng đang quét WMI/PnP hơi chậm -> chờ thêm 8s thay vì tự gọi bhxhtoken://
+      attempt = await fetchCerts(8000);
+    } else if (autoWake) {
+      // Cổng đóng (ECONNREFUSED trả về rất nhanh) -> thử đánh thức qua bhxhtoken://start
+      tryAutoLaunchTokenAgent();
+      await new Promise(r => setTimeout(r, 1400));
+      attempt = await fetchCerts(7000);
+    }
   }
+
+  const data = attempt.ok ? attempt.data : null;
 
   if (data) {
     const rawList: any[] = Array.isArray(data.certificates) ? data.certificates : [];
@@ -230,7 +274,7 @@ export async function checkLocalTokenSigner(autoWake = true): Promise<LocalSigne
         certificates.find(c => c.verifiedWithPin && c.serial === lastUnlockedSerial) ||
         certificates.find(c => c.verifiedWithPin);
 
-      return {
+      const statusResult: LocalSignerStatus = {
         available: true,
         proxyRunning: true,
         hasToken: true,
@@ -247,9 +291,11 @@ export async function checkLocalTokenSigner(autoWake = true): Promise<LocalSigne
           ? `Đã mở khóa & lấy thông tin CKS từ ${unlockedCert.tokenBrand}: ${unlockedCert.commonName}`
           : `Đã nhận diện ${certificates.length} USB Token (${detectedBrands.join(', ')}). Hãy bấm "Mở ứng dụng Token & Nhập mật khẩu" để lấy thông tin CKS.`,
       };
+      lastGoodSignerStatus = { status: statusResult, ts: Date.now() };
+      return statusResult;
     }
 
-    return {
+    const emptyStatus: LocalSignerStatus = {
       available: true,
       proxyRunning: true,
       hasToken: false,
@@ -260,8 +306,11 @@ export async function checkLocalTokenSigner(autoWake = true): Promise<LocalSigne
       certificates: [],
       message: 'Công cụ Chay_Ky_So_USB_Token đang chạy, nhưng chưa phát hiện USB Token nào cắm vào máy tính.',
     };
+    lastGoodSignerStatus = { status: emptyStatus, ts: Date.now() };
+    return emptyStatus;
   }
 
+  lastGoodSignerStatus = null;
   return {
     available: false,
     proxyRunning: false,

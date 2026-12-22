@@ -1681,13 +1681,38 @@ export default function Xml3176Module() {
 
     setIsCheckingToken(true);
     try {
-      const st = await checkLocalTokenSigner(true);
+      const st = await checkLocalTokenSigner(true, true);
       setLocalSigner(st);
       if (st.certificates.length > 0 && !selectedTokenSerial) {
         setSelectedTokenSerial(st.unlockedCert?.serial || st.certificates[0].serial);
       }
     } catch {
       setLocalSigner(null);
+    } finally {
+      setIsCheckingToken(false);
+    }
+  };
+
+  const handleCheckLocalToken = async () => {
+    setIsCheckingToken(true);
+    setMau09StatusMsg(null);
+    try {
+      const st = await checkLocalTokenSigner(true, true);
+      setLocalSigner(st);
+      if (st.certificates.length > 0 && !selectedTokenSerial) {
+        setSelectedTokenSerial(st.unlockedCert?.serial || st.certificates[0].serial);
+      }
+      setMau09StatusMsg({
+        ok: st.available && st.hasToken,
+        text: st.available
+          ? st.hasToken
+            ? `✅ ${st.message}`
+            : `⚠️ ${st.message}`
+          : `❌ ${st.message}`,
+      });
+    } catch (e: any) {
+      setLocalSigner(null);
+      setMau09StatusMsg({ ok: false, text: `Lỗi kiểm tra USB Token: ${e?.message || e}` });
     } finally {
       setIsCheckingToken(false);
     }
@@ -2729,6 +2754,31 @@ export default function Xml3176Module() {
                       <option value="SMARTCA_APP">📱 VNPT SmartCA (Duyệt App v1)</option>
                       <option value="USB_TOKEN">🔑 USB Token (Cổng 18088)</option>
                     </select>
+
+                    {signMethod === 'USB_TOKEN' && (
+                      <button
+                        type="button"
+                        disabled={isCheckingToken}
+                        onClick={handleCheckLocalToken}
+                        className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 cursor-pointer transition disabled:opacity-60 ${
+                          localSigner?.available && localSigner.hasToken
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                            : localSigner?.available
+                            ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                            : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
+                        }`}
+                        title={localSigner?.message || 'Bấm để kiểm tra kết nối USB Token trên cổng 18088'}
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isCheckingToken ? 'animate-spin' : ''}`} />
+                        {isCheckingToken
+                          ? 'Đang quét...'
+                          : localSigner?.available && localSigner.hasToken
+                          ? `Token OK (${localSigner.certificates.length})`
+                          : localSigner?.available
+                          ? 'Chưa cắm Token'
+                          : 'Kiểm tra Token'}
+                      </button>
+                    )}
 
                     {(signMethod === 'SMARTCA_TOTP' || signMethod === 'SMARTCA_APP') &&
                       smartCaProfiles.length > 0 && (

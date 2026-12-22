@@ -197,15 +197,19 @@ function Get-CertProviderInfo($cert) {
     }
 }
 
-# Quet danh sach cac thiet bi USB Token / SmartCard dang cam tren may
+# Quet danh sach cac thiet bi USB Token / SmartCard dang cam tren may (cache 30 giay de phan hoi nhanh)
+$script:cachedHwDevices = @()
+$script:cachedHwAt = [datetime]::MinValue
+
 function Get-PluggedUsbTokenHardware {
+    if ($script:cachedHwAt -gt [datetime]::MinValue -and ((Get-Date) - $script:cachedHwAt).TotalSeconds -lt 30) {
+        return $script:cachedHwDevices
+    }
     $hwList = @()
     try {
-        $pnp = Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object {
-            $_.Status -eq "OK" -and (
-                $_.PNPClass -match "SmartCard" -or
-                $_.Name -match "Token|Smart Card|SmartCard|eToken|ePass|SafeNet|Longmai|mToken|Feitian|Bit4id|Watchdata|Viettel|VNPT|Bkav|FPT|CCID"
-            )
+        $pnp = Get-CimInstance Win32_PnPEntity -Filter "Status='OK'" -ErrorAction SilentlyContinue | Where-Object {
+            $_.PNPClass -match "SmartCard" -or
+            $_.Name -match "Token|Smart Card|SmartCard|eToken|ePass|SafeNet|Longmai|mToken|Feitian|Bit4id|Watchdata|Viettel|VNPT|Bkav|FPT|CCID"
         }
         foreach ($dev in $pnp) {
             if ($dev.Name -notmatch "Microsoft Virtual") {
@@ -213,6 +217,8 @@ function Get-PluggedUsbTokenHardware {
             }
         }
     } catch {}
+    $script:cachedHwDevices = $hwList
+    $script:cachedHwAt = Get-Date
     return $hwList
 }
 
@@ -522,7 +528,21 @@ while ($listener.IsListening) {
             continue
         }
 
-        if ($request.Url.AbsolutePath -eq "/ping" -or $request.Url.AbsolutePath -eq "/certificates") {
+        if ($request.Url.AbsolutePath -eq "/ping") {
+            $info = @{
+                status = "ok"
+                connected = $true
+            }
+            $json = ConvertTo-Json $info -Compress
+            $buffer = [System.Text.Encoding]::UTF8.GetBytes($json)
+            $response.ContentType = "application/json; charset=utf-8"
+            $response.ContentLength64 = $buffer.Length
+            $response.OutputStream.Write($buffer, 0, $buffer.Length)
+            $response.Close()
+            continue
+        }
+
+        if ($request.Url.AbsolutePath -eq "/certificates") {
             $certs = Get-AllUsbCertificates
             $hwDevices = Get-PluggedUsbTokenHardware
             $certList = @()
@@ -784,19 +804,29 @@ while ($listener.IsListening) {
         $response.StatusCode = 404
         $response.Close()
     } catch {
-        Write-Host " [LOI XU LY]: $_" -ForegroundColor Red
+        $errMsg = $_.ToString()
+        if ($errMsg -match "The specified network name is no longer available|nonexistent network connection|operation was aborted|after the response has been submitted") {
+            Write-Host " [CANH BAO] Trinh duyet da ngat ket noi som (co the do doi lau hoac tai lai trang)." -ForegroundColor Yellow
+            try { if ($context -and $context.Response) { $context.Response.Abort() } } catch {}
+            continue
+        }
+        Write-Host " [LOI XU LY]: $errMsg" -ForegroundColor Red
         if ($context -and $context.Response) {
-            $errData = @{
-                status = "error"
-                message = $_.ToString()
+            try {
+                $errData = @{
+                    status = "error"
+                    message = $errMsg
+                }
+                $json = ConvertTo-Json $errData
+                $buffer = [System.Text.Encoding]::UTF8.GetBytes($json)
+                $context.Response.StatusCode = 500
+                $context.Response.ContentType = "application/json; charset=utf-8"
+                $context.Response.ContentLength64 = $buffer.Length
+                $context.Response.OutputStream.Write($buffer, 0, $buffer.Length)
+                $context.Response.Close()
+            } catch {
+                try { $context.Response.Abort() } catch {}
             }
-            $json = ConvertTo-Json $errData
-            $buffer = [System.Text.Encoding]::UTF8.GetBytes($json)
-            $context.Response.StatusCode = 500
-            $context.Response.ContentType = "application/json; charset=utf-8"
-            $context.Response.ContentLength64 = $buffer.Length
-            $context.Response.OutputStream.Write($buffer, 0, $buffer.Length)
-            $context.Response.Close()
         }
     }
 }
