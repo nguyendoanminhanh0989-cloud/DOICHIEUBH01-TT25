@@ -71,6 +71,13 @@ import {
   isXml1FieldAdjusted,
   isCostFieldAdjusted,
 } from '../lib/mau09BhService';
+import {
+  Mau09EditableTableId,
+  exportXmlTablesForMau09Edit,
+  importEditedExcelBuffersToMau09Records,
+  hydrateMau09RecordForEdit,
+  formatMau09PatientFileName,
+} from '../lib/mau09BulkExcelService';
 import { getSessionCache, getSessionSync, removeSessionCache, setSessionCache, setSessionSync } from '../lib/sessionCache';
 
 type ActiveTab = 'ERRORS' | 'MAU09BH' | Xml3176TableId;
@@ -461,9 +468,19 @@ export default function Xml3176Module() {
   const [isSigningMau09, setIsSigningMau09] = useState<boolean>(false);
   const [mau09StatusMsg, setMau09StatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [previewMau09XmlRec, setPreviewMau09XmlRec] = useState<Mau09BhRecord | null>(null);
+  const [mau09BulkDefaultReason, setMau09BulkDefaultReason] = useState<string>('');
+  const [isImportingMau09Excel, setIsImportingMau09Excel] = useState<boolean>(false);
+  const mau09BulkExcelInputRef = useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
-    setSessionSync('xml3176_mau09_records_v1', mau09Records);
+    try {
+      // Tránh ghi đồng bộ payload khổng lồ (>500 hồ sơ) làm đơ trình duyệt
+      if (mau09Records.length <= 500) {
+        setSessionSync('xml3176_mau09_records_v1', mau09Records);
+      }
+    } catch {
+      // Bỏ qua nếu vượt quota sessionStorage
+    }
   }, [mau09Records]);
 
   // Mở cửa sổ Tạo / Điều chỉnh Mẫu 09/BH từ danh sách hồ sơ bệnh nhân đã chọn ở Bảng 1
@@ -481,7 +498,7 @@ export default function Xml3176Module() {
     const drafts: Mau09BhRecord[] = indices.map(hIdx => {
       const existing = mau09Records.find(r => r.hosoIndex === hIdx);
       if (existing) {
-        const cloned: Mau09BhRecord = JSON.parse(JSON.stringify(existing));
+        const cloned: Mau09BhRecord = hydrateMau09RecordForEdit(doc, existing);
         if (targetIndices === undefined && defaultTrangThai === '1') {
           cloned.ttXml1.TRANGTHAI = '1';
         }
@@ -642,39 +659,141 @@ export default function Xml3176Module() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    const safeLk = (rec.ttXml1.MA_LK || 'HOSO').replace(/[^a-zA-Z0-9_-]/g, '_');
-    a.download = `MAU_09BH_${safeLk}${rec.isSigned ? '_signed' : ''}.xml`;
+    a.download = formatMau09PatientFileName(rec);
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
 
-  // Xuất XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) hàng loạt cho các hồ sơ 09/BH đã chọn (1 HS -> .xml, >1 HS -> .zip)
-  const handleExportMau09XmlBatch = async () => {
-    const targetList =
-      selectedMau09Ids.size > 0
-        ? mau09Records.filter(r => selectedMau09Ids.has(r.id))
-        : mau09Records;
+  // Xuất Excel dữ liệu XML1 / XML2 / XML3 để sửa hàng loạt bên ngoài rồi Import ngược lại tạo Mẫu 09/BH
+  const handleExportMau09BulkExcel = (tables: Mau09EditableTableId[]) => {
+    if (!doc) {
+      setMau09StatusMsg({
+        ok: false,
+        text: 'Vui lòng mở file XML 3176 / 3556 trước khi xuất Excel chỉnh sửa hàng loạt!',
+      });
+      return;
+    }
+    try {
+      const useSelected =
+        sortedSelectedIndices.length > 0 && sortedSelectedIndices.length < doc.hosoFiles.length;
+      const { fileName, rowCounts, hosoCount } = exportXmlTablesForMau09Edit(doc, {
+        tables,
+        selectedHosoIndices: useSelected ? sortedSelectedIndices : undefined,
+        exportStandard,
+      });
+      const detail = tables.map(t => `${t}: ${(rowCounts[t] || 0).toLocaleString()} dòng`).join(' • ');
+      setMau09StatusMsg({
+        ok: true,
+        text: `✅ Đã xuất "${fileName}" (${hosoCount.toLocaleString()} HS • ${detail}). Hãy sửa giá trị cần điều chỉnh (giữ nguyên MA_LK & STT), lưu file rồi bấm "Import Excel → Tạo 09/BH"!`,
+      });
+    } catch (err: any) {
+      setMau09StatusMsg({
+        ok: false,
+        text: `❌ Lỗi xuất Excel chỉnh sửa hàng loạt: ${err?.message || err}`,
+      });
+    }
+  };
+
+  // Import lại 1 hoặc nhiều file Excel đã sửa (XML1 / XML2 / XML3) -> tự so sánh với XML gốc và lập Mẫu 09/BH hàng loạt
+  const handleImportMau09BulkExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files: File[] = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    if (!doc) {
+      setMau09StatusMsg({
+        ok: false,
+        text: 'Vui lòng mở file XML 3176 / 3556 gốc trước khi Import Excel để phần mềm đối chiếu thay đổi!',
+      });
+      e.target.value = '';
+      return;
+    }
+    setIsImportingMau09Excel(true);
+    setMau09StatusMsg({
+      ok: true,
+      text: `⏳ Đang đọc ${files.length} file Excel và đối chiếu với dữ liệu XML gốc...`,
+    });
+    try {
+      const buffers = await Promise.all(
+        files.map(async f => ({
+          name: f.name,
+          data: await f.arrayBuffer(),
+        }))
+      );
+      const org = getOrgConfig();
+      const result = importEditedExcelBuffersToMau09Records(doc, buffers, {
+        maCskcb: doc.maCskcb || org.ma_cskcb || '48225',
+        defaultReason: mau09BulkDefaultReason.trim(),
+        existingRecords: mau09Records,
+      });
+
+      const s = result.stats;
+      if (s.adjustedHosoCount === 0) {
+        const warnText = s.warnings.length > 0 ? ` Lưu ý: ${s.warnings.join(' | ')}` : '';
+        setMau09StatusMsg({
+          ok: false,
+          text: `⚠️ Đã quét ${s.scannedRows.toLocaleString()} dòng (khớp ${s.matchedRows.toLocaleString()} dòng, không khớp ${s.unmatchedRows.toLocaleString()} dòng) nhưng KHÔNG phát hiện thay đổi nào so với XML gốc.${warnText}`,
+        });
+      } else {
+        setMau09Records(result.records);
+        setSelectedMau09Ids(new Set(result.records.map(r => r.id)));
+        setActiveTab('MAU09BH');
+        setCurrentPage(1);
+        const parts = [
+          s.xml1Changes > 0 ? `XML1: ${s.xml1Changes.toLocaleString()} chỉ tiêu` : '',
+          s.xml2Changes > 0 ? `XML2: ${s.xml2Changes.toLocaleString()} chỉ tiêu` : '',
+          s.xml3Changes > 0 ? `XML3: ${s.xml3Changes.toLocaleString()} chỉ tiêu` : '',
+          s.withdrawCount > 0 ? `Thu hồi: ${s.withdrawCount.toLocaleString()}` : '',
+        ].filter(Boolean);
+        const unmatchedNote =
+          s.unmatchedRows > 0 ? ` • Không khớp khóa: ${s.unmatchedRows.toLocaleString()} dòng` : '';
+        const warnNote = s.warnings.length > 0 ? ` • Cảnh báo: ${s.warnings.join(' | ')}` : '';
+        setMau09StatusMsg({
+          ok: true,
+          text: `🎉 Đã quét ${s.scannedRows.toLocaleString()} dòng (khớp ${s.matchedRows.toLocaleString()}${unmatchedNote}) → Tự động tạo/cập nhật ${s.adjustedHosoCount.toLocaleString()} hồ sơ Mẫu 09/BH (${parts.join(', ')}). Bấm "Xuất tất cả XML 09/BH" để tải từng file <Tên bệnh nhân>_09.xml!${warnNote}`,
+        });
+      }
+    } catch (err: any) {
+      setMau09StatusMsg({
+        ok: false,
+        text: `❌ Lỗi Import Excel: ${err?.message || err}`,
+      });
+    } finally {
+      setIsImportingMau09Excel(false);
+      e.target.value = '';
+    }
+  };
+
+  // Xuất XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) hàng loạt tách riêng từng file "<Tên bệnh nhân>_09.xml" (1 HS -> .xml, >1 HS -> .zip)
+  const handleExportMau09XmlBatch = async (exportAll = false) => {
+    const targetList = exportAll
+      ? mau09Records
+      : selectedMau09Ids.size > 0
+      ? mau09Records.filter(r => selectedMau09Ids.has(r.id))
+      : mau09Records;
     if (targetList.length === 0) {
       setMau09StatusMsg({ ok: false, text: 'Chưa có hồ sơ Mẫu 09/BH nào để xuất XML!' });
       return;
     }
 
+    const usedNames = new Set<string>();
     const unsignedCount = targetList.filter(r => !r.isSigned || !r.signedXml).length;
     if (targetList.length === 1) {
-      handleDownloadMau09XmlFile(targetList[0]);
+      const rec = targetList[0];
+      const xml = rec.isSigned && rec.signedXml ? rec.signedXml : buildMau09BhXml(rec);
+      const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
+      const fileName = formatMau09PatientFileName(rec, usedNames);
+      triggerDownloadBlob(blob, fileName);
     } else {
       setIsExportingZip(true);
       try {
-        const entries = targetList.map((rec, idx) => {
+        const entries = targetList.map(rec => {
           const xml = rec.isSigned && rec.signedXml ? rec.signedXml : buildMau09BhXml(rec);
-          const safeLk = (rec.ttXml1.MA_LK || `HS_${idx + 1}`).replace(/[^a-zA-Z0-9._-]/g, '_');
           return {
-            name: `MAU_09BH_${safeLk}${rec.isSigned ? '_DaKySo' : '_ChuaKy'}.xml`,
+            name: formatMau09PatientFileName(rec, usedNames),
             content: xml,
           };
         });
         const zipBlob = await createZipBlob(entries);
-        triggerDownloadBlob(zipBlob, `MAU_09BH_${targetList.length}HS.zip`);
+        triggerDownloadBlob(zipBlob, `XML_09BH_${targetList.length}HS.zip`);
       } catch (err: any) {
         setMau09StatusMsg({ ok: false, text: `Lỗi đóng gói ZIP Mẫu 09/BH: ${err?.message || err}` });
         return;
@@ -687,8 +806,8 @@ export default function Xml3176Module() {
       ok: unsignedCount === 0,
       text:
         unsignedCount === 0
-          ? `✅ Đã xuất ${targetList.length} file XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) đã ký số, sẵn sàng nộp lên Cổng BHXH.`
-          : `⚠️ Đã xuất ${targetList.length} file XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>), trong đó có ${unsignedCount} hồ sơ CHƯA KÝ SỐ — hãy bấm "Ký số 09/BH" trước khi nộp lên Cổng BHXH.`,
+          ? `✅ Đã xuất ${targetList.length.toLocaleString()} file XML Mẫu 09/BH tách riêng (<Tên bệnh nhân>_09.xml) đã ký số, sẵn sàng nộp lên Cổng BHXH.`
+          : `⚠️ Đã xuất ${targetList.length.toLocaleString()} file XML Mẫu 09/BH tách riêng (<Tên bệnh nhân>_09.xml), trong đó có ${unsignedCount.toLocaleString()} hồ sơ CHƯA KÝ SỐ — hãy bấm "Ký số 09/BH" trước khi nộp lên Cổng BHXH.`,
     });
   };
 
@@ -1075,10 +1194,60 @@ export default function Xml3176Module() {
     });
   }, [doc, searchTerm, selectedHosoFilter, errorSeverityFilter, errorCategoryFilter]);
 
+  const filteredMau09Records = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return mau09Records.filter(rec => {
+      if (selectedHosoFilter !== 'ALL' && String(rec.hosoIndex) !== selectedHosoFilter) {
+        return false;
+      }
+      if (!q) return true;
+      if (
+        (rec.ttXml1.MA_LK || '').toLowerCase().includes(q) ||
+        (rec.ttXml1.HO_TEN || '').toLowerCase().includes(q) ||
+        (rec.ttXml1.MA_BN || '').toLowerCase().includes(q) ||
+        (rec.ttXml1.MA_THE || '').toLowerCase().includes(q)
+      ) {
+        return true;
+      }
+      if (
+        rec.dsXml1Dc.some(
+          x =>
+            (x.TRUONG_TT_GOC || '').toLowerCase().includes(q) ||
+            (x.TT_DIEUCHINH || '').toLowerCase().includes(q) ||
+            (x.LYDO_DIEUCHINH || '').toLowerCase().includes(q)
+        )
+      ) {
+        return true;
+      }
+      if (
+        rec.dscpDc.some(
+          x =>
+            (x.TRUONG_TT_GOC || '').toLowerCase().includes(q) ||
+            (x.TT_DIEUCHINH || '').toLowerCase().includes(q) ||
+            (x.LYDO_DIEUCHINH || '').toLowerCase().includes(q)
+        )
+      ) {
+        return true;
+      }
+      return false;
+    });
+  }, [mau09Records, searchTerm, selectedHosoFilter]);
+
   const totalPages = Math.max(
     1,
-    Math.ceil((activeTab === 'ERRORS' ? filteredErrors.length : currentTableRows.length) / pageSize)
+    Math.ceil(
+      (activeTab === 'ERRORS'
+        ? filteredErrors.length
+        : activeTab === 'MAU09BH'
+        ? filteredMau09Records.length
+        : currentTableRows.length) / pageSize
+    )
   );
+
+  const pagedMau09Records = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredMau09Records.slice(start, start + pageSize);
+  }, [filteredMau09Records, currentPage, pageSize]);
 
   const pagedRows = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
@@ -3085,12 +3254,23 @@ export default function Xml3176Module() {
                     <button
                       type="button"
                       disabled={isSigningMau09 || isExportingZip || mau09Records.length === 0}
-                      onClick={handleExportMau09XmlBatch}
+                      onClick={() => handleExportMau09XmlBatch(false)}
                       className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
-                      title="Xuất đúng file XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) để nộp Cổng BHXH (KHÔNG dùng nút Xuất Đã Ký XML 3176 ở thanh trên)"
+                      title="Xuất file XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) tách riêng <Tên bệnh nhân>_09.xml cho các hồ sơ đã chọn"
                     >
                       <Download className="w-3.5 h-3.5" />
                       Xuất XML 09/BH ({selectedMau09Ids.size > 0 ? selectedMau09Ids.size : mau09Records.length})
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSigningMau09 || isExportingZip || mau09Records.length === 0}
+                      onClick={() => handleExportMau09XmlBatch(true)}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
+                      title="Xuất TẤT CẢ hồ sơ Mẫu 09/BH thành từng file riêng <Tên bệnh nhân>_09.xml (nén vào 1 file .zip)"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Xuất tất cả XML 09/BH ({mau09Records.length})
                     </button>
 
                     <button
@@ -3103,8 +3283,103 @@ export default function Xml3176Module() {
                       <Upload className="w-3.5 h-3.5" />
                       Ký &amp; Gửi Cổng 09/BH ({selectedMau09Ids.size})
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!confirm(`Xóa toàn bộ ${mau09Records.length} hồ sơ Mẫu 09/BH đang có?`))
+                          return;
+                        setMau09Records([]);
+                        setSelectedMau09Ids(new Set());
+                        setCurrentPage(1);
+                      }}
+                      className="px-2 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                      title="Xóa hết danh sách Mẫu 09/BH hiện tại"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Xóa hết
+                    </button>
                   </div>
                 )}
+              </div>
+
+              {/* Thanh Xuất / Import Excel hàng loạt (XML1 / XML2 / XML3 -> Tự tạo Mẫu 09/BH) */}
+              <div className="shrink-0 px-3 py-1.5 bg-amber-50/80 border-b border-amber-200 flex flex-wrap items-center gap-1.5">
+                <input
+                  ref={mau09BulkExcelInputRef}
+                  type="file"
+                  multiple
+                  accept=".xlsx,.xls"
+                  className="hidden"
+                  onChange={handleImportMau09BulkExcel}
+                />
+                <span className="text-[11px] font-extrabold text-amber-900 flex items-center gap-1 mr-1">
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-amber-700" />
+                  Sửa hàng loạt bằng Excel (2.000+ HS):
+                </span>
+
+                <button
+                  type="button"
+                  disabled={!doc}
+                  onClick={() => handleExportMau09BulkExcel(['XML1'])}
+                  className="px-2 py-1 rounded-md bg-white hover:bg-amber-100 disabled:opacity-50 text-slate-800 border border-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  title="Xuất riêng sheet XML1 (định dạng Text giữ số 0 đầu) để sửa hàng loạt ngoài Excel"
+                >
+                  <Download className="w-3 h-3" />
+                  Xuất Excel XML1
+                </button>
+                <button
+                  type="button"
+                  disabled={!doc}
+                  onClick={() => handleExportMau09BulkExcel(['XML2'])}
+                  className="px-2 py-1 rounded-md bg-white hover:bg-amber-100 disabled:opacity-50 text-slate-800 border border-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  title="Xuất riêng sheet XML2 (Thuốc) để sửa hàng loạt ngoài Excel"
+                >
+                  <Download className="w-3 h-3" />
+                  Xuất Excel XML2
+                </button>
+                <button
+                  type="button"
+                  disabled={!doc}
+                  onClick={() => handleExportMau09BulkExcel(['XML3'])}
+                  className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
+                  title="Xuất riêng sheet XML3 (DVKT/VTYT - giữ nguyên MA_LK, STT, Text) để sửa hàng loạt ngoài Excel"
+                >
+                  <Download className="w-3 h-3" />
+                  Xuất Excel XML3
+                </button>
+                <button
+                  type="button"
+                  disabled={!doc}
+                  onClick={() => handleExportMau09BulkExcel(['XML1', 'XML2', 'XML3'])}
+                  className="px-2 py-1 rounded-md bg-white hover:bg-amber-100 disabled:opacity-50 text-amber-900 border border-amber-400 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  title="Xuất gộp cả 3 sheet XML1 + XML2 + XML3 trong 1 file Excel"
+                >
+                  <Download className="w-3 h-3" />
+                  Xuất XML1+2+3
+                </button>
+
+                <span className="text-amber-300 mx-0.5">|</span>
+
+                <input
+                  type="text"
+                  value={mau09BulkDefaultReason}
+                  onChange={e => setMau09BulkDefaultReason(e.target.value)}
+                  placeholder="Lý do ĐC mặc định (VD: Cập nhật mã máy)"
+                  className="px-2 py-1 rounded-md border border-amber-300 bg-white text-[11px] text-slate-800 w-56 outline-none focus:ring-1 focus:ring-amber-500"
+                  title="Nếu trong Excel bạn bỏ trống cột LYDO_DIEUCHINH, phần mềm sẽ dùng lý do này khi Import"
+                />
+
+                <button
+                  type="button"
+                  disabled={!doc || isImportingMau09Excel}
+                  onClick={() => mau09BulkExcelInputRef.current?.click()}
+                  className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
+                  title="Chọn 1 hoặc nhiều file Excel đã sửa (XML1/XML2/XML3) để tự so sánh và tạo hàng loạt hồ sơ Mẫu 09/BH"
+                >
+                  <Upload className="w-3 h-3" />
+                  {isImportingMau09Excel ? 'Đang Import...' : 'Import Excel → Tạo 09/BH'}
+                </button>
               </div>
 
               {mau09StatusMsg && (
@@ -3155,12 +3430,12 @@ export default function Xml3176Module() {
                           <input
                             type="checkbox"
                             checked={
-                              mau09Records.length > 0 &&
-                              mau09Records.every(r => selectedMau09Ids.has(r.id))
+                              filteredMau09Records.length > 0 &&
+                              filteredMau09Records.every(r => selectedMau09Ids.has(r.id))
                             }
                             onChange={e => {
                               if (e.target.checked) {
-                                setSelectedMau09Ids(new Set(mau09Records.map(r => r.id)));
+                                setSelectedMau09Ids(new Set(filteredMau09Records.map(r => r.id)));
                               } else {
                                 setSelectedMau09Ids(new Set());
                               }
@@ -3184,15 +3459,17 @@ export default function Xml3176Module() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {mau09Records.map((rec, idx) => {
+                      {pagedMau09Records.map((rec, idx) => {
                         const isChecked = selectedMau09Ids.has(rec.id);
-                        const compiled = compileMau09Adjustments(
-                          rec.xml1FieldsDraft,
-                          rec.costRowsDraft
-                        );
+                        const hasDirectDc =
+                          rec.dsXml1Dc.length > 0 || rec.dscpDc.length > 0;
+                        const compiled = hasDirectDc
+                          ? null
+                          : compileMau09Adjustments(rec.xml1FieldsDraft, rec.costRowsDraft);
                         const dsXml1 =
-                          rec.dsXml1Dc.length > 0 ? rec.dsXml1Dc : compiled.dsXml1Dc;
-                        const dscp = rec.dscpDc.length > 0 ? rec.dscpDc : compiled.dscpDc;
+                          rec.dsXml1Dc.length > 0 ? rec.dsXml1Dc : compiled?.dsXml1Dc || [];
+                        const dscp = rec.dscpDc.length > 0 ? rec.dscpDc : compiled?.dscpDc || [];
+                        const displayStt = (currentPage - 1) * pageSize + idx + 1;
 
                         return (
                           <tr
@@ -3217,7 +3494,7 @@ export default function Xml3176Module() {
                               />
                             </td>
                             <td className="border-r border-slate-200 px-2 py-2 text-center font-mono text-slate-600">
-                              {idx + 1}
+                              {displayStt}
                             </td>
                             <td className="border-r border-slate-200 px-2 py-2 text-center space-y-1">
                               <div>
@@ -3258,7 +3535,11 @@ export default function Xml3176Module() {
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setMau09ModalDrafts([JSON.parse(JSON.stringify(rec))])
+                                    setMau09ModalDrafts([
+                                      doc
+                                        ? hydrateMau09RecordForEdit(doc, rec)
+                                        : JSON.parse(JSON.stringify(rec)),
+                                    ])
                                   }
                                   className="px-2 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-[10.5px] flex items-center gap-0.5 cursor-pointer"
                                   title="Mở lại cửa sổ Tạo Mẫu 09/BH để sửa chi tiết hồ sơ này"
@@ -3367,7 +3648,7 @@ export default function Xml3176Module() {
                                 </span>
                               ) : (
                                 <>
-                                  {dsXml1.map((x1, i) => (
+                                  {dsXml1.slice(0, 6).map((x1, i) => (
                                     <div key={`x1_${i}`} className="text-slate-800">
                                       <span className="font-bold text-indigo-700">[XML1]</span>{' '}
                                       <code className="font-mono font-bold">{x1.TRUONG_TT_GOC}</code>:{' '}
@@ -3376,7 +3657,12 @@ export default function Xml3176Module() {
                                       <span className="text-slate-500">({x1.LYDO_DIEUCHINH})</span>
                                     </div>
                                   ))}
-                                  {dscp.map((cp, i) => (
+                                  {dsXml1.length > 6 && (
+                                    <div className="text-[10.5px] font-bold text-indigo-600 italic">
+                                      + {dsXml1.length - 6} chỉ tiêu XML1 khác...
+                                    </div>
+                                  )}
+                                  {dscp.slice(0, 6).map((cp, i) => (
                                     <div key={`cp_${i}`} className="text-slate-800">
                                       <span className="font-bold text-amber-700">
                                         [XML{cp.SOBANG_XML} #{cp.STT_XML}]
@@ -3396,6 +3682,11 @@ export default function Xml3176Module() {
                                       <span className="text-slate-500">({cp.LYDO_DIEUCHINH})</span>
                                     </div>
                                   ))}
+                                  {dscp.length > 6 && (
+                                    <div className="text-[10.5px] font-bold text-amber-700 italic">
+                                      + {dscp.length - 6} dòng điều chỉnh chi phí khác...
+                                    </div>
+                                  )}
                                 </>
                               )}
                             </td>
@@ -4375,8 +4666,19 @@ export default function Xml3176Module() {
             <div className="flex flex-wrap items-center gap-2 font-medium">
               <span>
                 Trang <b className="text-blue-700">{currentPage}</b> / <b>{totalPages}</b> (Tổng số:{' '}
-                <b>{(activeTab === 'ERRORS' ? filteredErrors.length : currentTableRows.length).toLocaleString()}</b> dòng • Đã tích chọn:{' '}
-                <b className="text-blue-700">{selectedHosoIndices.size}</b> hồ sơ)
+                <b>
+                  {(activeTab === 'ERRORS'
+                    ? filteredErrors.length
+                    : activeTab === 'MAU09BH'
+                    ? filteredMau09Records.length
+                    : currentTableRows.length
+                  ).toLocaleString()}
+                </b>{' '}
+                {activeTab === 'MAU09BH' ? 'hồ sơ 09/BH' : 'dòng'} • Đã tích chọn:{' '}
+                <b className="text-blue-700">
+                  {activeTab === 'MAU09BH' ? selectedMau09Ids.size : selectedHosoIndices.size}
+                </b>{' '}
+                hồ sơ)
               </span>
 
               <div className="flex items-center gap-1">
