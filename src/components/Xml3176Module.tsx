@@ -3440,7 +3440,7 @@ export default function Xml3176Module() {
                   type="text"
                   value={mau09NguoiLapBieu}
                   onChange={e => handleChangeMau09NguoiLap(e.target.value)}
-                  placeholder="Người lập biểu (VD: Lê Thị Hoàng)"
+                  placeholder="Người lập biểu (VD: Nguyễn Văn A)"
                   className="px-2 py-1 rounded-md border border-amber-300 bg-white text-[11px] text-slate-800 w-44 outline-none focus:ring-1 focus:ring-amber-500"
                   title="Ghi trực tiếp vào thẻ <NGUOILAPBIEU> trong XML 09/BH và hiển thị dưới mục Người lập biểu trên PDF"
                 />
@@ -3449,7 +3449,7 @@ export default function Xml3176Module() {
                   type="text"
                   value={mau09ThuTruongDv}
                   onChange={e => handleChangeMau09ThuTruong(e.target.value)}
-                  placeholder="Thủ trưởng ĐV (VD: Trần Quang Đạt)"
+                  placeholder="Thủ trưởng ĐV (VD: Nguyễn Văn B)"
                   className="px-2 py-1 rounded-md border border-amber-300 bg-white text-[11px] text-slate-800 w-44 outline-none focus:ring-1 focus:ring-amber-500"
                   title="Ghi trực tiếp vào thẻ <THUTRUONG_DV> trong XML 09/BH và hiển thị dưới mục Thủ trưởng đơn vị trên PDF"
                 />
