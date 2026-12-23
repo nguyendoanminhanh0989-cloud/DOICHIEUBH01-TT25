@@ -56,6 +56,7 @@ export interface Mau09BulkImportStats {
   xml3Changes: number;
   withdrawCount: number;
   normalizedSttCount: number;
+  reasonRowsFromExcel: number;
   warnings: string[];
 }
 
@@ -70,12 +71,89 @@ const COMMON_META_COLS = new Set([
   'LYDO_DIEUCHINH',
   'LYDO_TUCHOI',
   'TRANGTHAI_09',
+  'TRANG_THAI_KY_SO',
   'XML1_ID',
   'ID_CP',
   'TUCHOI',
   'HOSO_INDEX',
   'STT_DONG',
 ]);
+
+/**
+ * Chuẩn hóa tiêu đề cột Excel (bỏ BOM/NBSP/dấu tiếng Việt, đổi ký tự đặc biệt thành '_')
+ * VD: "Lý do điều chỉnh" -> "LY_DO_DIEU_CHINH", "Từ chối" -> "TU_CHOI"
+ */
+function normalizeExcelHeaderKey(raw: string): string {
+  return String(raw || '')
+    .replace(/[\uFEFF\u00A0]/g, ' ')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'D')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+const HEADER_ALIAS_MAP: Record<string, string> = {
+  // Lý do điều chỉnh
+  LYDO_DIEUCHINH: 'LYDO_DIEUCHINH',
+  LY_DO_DIEU_CHINH: 'LYDO_DIEUCHINH',
+  LYDODIEUCHINH: 'LYDO_DIEUCHINH',
+  LYDO_DC: 'LYDO_DIEUCHINH',
+  LY_DO_DC: 'LYDO_DIEUCHINH',
+  LYDODC: 'LYDO_DIEUCHINH',
+  LYDO: 'LYDO_DIEUCHINH',
+  LY_DO: 'LYDO_DIEUCHINH',
+  LY_DO_SUA: 'LYDO_DIEUCHINH',
+  LYDO_SUA: 'LYDO_DIEUCHINH',
+  LY_DO_CHINH_SUA: 'LYDO_DIEUCHINH',
+  GHI_CHU_DIEU_CHINH: 'LYDO_DIEUCHINH',
+  // Lý do từ chối
+  LYDO_TUCHOI: 'LYDO_TUCHOI',
+  LY_DO_TU_CHOI: 'LYDO_TUCHOI',
+  LYDOTUCHOI: 'LYDO_TUCHOI',
+  // Trạng thái 09/BH
+  TRANGTHAI_09: 'TRANGTHAI_09',
+  TRANG_THAI_09: 'TRANGTHAI_09',
+  TRANGTHAI09: 'TRANGTHAI_09',
+  TRANG_THAI: 'TRANGTHAI_09',
+  TRANGTHAI: 'TRANGTHAI_09',
+  LOAI_YEU_CAU: 'TRANGTHAI_09',
+  // Khóa & định danh
+  MA_LK: 'MA_LK',
+  MALK: 'MA_LK',
+  MA_LIEN_KET: 'MA_LK',
+  MA_LIEN_KET_MA_LK: 'MA_LK',
+  STT: 'STT',
+  STT_XML: 'STT',
+  STT_TRONG_BANG_XML: 'STT',
+  HO_TEN: 'HO_TEN',
+  HO_VA_TEN: 'HO_TEN',
+  TEN_BENH_NHAN: 'HO_TEN',
+  TEN_BN: 'HO_TEN',
+  XML1_ID: 'XML1_ID',
+  XML1ID: 'XML1_ID',
+  ID_CP: 'ID_CP',
+  IDCP: 'ID_CP',
+  ID_CHI_PHI: 'ID_CP',
+  ID_CHIPHI: 'ID_CP',
+  TUCHOI: 'TUCHOI',
+  TU_CHOI: 'TUCHOI',
+  TRANG_THAI_KY_SO: 'TRANG_THAI_KY_SO',
+};
+
+function resolveCanonicalHeader(rawHeader: string): string {
+  const raw = String(rawHeader || '').replace(/[\uFEFF\u00A0]/g, ' ').trim();
+  if (!raw) return '';
+  const parenMatch = raw.match(/\(([A-Za-z0-9_]+)\)/);
+  if (parenMatch) {
+    const code = normalizeExcelHeaderKey(parenMatch[1]);
+    if (HEADER_ALIAS_MAP[code]) return HEADER_ALIAS_MAP[code];
+  }
+  const norm = normalizeExcelHeaderKey(raw);
+  return HEADER_ALIAS_MAP[norm] || norm;
+}
 
 const NUMERIC_DIFF_FIELDS = new Set([
   'SO_LUONG',
@@ -291,7 +369,8 @@ export function buildMau09EditExcelWorkbook(
               ? String(f.HO_TEN ?? '')
               : String(r.hoTen || hoTenByHosoIndex.get(r.hosoIndex) || '');
         } else if (col === 'STT' && tableId !== 'XML1') {
-          line[c] = String(f.STT ?? seq);
+          // Luôn đánh số STT riêng 1..N cho từng hồ sơ bệnh nhân trong file Excel xuất ra
+          line[c] = String(seq);
         } else if (col === 'LYDO_DIEUCHINH' || col === 'TRANGTHAI_09' || col === 'TUCHOI') {
           line[c] = '';
         } else if (col === 'XML1_ID') {
@@ -445,6 +524,7 @@ export function importEditedExcelBuffersToMau09Records(
     xml3Changes: 0,
     withdrawCount: 0,
     normalizedSttCount: 0,
+    reasonRowsFromExcel: 0,
     warnings: [],
   };
 
@@ -545,7 +625,21 @@ export function importEditedExcelBuffersToMau09Records(
       });
       if (aoa.length < 2) continue;
 
-      const rawHeaders = (aoa[0] || []).map(h => cellToXmlString(h).toUpperCase());
+      // Tự tìm dòng tiêu đề trong 5 dòng đầu (phòng trường hợp người dùng có dòng tiêu đề phụ phía trên)
+      let headerRowIdx = 0;
+      let rawHeaders: string[] = (aoa[0] || []).map(h => resolveCanonicalHeader(cellToXmlString(h)));
+      const scanLimit = Math.min(5, aoa.length);
+      for (let hr = 0; hr < scanLimit; hr++) {
+        const candidateHeaders = (aoa[hr] || []).map(h =>
+          resolveCanonicalHeader(cellToXmlString(h))
+        );
+        if (candidateHeaders.includes('MA_LK')) {
+          headerRowIdx = hr;
+          rawHeaders = candidateHeaders;
+          break;
+        }
+      }
+
       const tableId = detectTableIdFromSheet(sheetName, rawHeaders);
       if (!tableId) {
         if (!IGNORED_SHEET_NAMES.has(sheetName.trim().toLowerCase())) {
@@ -556,27 +650,37 @@ export function importEditedExcelBuffersToMau09Records(
         continue;
       }
 
-      const headerIdx = new Map<string, number>();
+      const headerIndicesByKey = new Map<string, number[]>();
       rawHeaders.forEach((h, i) => {
-        if (h && !headerIdx.has(h)) headerIdx.set(h, i);
+        if (!h) return;
+        const arr = headerIndicesByKey.get(h);
+        if (arr) arr.push(i);
+        else headerIndicesByKey.set(h, [i]);
       });
 
-      const maLkCol = headerIdx.get('MA_LK');
-      if (maLkCol === undefined) {
+      const maLkCols = headerIndicesByKey.get('MA_LK');
+      if (!maLkCols || maLkCols.length === 0) {
         stats.warnings.push(
           `Sheet "${sheetName}" (${tableId}) trong "${file.name}" thiếu cột khóa MA_LK — đã bỏ qua.`
         );
         continue;
       }
+      const maLkCol = maLkCols[0];
 
       importedTables.add(tableId);
       stats.sheetsProcessed.push(`${file.name} › ${sheetName} (${tableId})`);
       const knownFields = KNOWN_FIELDS_BY_TABLE[tableId];
 
+      // Trả về giá trị không rỗng đầu tiên nếu sheet có nhiều cột trùng alias (VD: cả LYDO_DIEUCHINH và "Lý do điều chỉnh")
       const getVal = (row: unknown[], col: string): string => {
-        const idx = headerIdx.get(col);
-        if (idx === undefined || idx >= row.length) return '';
-        return cellToXmlString(row[idx]);
+        const idxs = headerIndicesByKey.get(col);
+        if (!idxs) return '';
+        for (const idx of idxs) {
+          if (idx >= row.length) continue;
+          const v = cellToXmlString(row[idx]);
+          if (v !== '') return v;
+        }
+        return '';
       };
 
       const diffableCols: Array<{ col: string; idx: number }> = [];
@@ -589,14 +693,14 @@ export function importEditedExcelBuffersToMau09Records(
         diffableCols.push({ col, idx: i });
       }
 
-      for (let rIdx = 1; rIdx < aoa.length; rIdx++) {
+      for (let rIdx = headerRowIdx + 1; rIdx < aoa.length; rIdx++) {
         const row = aoa[rIdx];
         if (!row || row.length === 0) continue;
         const maLk = cellToXmlString(row[maLkCol]);
         if (!maLk) continue;
         stats.scannedRows++;
 
-        const rowReason = getVal(row, 'LYDO_DIEUCHINH');
+        const rowReason = getVal(row, 'LYDO_DIEUCHINH') || getVal(row, 'LYDO_TUCHOI');
         const rowTrangThai = getVal(row, 'TRANGTHAI_09');
 
         if (tableId === 'XML1') {
@@ -623,6 +727,7 @@ export function importEditedExcelBuffersToMau09Records(
           }
 
           let list = xml1DcByHoso.get(hIdx);
+          let xml1RowHadChange = false;
           for (const { col, idx } of diffableCols) {
             const hasField = Object.prototype.hasOwnProperty.call(origRow.fields, col);
             if (!hasField && !knownFields.has(col)) continue;
@@ -642,17 +747,20 @@ export function importEditedExcelBuffersToMau09Records(
               TT_DIEUCHINH: excelVal,
               LYDO_DIEUCHINH: rowReason || defaultReason || `Điều chỉnh chỉ tiêu ${col}`,
             });
+            xml1RowHadChange = true;
             touchedHosoSet.add(hIdx);
             stats.xml1Changes++;
           }
+          if (xml1RowHadChange && rowReason) stats.reasonRowsFromExcel++;
           continue;
         }
 
         // XML2 / XML3
         const stt = getVal(row, 'STT');
         const idxBundle = costIndices[tableId];
+        // Ưu tiên khớp theo STT tuần tự 1..N riêng từng bệnh nhân, sau đó dự phòng STT gốc trong file XML lô cũ
         let origRow = stt
-          ? idxBundle.primary.get(`${maLk}|${stt}`) || idxBundle.primaryBySeq.get(`${maLk}|${stt}`)
+          ? idxBundle.primaryBySeq.get(`${maLk}|${stt}`) || idxBundle.primary.get(`${maLk}|${stt}`)
           : undefined;
         if (!origRow) {
           const code =
@@ -726,6 +834,7 @@ export function importEditedExcelBuffersToMau09Records(
             LYDO_DIEUCHINH: effectiveReason,
           });
           if (sttMeta.wasNormalized) stats.normalizedSttCount++;
+          if (rowReason) stats.reasonRowsFromExcel++;
           touchedHosoSet.add(hIdx);
           stats.withdrawCount++;
           continue;
@@ -787,6 +896,7 @@ export function importEditedExcelBuffersToMau09Records(
           if (tableId === 'XML2') stats.xml2Changes++;
           else stats.xml3Changes++;
         }
+        if (rowReason) stats.reasonRowsFromExcel++;
         touchedHosoSet.add(hIdx);
       }
     }

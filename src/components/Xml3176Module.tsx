@@ -1007,12 +1007,16 @@ export default function Xml3176Module() {
           s.normalizedSttCount > 0
             ? ` • Đã chuẩn hóa STT_XML về 1..N/BN cho ${s.normalizedSttCount.toLocaleString()} dòng`
             : '';
+        const reasonNote =
+          s.reasonRowsFromExcel > 0
+            ? ` • Đọc lý do từ Excel: ${s.reasonRowsFromExcel.toLocaleString()} dòng`
+            : '';
         const unmatchedNote =
           s.unmatchedRows > 0 ? ` • Không khớp khóa: ${s.unmatchedRows.toLocaleString()} dòng` : '';
         const warnNote = s.warnings.length > 0 ? ` • Cảnh báo: ${s.warnings.join(' | ')}` : '';
         setMau09StatusMsg({
           ok: true,
-          text: `🎉 Đã quét ${s.scannedRows.toLocaleString()} dòng (khớp ${s.matchedRows.toLocaleString()}${unmatchedNote}) → Tự động tạo/cập nhật ${s.adjustedHosoCount.toLocaleString()} hồ sơ Mẫu 09/BH (${parts.join(', ')})${sttNote}. Bấm "Xuất tất cả XML 09/BH" để tải từng file <Tên bệnh nhân>_<ngày ra viện>_bh09.xml!${warnNote}`,
+          text: `🎉 Đã quét ${s.scannedRows.toLocaleString()} dòng (khớp ${s.matchedRows.toLocaleString()}${unmatchedNote}) → Tự động tạo/cập nhật ${s.adjustedHosoCount.toLocaleString()} hồ sơ Mẫu 09/BH (${parts.join(', ')})${reasonNote}${sttNote}. Bấm "Xuất tất cả XML 09/BH" để tải từng file <Tên bệnh nhân>_<ngày ra viện>_bh09.xml!${warnNote}`,
         });
       }
     } catch (err: any) {

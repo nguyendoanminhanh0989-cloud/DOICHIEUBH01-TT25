@@ -77,9 +77,9 @@ export interface Mau09ChiPhiItem {
 }
 
 /**
- * Chuẩn hóa STT_XML về 1..N trong phạm vi từng hồ sơ bệnh nhân khi file XML lô từ HIS đánh số STT cộng dồn
- * qua nhiều bệnh nhân (VD: BN thứ 2 có STT bắt đầu từ 588, 589, 590 thay vì 1, 2, 3).
- * Cổng BHXH đối chiếu dòng chi phí bằng MA_LK + SOBANG_XML + STT_XML (bắt đầu từ 1 cho mỗi BN).
+ * Chuẩn hóa STT_XML luôn về 1..N tính riêng cho từng hồ sơ bệnh nhân (từng bộ XML2/XML3 của BN).
+ * Không giữ số STT cộng dồn toàn file XML lô hoặc số bị nhảy cóc (VD: 1, 205, 207 -> 1, 2, 3),
+ * vì Cổng BHXH đối chiếu dòng chi phí bằng MA_LK + SOBANG_XML + STT_XML (1..N riêng từng hồ sơ).
  */
 export function resolvePerPatientSttXml(
   rowsInHoso: Array<{ fields?: Record<string, string> }>,
@@ -93,12 +93,8 @@ export function resolvePerPatientSttXml(
 } {
   const seqSttXml = String(rowIdxInHoso + 1);
   const rawSttXml = String(rowsInHoso[rowIdxInHoso]?.fields?.STT || '').trim() || seqSttXml;
-  const firstRaw = String(rowsInHoso[0]?.fields?.STT || '').trim();
-  const firstNum = Number(firstRaw);
-  const isBatchCumulative =
-    firstRaw !== '' && (!Number.isFinite(firstNum) || firstNum !== 1);
 
-  if (normalizeSttPerPatient && isBatchCumulative) {
+  if (normalizeSttPerPatient) {
     return {
       sttXml: seqSttXml,
       rawSttXml,
