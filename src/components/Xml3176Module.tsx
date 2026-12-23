@@ -2250,14 +2250,21 @@ export default function Xml3176Module() {
       const rows = (doc.tables[meta.id] || []).filter(r => !filterSet || filterSet.has(r.hosoIndex));
       if (rows.length === 0) continue;
       const exportCols = getDisplayColumnsForStandard(doc, meta.id, exportStandard);
+      const perPatientSeq = new Map<string, number>();
       const sheetRows = rows.map(r => {
         const obj: Record<string, string> = {};
         if (meta.id === 'XML1') {
           const st = doc.hosoSignStates[r.hosoIndex];
           obj['TRANG_THAI_KY_SO'] = st?.isSigned && !st.isModified ? 'Đã ký số' : 'Chưa ký số';
         }
+        const patientKey = (r.fields.MA_LK || String(r.hosoIndex)).trim();
+        const patientSeq = (perPatientSeq.get(patientKey) || 0) + 1;
+        perPatientSeq.set(patientKey, patientSeq);
         for (const k of exportCols) {
           let val = r.fields[k] ?? '';
+          if ((meta.id === 'XML2' || meta.id === 'XML3') && k === 'STT') {
+            val = String(patientSeq);
+          }
           if (meta.id === 'XML1' && !r.editedFields?.includes(k)) {
             if (exportStandard === '3556' && (k === 'T_THUOC' || k === 'T_VTYT' || k === 'MAHUYEN_CU_TRU')) {
               val = '';

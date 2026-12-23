@@ -77,6 +77,7 @@ const COMMON_META_COLS = new Set([
   'TUCHOI',
   'HOSO_INDEX',
   'STT_DONG',
+  'STT_GOC_XML',
 ]);
 
 /**
@@ -342,21 +343,25 @@ export function buildMau09EditExcelWorkbook(
             'MA_LK',
             'HO_TEN',
             'STT',
+            'STT_GOC_XML',
             'NGAY_YL',
             'LYDO_DIEUCHINH',
             'TRANGTHAI_09',
             'ID_CP',
             'TUCHOI',
-            ...xmlCols.filter(c => c !== 'MA_LK' && c !== 'STT' && c !== 'NGAY_YL'),
+            ...xmlCols.filter(
+              c => c !== 'MA_LK' && c !== 'STT' && c !== 'STT_GOC_XML' && c !== 'NGAY_YL'
+            ),
           ];
 
     const aoa: string[][] = [headers];
-    const perHosoSeq = new Map<number, number>();
+    const perPatientSeq = new Map<string, number>();
 
     for (const r of rows) {
       const f = r.fields || {};
-      const seq = (perHosoSeq.get(r.hosoIndex) || 0) + 1;
-      perHosoSeq.set(r.hosoIndex, seq);
+      const patientKey = (f.MA_LK || String(r.hosoIndex)).trim();
+      const seq = (perPatientSeq.get(patientKey) || 0) + 1;
+      perPatientSeq.set(patientKey, seq);
 
       const line: string[] = new Array(headers.length);
       for (let c = 0; c < headers.length; c++) {
@@ -369,8 +374,11 @@ export function buildMau09EditExcelWorkbook(
               ? String(f.HO_TEN ?? '')
               : String(r.hoTen || hoTenByHosoIndex.get(r.hosoIndex) || '');
         } else if (col === 'STT' && tableId !== 'XML1') {
-          // Luôn đánh số STT riêng 1..N cho từng hồ sơ bệnh nhân trong file Excel xuất ra
+          // Luôn reset số STT riêng 1..N cho từng MA_LK (từng hồ sơ bệnh nhân) trong file Excel xuất ra
           line[c] = String(seq);
+        } else if (col === 'STT_GOC_XML' && tableId !== 'XML1') {
+          // Cột tham khảo chỉ đọc: hiển thị STT gốc trong file XML lô để dễ đối chiếu
+          line[c] = String(f.STT ?? '');
         } else if (col === 'LYDO_DIEUCHINH' || col === 'TRANGTHAI_09' || col === 'TUCHOI') {
           line[c] = '';
         } else if (col === 'XML1_ID') {
@@ -550,22 +558,28 @@ export function importEditedExcelBuffersToMau09Records(
       { sttXml: string; rawSttXml: string; seqSttXml: string; wasNormalized: boolean }
     >();
 
-    // Gom theo từng hosoIndex để nhận diện STT cộng dồn toàn lô (VD: 588, 589, 590 -> 1, 2, 3)
-    const groupedByHoso = new Map<number, Xml3176Row[]>();
+    // Gom theo từng MA_LK (dự phòng hosoIndex nếu thiếu MA_LK) để luôn đánh STT_XML 1..N riêng từng hồ sơ
+    const groupedByPatient = new Map<string, Xml3176Row[]>();
     for (const r of doc.tables[tableId] || []) {
-      const list = groupedByHoso.get(r.hosoIndex);
+      const f = r.fields || {};
+      const patientKey = (
+        f.MA_LK ||
+        xml1ByHosoIndex.get(r.hosoIndex)?.fields.MA_LK ||
+        String(r.hosoIndex)
+      ).trim();
+      const list = groupedByPatient.get(patientKey);
       if (list) list.push(r);
-      else groupedByHoso.set(r.hosoIndex, [r]);
+      else groupedByPatient.set(patientKey, [r]);
     }
 
-    for (const [hosoIndex, rowsInHoso] of groupedByHoso.entries()) {
-      for (let i = 0; i < rowsInHoso.length; i++) {
-        const r = rowsInHoso[i];
+    for (const [patientKey, rowsInPatient] of groupedByPatient.entries()) {
+      for (let i = 0; i < rowsInPatient.length; i++) {
+        const r = rowsInPatient[i];
         const f = r.fields || {};
-        const meta = resolvePerPatientSttXml(rowsInHoso, i, normalizeSttPerPatient);
+        const meta = resolvePerPatientSttXml(rowsInPatient, i, normalizeSttPerPatient);
         rowMetaByRowId.set(r.rowId, meta);
 
-        const maLk = (f.MA_LK || xml1ByHosoIndex.get(hosoIndex)?.fields.MA_LK || '').trim();
+        const maLk = (f.MA_LK || xml1ByHosoIndex.get(r.hosoIndex)?.fields.MA_LK || patientKey).trim();
         if (maLk) {
           primary.set(`${maLk}|${meta.rawSttXml}`, r);
           primaryBySeq.set(`${maLk}|${meta.seqSttXml}`, r);
