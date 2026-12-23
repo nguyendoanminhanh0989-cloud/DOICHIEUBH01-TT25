@@ -16,6 +16,7 @@ import {
   AlertTriangle,
   Calculator,
   RefreshCw,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   Mau09BhRecord,
@@ -35,13 +36,29 @@ import {
   recalculateAndSyncMau09Prices,
 } from '../lib/mau09BhService';
 import { Xml3176TableId } from '../lib/xml3176Service';
-import { getSavedSignatureSlots } from '../lib/vnptSmartCaService';
+import { getSavedSignatureSlots, SmartCAProfile } from '../lib/vnptSmartCaService';
+import { LocalSignerStatus } from '../lib/localTokenSignerService';
+import { formatMau09PatientFileName } from '../lib/mau09BulkExcelService';
 
 interface Mau09BhModalProps {
   initialRecords: Mau09BhRecord[];
   tenCskcb?: string;
   onClose: () => void;
   onSaveRecords: (records: Mau09BhRecord[], syncToXml3176Doc: boolean) => void;
+  signMethod?: 'SMARTCA_TOTP' | 'SMARTCA_APP' | 'USB_TOKEN';
+  onChangeSignMethod?: (m: 'SMARTCA_TOTP' | 'SMARTCA_APP' | 'USB_TOKEN') => void;
+  localSigner?: LocalSignerStatus | null;
+  isCheckingToken?: boolean;
+  onCheckLocalToken?: () => void;
+  smartCaProfiles?: SmartCAProfile[];
+  activeSmartCaId?: string;
+  onChangeSmartCaProfile?: (id: string) => void;
+  onSignDrafts?: (
+    records: Mau09BhRecord[],
+    exportXmlAfterSign: boolean,
+    syncToXml3176Doc: boolean,
+    onProgress?: (msg: string) => void
+  ) => Promise<Mau09BhRecord[]>;
 }
 
 export default function Mau09BhModal({
@@ -49,6 +66,15 @@ export default function Mau09BhModal({
   tenCskcb = '',
   onClose,
   onSaveRecords,
+  signMethod = 'USB_TOKEN',
+  onChangeSignMethod,
+  localSigner,
+  isCheckingToken = false,
+  onCheckLocalToken,
+  smartCaProfiles = [],
+  activeSmartCaId = '',
+  onChangeSmartCaProfile,
+  onSignDrafts,
 }: Mau09BhModalProps) {
   const [draftRecords, setDraftRecords] = useState<Mau09BhRecord[]>(() =>
     initialRecords.map(r => JSON.parse(JSON.stringify(r)))
@@ -58,7 +84,9 @@ export default function Mau09BhModal({
   // Trạng thái đóng/mở 4 phần theo đúng giao diện Tạo Mẫu 09/BH
   const [openSec1, setOpenSec1] = useState<boolean>(true);
   const [openSec2, setOpenSec2] = useState<boolean>(true);
-  const [openSec3, setOpenSec3] = useState<boolean>(false);
+  const [openSec3, setOpenSec3] = useState<boolean>(() =>
+    initialRecords.some(rec => rec.xml1FieldsDraft.some(isXml1FieldAdjusted))
+  );
   const [openSec4, setOpenSec4] = useState<boolean>(true);
 
   // Bộ lọc Phần 3 (Điều chỉnh thông tin hành chính XML1)
@@ -77,11 +105,23 @@ export default function Mau09BhModal({
     return 'XML3';
   });
   const [onlyModifiedCost, setOnlyModifiedCost] = useState<boolean>(false);
-  const [expandedCostRowIds, setExpandedCostRowIds] = useState<Record<string, boolean>>({});
+  const [expandedCostRowIds, setExpandedCostRowIds] = useState<Record<string, boolean>>(() => {
+    const initialExpanded: Record<string, boolean> = {};
+    for (const rec of initialRecords) {
+      for (const r of rec.costRowsDraft) {
+        if (isCostRowAdjusted(r)) {
+          initialExpanded[r.sourceRowId] = true;
+        }
+      }
+    }
+    return initialExpanded;
+  });
   const [syncTo3176Doc, setSyncTo3176Doc] = useState<boolean>(true);
   const [syncXml1TotalsOnCalc, setSyncXml1TotalsOnCalc] = useState<boolean>(false);
   const [previewXmlContent, setPreviewXmlContent] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [isSigningInModal, setIsSigningInModal] = useState<boolean>(false);
+  const [signProgressMsg, setSignProgressMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const excelInputRef = useRef<HTMLInputElement>(null);
 
@@ -160,8 +200,13 @@ export default function Mau09BhModal({
       recalcRow.fieldDrafts.find(f => f.field === 'THANH_TIEN_BV') ||
       recalcRow.fieldDrafts.find(f => f.field === 'THANH_TIEN_BH') ||
       recalcRow.fieldDrafts.find(f => f.field === 'T_BHTT');
+    const dcStr = ttField
+      ? ttField.ttDieuChinh.trim() !== ''
+        ? ttField.ttDieuChinh
+        : ttField.originalValue
+      : '';
     const dcNum = ttField
-      ? Number(String(ttField.ttDieuChinh || '0').replace(/,/g, '.'))
+      ? Number(String(dcStr || '0').replace(/,/g, '.'))
       : gocVal;
     return Number.isFinite(dcNum) ? dcNum : gocVal;
   };
@@ -370,8 +415,8 @@ export default function Mau09BhModal({
     showTempToast(`✅ Đã ghi nhận dữ liệu ${secLabel}!`);
   };
 
-  const handleFinalSaveAndOpenTable = () => {
-    const finalized = draftRecords.map(rec => {
+  const prepareDraftsForSaveOrSign = (): Mau09BhRecord[] =>
+    draftRecords.map(rec => {
       const compiled = compileMau09Adjustments(rec.xml1FieldsDraft, rec.costRowsDraft);
       return {
         ...rec,
@@ -380,18 +425,82 @@ export default function Mau09BhModal({
         updatedAt: new Date().toISOString(),
       };
     });
-    onSaveRecords(finalized, syncTo3176Doc);
+
+  const handleFinalSaveAndOpenTable = () => {
+    onSaveRecords(prepareDraftsForSaveOrSign(), syncTo3176Doc);
+  };
+
+  const handleModalSign = async (exportXmlAfterSign: boolean) => {
+    if (!onSignDrafts) return;
+    const prepared = prepareDraftsForSaveOrSign();
+    const emptyRecords = prepared.filter(
+      r => r.ttXml1.TRANGTHAI !== '1' && r.dsXml1Dc.length === 0 && r.dscpDc.length === 0
+    );
+    if (emptyRecords.length > 0) {
+      const names = emptyRecords
+        .slice(0, 3)
+        .map(r => r.ttXml1.HO_TEN || r.ttXml1.MA_LK)
+        .join(', ');
+      setSignProgressMsg({
+        ok: false,
+        text: `⚠️ Không thể ký/xuất XML rỗng: hồ sơ (${names}) chưa có trường nào được điều chỉnh (DS_XML1_DIEUCHINH và DSCP_DIEUCHINH đều rỗng). Hãy nhập giá trị mới vào cột "TT điều chỉnh" (hoặc đánh dấu Thu hồi) trước khi ký!`,
+      });
+      return;
+    }
+    setIsSigningInModal(true);
+    setSignProgressMsg(null);
+    try {
+      const signed = await onSignDrafts(prepared, exportXmlAfterSign, syncTo3176Doc, msg =>
+        setSignProgressMsg({ ok: true, text: msg })
+      );
+      setDraftRecords(signed);
+      setSignProgressMsg({
+        ok: true,
+        text: exportXmlAfterSign
+          ? `✅ Đã ký số & tải file XML Mẫu 09/BH (${signed.length} HS) vào thẻ <CHUKYDONVI>!`
+          : `✅ Đã ký số thành công ${signed.length} hồ sơ Mẫu 09/BH vào thẻ <CHUKYDONVI>!`,
+      });
+    } catch (err: any) {
+      setSignProgressMsg({
+        ok: false,
+        text: `❌ Lỗi ký số: ${err?.message || err}`,
+      });
+    } finally {
+      setIsSigningInModal(false);
+    }
   };
 
   const handleDownloadSingleXml = () => {
     if (!currentRec) return;
-    const xml = buildMau09BhXml(currentRec);
+    const compiled = compileMau09Adjustments(
+      currentRec.xml1FieldsDraft,
+      currentRec.costRowsDraft
+    );
+    const hasDc =
+      currentRec.ttXml1.TRANGTHAI === '1' ||
+      compiled.dsXml1Dc.length > 0 ||
+      compiled.dscpDc.length > 0 ||
+      currentRec.dsXml1Dc.length > 0 ||
+      currentRec.dscpDc.length > 0;
+    if (!hasDc) {
+      showTempToast(
+        '⚠️ Hồ sơ chưa có nội dung điều chỉnh (DS_XML1_DIEUCHINH và DSCP_DIEUCHINH đều rỗng) — Cổng BHXH sẽ từ chối!'
+      );
+      setSignProgressMsg({
+        ok: false,
+        text: '⚠️ Hồ sơ chưa có nội dung điều chỉnh! Vui lòng nhập giá trị mới vào cột "TT điều chỉnh" trước khi xuất XML.',
+      });
+      return;
+    }
+    const xml =
+      currentRec.isSigned && currentRec.signedXml
+        ? currentRec.signedXml
+        : buildMau09BhXml(currentRec);
     const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    const safeLk = (currentRec.ttXml1.MA_LK || 'HOSO').replace(/[^a-zA-Z0-9_-]/g, '_');
-    a.download = `MAU_09BH_${safeLk}.xml`;
+    a.download = formatMau09PatientFileName(currentRec);
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
@@ -408,6 +517,19 @@ export default function Mau09BhModal({
             <span className="text-[11px] bg-white/15 px-2 py-0.5 rounded font-medium">
               Bảng kê chi tiết điều chỉnh / thu hồi ĐNTT (TT12/2026/TT-BTC)
             </span>
+            {currentRec.isSigned ? (
+              <span
+                className="text-[11px] bg-emerald-500/90 text-white px-2 py-0.5 rounded-full font-extrabold inline-flex items-center gap-1"
+                title={currentRec.signerSubject || 'Đã ký số'}
+              >
+                <CheckCircle2 className="w-3 h-3" />
+                Đã ký số
+              </span>
+            ) : (
+              <span className="text-[11px] bg-amber-400/90 text-slate-900 px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1">
+                Chưa ký số
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -939,6 +1061,7 @@ export default function Mau09BhModal({
                                 <input
                                   type="text"
                                   value={item.ttDieuChinh}
+                                  placeholder="Nhập giá trị mới..."
                                   onChange={e => {
                                     const val = e.target.value;
                                     updateCurrentRecord(r => ({
@@ -1379,7 +1502,7 @@ export default function Mau09BhModal({
                                                         fieldDrafts: cr.fieldDrafts.map(fd => ({
                                                           ...fd,
                                                           ttGoc: fd.originalValue,
-                                                          ttDieuChinh: fd.originalValue,
+                                                          ttDieuChinh: '',
                                                           lyDoDieuChinh: '',
                                                         })),
                                                       }
@@ -1512,6 +1635,7 @@ export default function Mau09BhModal({
                                           <input
                                             type="text"
                                             value={fd.ttDieuChinh}
+                                            placeholder="Nhập giá trị mới..."
                                             onChange={e => {
                                               const val = e.target.value;
                                               updateCurrentRecord(r => ({
@@ -1685,7 +1809,85 @@ export default function Mau09BhModal({
           </div>
         </div>
 
-        {/* THANH CÔNG CỤ DƯỚI CÙNG: ĐỒNG BỘ, XEM XML, XUẤT EXCEL, IN PDF & LƯU SANG BẢNG MỚI 09/BH */}
+        {/* THANH CÔNG CỤ DƯỚI CÙNG: KÝ SỐ TRỰC TIẾP, ĐỒNG BỘ, XEM XML, XUẤT EXCEL, PDF & LƯU */}
+        {onSignDrafts && (
+          <div className="bg-emerald-50/70 border-t border-emerald-200 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-extrabold text-emerald-900 flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+                Ký số trực tiếp:
+              </span>
+              <select
+                value={signMethod}
+                onChange={e =>
+                  onChangeSignMethod?.(
+                    e.target.value as 'SMARTCA_TOTP' | 'SMARTCA_APP' | 'USB_TOKEN'
+                  )
+                }
+                className="px-2 py-1 rounded-md bg-white border border-emerald-300 text-[11px] font-bold text-slate-800 outline-none cursor-pointer"
+              >
+                <option value="USB_TOKEN">🔑 USB Token (Cổng 18088)</option>
+                <option value="SMARTCA_TOTP">☁ VNPT SmartCA (TOTP/OTP v2)</option>
+                <option value="SMARTCA_APP">📱 VNPT SmartCA (Duyệt App v1)</option>
+              </select>
+
+              {signMethod === 'USB_TOKEN' && onCheckLocalToken && (
+                <button
+                  type="button"
+                  disabled={isCheckingToken}
+                  onClick={onCheckLocalToken}
+                  className={`px-2 py-1 rounded-md border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition disabled:opacity-60 ${
+                    localSigner?.available && localSigner.hasToken
+                      ? 'bg-emerald-100 border-emerald-400 text-emerald-900'
+                      : localSigner?.available
+                      ? 'bg-amber-50 border-amber-300 text-amber-800'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                  }`}
+                  title={localSigner?.message || 'Kiểm tra kết nối USB Token trên cổng 18088'}
+                >
+                  <RefreshCw className={`w-3 h-3 ${isCheckingToken ? 'animate-spin' : ''}`} />
+                  {isCheckingToken
+                    ? 'Đang quét...'
+                    : localSigner?.available && localSigner.hasToken
+                    ? `Token OK (${localSigner.certificates.length})`
+                    : localSigner?.available
+                    ? 'Chưa cắm Token'
+                    : 'Kiểm tra Token'}
+                </button>
+              )}
+
+              {(signMethod === 'SMARTCA_TOTP' || signMethod === 'SMARTCA_APP') &&
+                smartCaProfiles.length > 0 && (
+                  <select
+                    value={activeSmartCaId}
+                    onChange={e => onChangeSmartCaProfile?.(e.target.value)}
+                    className="px-2 py-1 rounded-md bg-white border border-indigo-300 text-[11px] font-bold text-indigo-900 max-w-[200px] outline-none cursor-pointer"
+                  >
+                    {smartCaProfiles.map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                        {p.userId ? ` (${p.userId})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                )}
+            </div>
+
+            {signProgressMsg && (
+              <div
+                className={`text-[11px] font-bold px-2.5 py-0.5 rounded border max-w-xl truncate ${
+                  signProgressMsg.ok
+                    ? 'bg-white border-emerald-300 text-emerald-800'
+                    : 'bg-rose-50 border-rose-300 text-rose-700'
+                }`}
+                title={signProgressMsg.text}
+              >
+                {signProgressMsg.text}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="bg-white border-t border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
             <input
@@ -1712,7 +1914,13 @@ export default function Mau09BhModal({
 
             <button
               type="button"
-              onClick={() => setPreviewXmlContent(buildMau09BhXml(currentRec))}
+              onClick={() =>
+                setPreviewXmlContent(
+                  currentRec.isSigned && currentRec.signedXml
+                    ? currentRec.signedXml
+                    : buildMau09BhXml(currentRec)
+                )
+              }
               className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
             >
               <FileCode2 className="w-3.5 h-3.5 text-indigo-600" />
@@ -1723,10 +1931,41 @@ export default function Mau09BhModal({
               type="button"
               onClick={handleDownloadSingleXml}
               className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+              title="Tải file XML Mẫu 09/BH (dùng bản đã ký số nếu đã ký)"
             >
               <FileCode2 className="w-3.5 h-3.5 text-amber-700" />
               Xuất XML 09/BH
             </button>
+
+            {onSignDrafts && (
+              <>
+                <button
+                  type="button"
+                  disabled={isSigningInModal}
+                  onClick={() => handleModalSign(false)}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-2xs cursor-pointer transition"
+                  title="Ký số trực tiếp hồ sơ Mẫu 09/BH đang mở bằng USB Token / VNPT SmartCA"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {isSigningInModal
+                    ? 'Đang ký...'
+                    : `Ký số 09/BH${draftRecords.length > 1 ? ` (${draftRecords.length})` : ''}`}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSigningInModal}
+                  onClick={() => handleModalSign(true)}
+                  className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-2xs cursor-pointer transition"
+                  title="Ký số trực tiếp và tải ngay file XML Mẫu 09/BH (<Tên bệnh nhân>_<ngày ra viện>_bh09.xml)"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {isSigningInModal
+                    ? 'Đang ký & xuất...'
+                    : `Ký & Xuất XML${draftRecords.length > 1 ? ` (${draftRecords.length})` : ''}`}
+                </button>
+              </>
+            )}
 
             <button
               type="button"

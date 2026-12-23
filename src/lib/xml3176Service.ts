@@ -497,6 +497,7 @@ export interface Xml3176Row {
   cdataTags: string[];
   editedFields?: string[]; // Các trường người dùng đã chủ động chỉnh sửa (ưu tiên giữ nguyên khi chuyển chuẩn)
   rawStt?: string;         // STT gốc từ thẻ <STT> trong file XML lô HIS (chỉ để tham khảo / đối chiếu)
+  originalFields?: Record<string, string>; // Giá trị gốc trước khi sửa trên bảng XML 3176/3556 (để tự đổ sang Mẫu 09/BH)
 }
 
 export interface Xml3176FileHosoNode {
@@ -1943,6 +1944,10 @@ export function recalculateXml3176HosoCosts(
       const bncct = Math.max(0, Math.round((baseBh - bhtt + Number.EPSILON) * 100) / 100);
       const bntt = Math.max(0, Math.round((ttBv - ttBh + Number.EPSILON) * 100) / 100);
 
+      const origSnap: Record<string, string> = { ...(r.originalFields || {}) };
+      for (const k of ['THANH_TIEN_BV', 'THANH_TIEN_BH', 'T_BHTT', 'T_BNCCT', 'T_BNTT']) {
+        if (!(k in origSnap)) origSnap[k] = r.fields[k] ?? '';
+      }
       f.THANH_TIEN_BV = formatMoney3176(ttBv);
       f.THANH_TIEN_BH = formatMoney3176(ttBh);
       f.T_BHTT = formatMoney3176(bhtt);
@@ -1951,7 +1956,7 @@ export function recalculateXml3176HosoCosts(
       const edited = Array.from(
         new Set([...(r.editedFields || []), 'THANH_TIEN_BV', 'THANH_TIEN_BH', 'T_BHTT', 'T_BNCCT', 'T_BNTT'])
       );
-      return { ...r, fields: f, editedFields: edited };
+      return { ...r, fields: f, editedFields: edited, originalFields: origSnap };
     }
     return r;
   });
@@ -1980,6 +1985,10 @@ export function recalculateXml3176HosoCosts(
       const bncct = Math.max(0, Math.round((baseBh - bhtt + Number.EPSILON) * 100) / 100);
       const bntt = Math.max(0, Math.round((ttBv - ttBh + Number.EPSILON) * 100) / 100);
 
+      const origSnap: Record<string, string> = { ...(r.originalFields || {}) };
+      for (const k of ['THANH_TIEN_BV', 'THANH_TIEN_BH', 'T_BHTT', 'T_BNCCT', 'T_BNTT']) {
+        if (!(k in origSnap)) origSnap[k] = r.fields[k] ?? '';
+      }
       f.THANH_TIEN_BV = formatMoney3176(ttBv);
       f.THANH_TIEN_BH = formatMoney3176(ttBh);
       f.T_BHTT = formatMoney3176(bhtt);
@@ -1988,7 +1997,7 @@ export function recalculateXml3176HosoCosts(
       const edited = Array.from(
         new Set([...(r.editedFields || []), 'THANH_TIEN_BV', 'THANH_TIEN_BH', 'T_BHTT', 'T_BNCCT', 'T_BNTT'])
       );
-      return { ...r, fields: f, editedFields: edited };
+      return { ...r, fields: f, editedFields: edited, originalFields: origSnap };
     }
     return r;
   });
@@ -2049,16 +2058,24 @@ export function recalculateXml3176HosoCosts(
       T_NGUONKHAC: formatMoney3176(sumNk),
     };
 
+    const origSnapXml1: Record<string, string> = { ...(r.originalFields || {}) };
+    const xml1KeysToSnap = [
+      'T_TONGCHI_BV',
+      'T_TONGCHI_BH',
+      'T_BHTT',
+      'T_BNCCT',
+      'T_BNTT',
+      'T_NGUONKHAC',
+      ...(std === '3176' ? ['T_THUOC', 'T_VTYT'] : []),
+    ];
+    for (const k of xml1KeysToSnap) {
+      if (!(k in origSnapXml1)) origSnapXml1[k] = r.fields[k] ?? '';
+    }
+
     const editedXml1 = Array.from(
       new Set([
         ...(r.editedFields || []),
-        'T_TONGCHI_BV',
-        'T_TONGCHI_BH',
-        'T_BHTT',
-        'T_BNCCT',
-        'T_BNTT',
-        'T_NGUONKHAC',
-        ...(std === '3176' ? ['T_THUOC', 'T_VTYT'] : []),
+        ...xml1KeysToSnap,
       ])
     );
 
@@ -2071,7 +2088,7 @@ export function recalculateXml3176HosoCosts(
       rawChuKyDonViXml: undefined,
     };
 
-    return { ...r, fields: f, editedFields: editedXml1 };
+    return { ...r, fields: f, editedFields: editedXml1, originalFields: origSnapXml1 };
   });
 
   const nextHosoFiles = doc.hosoFiles.map((files, hIdx) => {

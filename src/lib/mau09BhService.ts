@@ -261,8 +261,9 @@ export function formatDisplayDateTime12(raw: string): string {
  */
 export function isXml1FieldAdjusted(item: Mau09Xml1FieldDraft): boolean {
   if (item.lyDoDieuChinh.trim() !== '') return true;
-  const orig = item.originalValue.trim();
   const edited = item.ttDieuChinh.trim();
+  if (edited === '') return false;
+  const orig = item.originalValue.trim();
   const goc = item.ttGoc.trim();
   if (edited !== orig) return true;
   if (goc !== '' && edited !== goc) return true;
@@ -274,8 +275,9 @@ export function isXml1FieldAdjusted(item: Mau09Xml1FieldDraft): boolean {
  */
 export function isCostFieldAdjusted(f: Mau09CostFieldDraft): boolean {
   if (f.lyDoDieuChinh.trim() !== '') return true;
-  const orig = f.originalValue.trim();
   const edited = f.ttDieuChinh.trim();
+  if (edited === '') return false;
+  const orig = f.originalValue.trim();
   const goc = f.ttGoc.trim();
   if (edited !== orig) return true;
   if (goc !== '' && edited !== goc) return true;
@@ -458,6 +460,7 @@ export function createMau09DraftFromHoso(
     thuTruongDv?: string;
     trangThai?: string;
     normalizeSttPerPatient?: boolean;
+    defaultReason?: string;
   }
 ): Mau09BhRecord {
   const xml1Row = doc.tables.XML1.find(r => r.hosoIndex === hosoIndex) || doc.tables.XML1[0];
@@ -478,18 +481,26 @@ export function createMau09DraftFromHoso(
     new Set([...xml1Meta.defaultFields, ...Object.keys(f1)])
   );
 
-  // Theo đúng giao diện Mẫu 09/BH: MA_LK, STT, MA_BN có sẵn cả bên TT gốc và TT điều chỉnh; các trường khác sẵn bên TT điều chỉnh để người dùng đối chiếu & sửa
+  // Mặc định để trống ô TT điều chỉnh (chỉ tự điền nếu trường đó đã được sửa sẵn trên bảng XML 3176/3556).
+  // MA_LK, STT, MA_BN có sẵn bên TT gốc để đối chiếu.
   const prefillTtGocFields = new Set(['MA_LK', 'STT', 'MA_BN']);
+  const defaultReason = (defaults?.defaultReason || '').trim();
+  const xml1OrigSnap = xml1Row?.originalFields;
   const xml1FieldsDraft: Mau09Xml1FieldDraft[] = allXml1Cols.map((col, idx) => {
-    const val = f1[col] ?? '';
+    const hasOrigSnap = Boolean(
+      xml1OrigSnap && Object.prototype.hasOwnProperty.call(xml1OrigSnap, col)
+    );
+    const origVal = hasOrigSnap ? (xml1OrigSnap![col] ?? '') : (f1[col] ?? '');
+    const curVal = f1[col] ?? '';
+    const wasEditedIn3176 = hasOrigSnap && curVal.trim() !== origVal.trim();
     return {
       stt: idx + 1,
       field: col,
       label: FIELD_LABELS_3176[col] || col,
-      originalValue: val,
-      ttGoc: prefillTtGocFields.has(col) ? val : '',
-      ttDieuChinh: val,
-      lyDoDieuChinh: '',
+      originalValue: origVal,
+      ttGoc: wasEditedIn3176 || prefillTtGocFields.has(col) ? origVal : '',
+      ttDieuChinh: wasEditedIn3176 ? curVal : '',
+      lyDoDieuChinh: wasEditedIn3176 ? defaultReason : '',
     };
   });
 
@@ -518,9 +529,19 @@ export function createMau09DraftFromHoso(
         rf.NGAY_CT ||
         f1.NGAY_VAO ||
         '';
+      const rOrigSnap = r.originalFields;
+      const getOrigField = (k: string): string =>
+        rOrigSnap && Object.prototype.hasOwnProperty.call(rOrigSnap, k)
+          ? (rOrigSnap[k] ?? '')
+          : (rf[k] ?? '');
       const thanhTienGoc =
         Number(
-          String(rf.THANH_TIEN_BV ?? rf.THANH_TIEN_BH ?? rf.T_BHTT ?? '0').replace(/,/g, '.')
+          String(
+            getOrigField('THANH_TIEN_BV') ||
+              getOrigField('THANH_TIEN_BH') ||
+              getOrigField('T_BHTT') ||
+              '0'
+          ).replace(/,/g, '.')
         ) || 0;
       const summaryLabel =
         rf.TEN_THUOC ||
@@ -532,15 +553,20 @@ export function createMau09DraftFromHoso(
         `${opt.tableId} #${sttXml}`;
 
       const fieldDrafts: Mau09CostFieldDraft[] = cols.map((col, fIdx) => {
-        const val = rf[col] ?? '';
+        const hasOrigSnap = Boolean(
+          rOrigSnap && Object.prototype.hasOwnProperty.call(rOrigSnap, col)
+        );
+        const origVal = hasOrigSnap ? (rOrigSnap![col] ?? '') : (rf[col] ?? '');
+        const curVal = rf[col] ?? '';
+        const wasEditedIn3176 = hasOrigSnap && curVal.trim() !== origVal.trim();
         return {
           stt: fIdx + 1,
           field: col,
           label: FIELD_LABELS_3176[col] || col,
-          originalValue: val,
-          ttGoc: val,
-          ttDieuChinh: val,
-          lyDoDieuChinh: '',
+          originalValue: origVal,
+          ttGoc: origVal,
+          ttDieuChinh: wasEditedIn3176 ? curVal : '',
+          lyDoDieuChinh: wasEditedIn3176 ? defaultReason : '',
         };
       });
 
@@ -565,6 +591,7 @@ export function createMau09DraftFromHoso(
     });
   }
 
+  const compiledInit = compileMau09Adjustments(xml1FieldsDraft, costRowsDraft);
   const nowIso = new Date().toISOString();
   return {
     id: `mau09_${hosoIndex}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -591,8 +618,8 @@ export function createMau09DraftFromHoso(
     },
     xml1FieldsDraft,
     costRowsDraft,
-    dsXml1Dc: [],
-    dscpDc: [],
+    dsXml1Dc: compiledInit.dsXml1Dc,
+    dscpDc: compiledInit.dscpDc,
     isSigned: false,
   };
 }
@@ -857,7 +884,8 @@ export function recalculateSingleMau09CostRow(
 
   const getFieldVal = (name: string): string => {
     const f = costRow.fieldDrafts.find(x => x.field === name);
-    return f ? f.ttDieuChinh : '';
+    if (!f) return '';
+    return f.ttDieuChinh.trim() !== '' ? f.ttDieuChinh : f.originalValue;
   };
   const getOrigVal = (name: string): string => {
     const f = costRow.fieldDrafts.find(x => x.field === name);
@@ -944,19 +972,29 @@ export function recalculateSingleMau09CostRow(
     costRow = {
       ...costRow,
       fieldDrafts: costRow.fieldDrafts.map(fd => {
-        if (fd.field === 'DON_GIA_BV' && fmtMoneyXml(donGiaBv) !== fd.ttDieuChinh) {
-          return {
-            ...fd,
-            ttDieuChinh: fmtMoneyXml(donGiaBv),
-            lyDoDieuChinh: fd.lyDoDieuChinh.trim() || autoPriceSyncReason,
-          };
+        if (fd.field === 'DON_GIA_BV') {
+          const syncedStr = fmtMoneyXml(donGiaBv);
+          const diffFromOrig = Math.abs(donGiaBv - origDonGiaBv) >= 0.01;
+          if (diffFromOrig && syncedStr !== fd.ttDieuChinh.trim()) {
+            return {
+              ...fd,
+              ttGoc: fd.ttGoc || fd.originalValue,
+              ttDieuChinh: syncedStr,
+              lyDoDieuChinh: fd.lyDoDieuChinh.trim() || autoPriceSyncReason,
+            };
+          }
         }
-        if (fd.field === 'DON_GIA_BH' && fmtMoneyXml(donGiaBh) !== fd.ttDieuChinh) {
-          return {
-            ...fd,
-            ttDieuChinh: fmtMoneyXml(donGiaBh),
-            lyDoDieuChinh: fd.lyDoDieuChinh.trim() || autoPriceSyncReason,
-          };
+        if (fd.field === 'DON_GIA_BH') {
+          const syncedStr = fmtMoneyXml(donGiaBh);
+          const diffFromOrig = Math.abs(donGiaBh - origDonGiaBh) >= 0.01;
+          if (diffFromOrig && syncedStr !== fd.ttDieuChinh.trim()) {
+            return {
+              ...fd,
+              ttGoc: fd.ttGoc || fd.originalValue,
+              ttDieuChinh: syncedStr,
+              lyDoDieuChinh: fd.lyDoDieuChinh.trim() || autoPriceSyncReason,
+            };
+          }
         }
         return fd;
       }),
@@ -992,15 +1030,22 @@ export function recalculateSingleMau09CostRow(
     const newNum = parseNum(newVal, 0);
     const isDiffFromOrig = Math.abs(newNum - origNum) >= 0.01;
 
-    if (newVal !== oldVal || (isDiffFromOrig && !fd.lyDoDieuChinh.trim())) {
-      if (newVal !== oldVal) changed = true;
+    if (isDiffFromOrig) {
+      if (newVal !== oldVal || !fd.lyDoDieuChinh.trim()) {
+        if (newVal !== oldVal) changed = true;
+        return {
+          ...fd,
+          ttGoc: fd.ttGoc || fd.originalValue,
+          ttDieuChinh: newVal,
+          lyDoDieuChinh: fd.lyDoDieuChinh.trim() || autoSyncReason,
+        };
+      }
+    } else if (oldVal !== '' && fd.lyDoDieuChinh.trim().startsWith(AUTO_SYNC_REASON_PREFIX)) {
+      changed = true;
       return {
         ...fd,
-        ttGoc: fd.ttGoc || fd.originalValue,
-        ttDieuChinh: newVal,
-        lyDoDieuChinh: isDiffFromOrig
-          ? fd.lyDoDieuChinh.trim() || autoSyncReason
-          : fd.lyDoDieuChinh,
+        ttDieuChinh: '',
+        lyDoDieuChinh: '',
       };
     }
     return fd;
@@ -1053,9 +1098,7 @@ export function recalculateAndSyncMau09Prices(
   const nextCostRows = record.costRowsDraft.map(cr => {
     if (cr.tableId !== 'XML2' && cr.tableId !== 'XML3') return cr;
     // Chỉ tính lại thành tiền những dòng có sửa thông tin hoặc được người dùng điều chỉnh
-    const hasAnyFieldChange = cr.fieldDrafts.some(
-      fd => fd.ttDieuChinh.trim() !== fd.originalValue.trim()
-    );
+    const hasAnyFieldChange = cr.fieldDrafts.some(isCostFieldAdjusted);
     if (!hasAnyFieldChange && !cr.withdrawEntireRow && cr.trangThai !== '1') {
       return cr;
     }
@@ -1084,10 +1127,17 @@ export function recalculateAndSyncMau09Prices(
       // Dòng chi phí bị thu hồi / hủy -> không cộng vào tổng đề nghị thanh toán sau điều chỉnh
       continue;
     }
-    const getVal = (name: string) =>
-      parseNum(cr.fieldDrafts.find(f => f.field === name)?.ttDieuChinh, 0);
-    const getStr = (name: string) =>
-      (cr.fieldDrafts.find(f => f.field === name)?.ttDieuChinh || '').trim();
+    const getVal = (name: string) => {
+      const f = cr.fieldDrafts.find(x => x.field === name);
+      if (!f) return 0;
+      const eff = f.ttDieuChinh.trim() !== '' ? f.ttDieuChinh : f.originalValue;
+      return parseNum(eff, 0);
+    };
+    const getStr = (name: string) => {
+      const f = cr.fieldDrafts.find(x => x.field === name);
+      if (!f) return '';
+      return (f.ttDieuChinh.trim() !== '' ? f.ttDieuChinh : f.originalValue).trim();
+    };
 
     const ttBv = getVal('THANH_TIEN_BV');
     const ttBh = getVal('THANH_TIEN_BH');
@@ -1152,12 +1202,12 @@ export function recalculateAndSyncMau09Prices(
         ttDieuChinh: newStr,
         lyDoDieuChinh: f.lyDoDieuChinh.trim() || reasonText,
       };
-    } else if (!isDiff && f.ttDieuChinh !== f.originalValue && f.lyDoDieuChinh === reasonText) {
-      // Nếu tổng tiền quay về đúng bằng giá trị gốc thì khôi phục trường tổng XML1 về gốc
+    } else if (!isDiff && f.ttDieuChinh.trim() !== '' && f.lyDoDieuChinh === reasonText) {
+      // Nếu tổng tiền quay về đúng bằng giá trị gốc thì xóa ô điều chỉnh để không xuất thừa
       return {
         ...f,
         ttGoc: '',
-        ttDieuChinh: f.originalValue,
+        ttDieuChinh: '',
         lyDoDieuChinh: '',
       };
     }

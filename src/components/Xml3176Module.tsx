@@ -798,6 +798,20 @@ export default function Xml3176Module() {
     }
   }, [mau09Records]);
 
+  // Lưu lại giá trị gốc trước khi sửa lần đầu của từng trường trên dòng XML 3176/3556
+  const snapshotOriginalFields = (
+    row: Xml3176Row,
+    keys: string[]
+  ): Record<string, string> => {
+    const snap: Record<string, string> = { ...(row.originalFields || {}) };
+    for (const k of keys) {
+      if (!Object.prototype.hasOwnProperty.call(snap, k)) {
+        snap[k] = row.fields[k] ?? '';
+      }
+    }
+    return snap;
+  };
+
   // Mở cửa sổ Tạo / Điều chỉnh Mẫu 09/BH từ danh sách hồ sơ bệnh nhân đã chọn ở Bảng 1
   const openCreateMau09Modal = (targetIndices?: number[], defaultTrangThai = '2') => {
     if (!doc) return;
@@ -810,6 +824,7 @@ export default function Xml3176Module() {
       return;
     }
     const org = getOrgConfig();
+    const defaultReason = mau09BulkDefaultReason.trim() || undefined;
     const drafts: Mau09BhRecord[] = indices.map(hIdx => {
       const existing = mau09Records.find(r => r.hosoIndex === hIdx);
       if (existing) {
@@ -821,6 +836,47 @@ export default function Xml3176Module() {
         if (targetIndices === undefined && defaultTrangThai === '1') {
           cloned.ttXml1.TRANGTHAI = '1';
         }
+        // Tự động đồng bộ các chỉnh sửa mới thực hiện bên Bảng XML 3176/3556 vào bản nháp 09/BH đang mở
+        const xml1Row = doc.tables.XML1.find(r => r.hosoIndex === hIdx);
+        if (xml1Row?.originalFields) {
+          for (const [col, origVal] of Object.entries(xml1Row.originalFields)) {
+            const curVal = xml1Row.fields[col] ?? '';
+            if (curVal.trim() === String(origVal ?? '').trim()) continue;
+            const fd = cloned.xml1FieldsDraft.find(f => f.field === col);
+            if (fd && (fd.ttDieuChinh.trim() === '' || fd.ttDieuChinh.trim() !== curVal.trim())) {
+              fd.originalValue = origVal;
+              fd.ttGoc = origVal;
+              fd.ttDieuChinh = curVal;
+              if (!fd.lyDoDieuChinh.trim() && defaultReason) {
+                fd.lyDoDieuChinh = defaultReason;
+              }
+            }
+          }
+        }
+        for (const cRow of cloned.costRowsDraft) {
+          const tableRows = doc.tables[cRow.tableId] || [];
+          const srcRow = tableRows.find(r => r.rowId === cRow.sourceRowId);
+          if (!srcRow?.originalFields) continue;
+          for (const [col, origVal] of Object.entries(srcRow.originalFields)) {
+            const curVal = srcRow.fields[col] ?? '';
+            if (curVal.trim() === String(origVal ?? '').trim()) continue;
+            const fd = cRow.fieldDrafts.find(f => f.field === col);
+            if (fd && (fd.ttDieuChinh.trim() === '' || fd.ttDieuChinh.trim() !== curVal.trim())) {
+              fd.originalValue = origVal;
+              fd.ttGoc = origVal;
+              fd.ttDieuChinh = curVal;
+              if (!fd.lyDoDieuChinh.trim() && defaultReason) {
+                fd.lyDoDieuChinh = defaultReason;
+              }
+            }
+          }
+        }
+        const recompiled = compileMau09Adjustments(
+          cloned.xml1FieldsDraft,
+          cloned.costRowsDraft
+        );
+        cloned.dsXml1Dc = recompiled.dsXml1Dc;
+        cloned.dscpDc = recompiled.dscpDc;
         return cloned;
       }
       return createMau09DraftFromHoso(doc, hIdx, {
@@ -829,6 +885,7 @@ export default function Xml3176Module() {
         thuTruongDv: mau09ThuTruongDv.trim() || undefined,
         trangThai: defaultTrangThai,
         normalizeSttPerPatient: mau09NormalizeStt,
+        defaultReason,
       });
     });
     setMau09ModalDrafts(drafts);
@@ -837,7 +894,8 @@ export default function Xml3176Module() {
   // Lưu các hồ sơ Mẫu 09/BH từ cửa sổ Tạo Mẫu 09/BH và chuyển sang Bảng Hồ sơ 09/BH
   const handleSaveMau09ModalRecords = (
     savedDrafts: Mau09BhRecord[],
-    syncTo3176Doc: boolean
+    syncTo3176Doc: boolean,
+    closeAndSwitchTab = true
   ) => {
     setMau09Records(prev => {
       const mapById = new Map<string, Mau09BhRecord>();
@@ -878,6 +936,10 @@ export default function Xml3176Module() {
           modifiedFileKeys.add(`${rec.hosoIndex}:XML1`);
           nextTables.XML1 = nextTables.XML1.map(r => {
             if (r.hosoIndex !== rec.hosoIndex) return r;
+            const origSnap = snapshotOriginalFields(
+              r,
+              modifiedXml1.map(mf => mf.field)
+            );
             const nextFields = { ...r.fields };
             const addedEdited: string[] = [];
             modifiedXml1.forEach(mf => {
@@ -890,6 +952,7 @@ export default function Xml3176Module() {
               hoTen: nextFields.HO_TEN || r.hoTen,
               fields: nextFields,
               editedFields: Array.from(new Set([...(r.editedFields || []), ...addedEdited])),
+              originalFields: origSnap,
             };
           });
         }
@@ -919,6 +982,10 @@ export default function Xml3176Module() {
             }
             nextTables[cRow.tableId] = (nextTables[cRow.tableId] || []).map(r => {
               if (r.rowId !== cRow.sourceRowId) return r;
+              const origSnap = snapshotOriginalFields(
+                r,
+                modFields.map(mf => mf.field)
+              );
               const nextFields = { ...r.fields };
               const addedEdited: string[] = [];
               modFields.forEach(mf => {
@@ -929,6 +996,7 @@ export default function Xml3176Module() {
                 ...r,
                 fields: nextFields,
                 editedFields: Array.from(new Set([...(r.editedFields || []), ...addedEdited])),
+                originalFields: origSnap,
               };
             });
           }
@@ -967,12 +1035,14 @@ export default function Xml3176Module() {
       }
     }
 
-    setMau09ModalDrafts(null);
-    setActiveTab('MAU09BH');
-    setMau09StatusMsg({
-      ok: true,
-      text: `✅ Đã lưu ${savedDrafts.length} Hồ sơ điều chỉnh Mẫu 09/BH vào bảng! Bạn có thể kiểm tra, Ký số (VNPT SmartCA / USB Token), Xuất XML/Excel/PDF hoặc Gửi trực tiếp lên Cổng BHXH (Loại HS 73).`,
-    });
+    if (closeAndSwitchTab) {
+      setMau09ModalDrafts(null);
+      setActiveTab('MAU09BH');
+      setMau09StatusMsg({
+        ok: true,
+        text: `✅ Đã lưu ${savedDrafts.length} Hồ sơ điều chỉnh Mẫu 09/BH vào bảng! Bạn có thể kiểm tra, Ký số (VNPT SmartCA / USB Token), Xuất XML/Excel/PDF hoặc Gửi trực tiếp lên Cổng BHXH (Loại HS 73).`,
+      });
+    }
   };
 
   const handleDownloadMau09XmlFile = (rec: Mau09BhRecord) => {
@@ -1096,6 +1166,35 @@ export default function Xml3176Module() {
     }
   };
 
+  // Tải về 1 file XML (<Tên bệnh nhân>_<dd-MM-yyyy>_bh09.xml) hoặc nén .zip nếu > 1 HS
+  const downloadMau09XmlFiles = async (targetList: Mau09BhRecord[]): Promise<number> => {
+    const usedNames = new Set<string>();
+    const unsignedCount = targetList.filter(r => !r.isSigned || !r.signedXml).length;
+    if (targetList.length === 1) {
+      const rec = targetList[0];
+      const xml = rec.isSigned && rec.signedXml ? rec.signedXml : buildMau09BhXml(rec);
+      const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
+      const fileName = formatMau09PatientFileName(rec, usedNames);
+      triggerDownloadBlob(blob, fileName);
+      return unsignedCount;
+    }
+    setIsExportingZip(true);
+    try {
+      const entries = targetList.map(rec => {
+        const xml = rec.isSigned && rec.signedXml ? rec.signedXml : buildMau09BhXml(rec);
+        return {
+          name: formatMau09PatientFileName(rec, usedNames),
+          content: xml,
+        };
+      });
+      const zipBlob = await createZipBlob(entries);
+      triggerDownloadBlob(zipBlob, `XML_09BH_${targetList.length}HS.zip`);
+      return unsignedCount;
+    } finally {
+      setIsExportingZip(false);
+    }
+  };
+
   // Xuất XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) hàng loạt tách riêng từng file "<Tên bệnh nhân>_<ngày ra viện>_bh09.xml" (1 HS -> .xml, >1 HS -> .zip)
   const handleExportMau09XmlBatch = async (exportAll = false) => {
     const targetList = exportAll
@@ -1108,32 +1207,12 @@ export default function Xml3176Module() {
       return;
     }
 
-    const usedNames = new Set<string>();
-    const unsignedCount = targetList.filter(r => !r.isSigned || !r.signedXml).length;
-    if (targetList.length === 1) {
-      const rec = targetList[0];
-      const xml = rec.isSigned && rec.signedXml ? rec.signedXml : buildMau09BhXml(rec);
-      const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
-      const fileName = formatMau09PatientFileName(rec, usedNames);
-      triggerDownloadBlob(blob, fileName);
-    } else {
-      setIsExportingZip(true);
-      try {
-        const entries = targetList.map(rec => {
-          const xml = rec.isSigned && rec.signedXml ? rec.signedXml : buildMau09BhXml(rec);
-          return {
-            name: formatMau09PatientFileName(rec, usedNames),
-            content: xml,
-          };
-        });
-        const zipBlob = await createZipBlob(entries);
-        triggerDownloadBlob(zipBlob, `XML_09BH_${targetList.length}HS.zip`);
-      } catch (err: any) {
-        setMau09StatusMsg({ ok: false, text: `Lỗi đóng gói ZIP Mẫu 09/BH: ${err?.message || err}` });
-        return;
-      } finally {
-        setIsExportingZip(false);
-      }
+    let unsignedCount = 0;
+    try {
+      unsignedCount = await downloadMau09XmlFiles(targetList);
+    } catch (err: any) {
+      setMau09StatusMsg({ ok: false, text: `Lỗi đóng gói ZIP Mẫu 09/BH: ${err?.message || err}` });
+      return;
     }
 
     setMau09StatusMsg({
@@ -1145,14 +1224,137 @@ export default function Xml3176Module() {
     });
   };
 
-  // Ký số (VNPT SmartCA / USB Token) và tùy chọn Gửi trực tiếp Hồ sơ Mẫu 09/BH lên Cổng BHXH (Loại hồ sơ = 73)
+  // Lõi ký số (VNPT SmartCA / USB Token) tái sử dụng cho cả bảng Mẫu 09/BH lẫn cửa sổ Tạo Mẫu 09/BH
+  const signMau09RecordsCore = async (
+    targetList: Mau09BhRecord[],
+    options: {
+      submitToGateway?: boolean;
+      skipAlreadySigned?: boolean;
+      onProgress?: (msg: string) => void;
+    } = {}
+  ): Promise<{
+    signedRecords: Mau09BhRecord[];
+    signedCount: number;
+    skippedCount: number;
+    submittedCount: number;
+  }> => {
+    const { submitToGateway = false, skipAlreadySigned = false, onProgress } = options;
+    const report = (msg: string) => {
+      if (onProgress) onProgress(msg);
+      else setMau09StatusMsg({ ok: true, text: msg });
+    };
+
+    let gwTokens: { access_token: string; id_token: string } | null = null;
+    const gwOrg = getOrgConfig();
+
+    if (submitToGateway) {
+      if (!gwOrg.ma_cskcb || !gwOrg.bhxh_account?.username || !gwOrg.bhxh_account?.password) {
+        throw new Error(
+          'Chưa cấu hình tài khoản liên thông Cổng BHXH (Mã CSKCB, Username, Password). Vui lòng bấm nút "Cấu hình CKS" -> tab "Tài khoản Cổng BHXH" để thiết lập!'
+        );
+      }
+      report(`🌐 Đang đăng nhập Cổng tiếp nhận BHXH (${gwOrg.bhxh_account.username})...`);
+      gwTokens = await bhxhGetToken(gwOrg);
+      if (!gwTokens) {
+        throw new Error('Không lấy được phiên làm việc (Token) từ Cổng BHXH.');
+      }
+    }
+
+    const signedRecords: Mau09BhRecord[] = [];
+    let signedCount = 0;
+    let skippedCount = 0;
+    let submittedCount = 0;
+
+    for (let i = 0; i < targetList.length; i++) {
+      const rec = targetList[i];
+      const label = `${i + 1}/${targetList.length} (${rec.ttXml1.HO_TEN || rec.ttXml1.MA_LK})`;
+
+      if (skipAlreadySigned && rec.isSigned && rec.signedXml) {
+        skippedCount++;
+        signedRecords.push(rec);
+        continue;
+      }
+
+      const unsignedXml = buildMau09BhXml(rec);
+      let signedXml = '';
+      let subjectStr = '';
+
+      if (signMethod === 'USB_TOKEN') {
+        report(`[${label}] 🔐 Đang ký số Mẫu 09/BH bằng USB Token...`);
+        const tokenRes = await signXmlWithUsbToken(
+          unsignedXml,
+          msg => report(`[${label}] ${msg}`),
+          undefined,
+          selectedTokenSerial || undefined
+        );
+        signedXml = tokenRes.signedXml;
+        subjectStr = tokenRes.subject || 'USB Token';
+      } else {
+        const cfg = getSmartCAConfig();
+        if (!cfg.clientId || !cfg.clientSecret || !cfg.userId) {
+          throw new Error(
+            'Chưa cấu hình tài khoản VNPT SmartCA. Vui lòng bấm "Cấu hình CKS" để nhập thông tin hoặc chuyển sang ký bằng USB Token!'
+          );
+        }
+        report(`[${label}] 🔐 Đang lấy Chứng thư số VNPT SmartCA...`);
+        const certInfo = await getSmartCaCertificate(cfg);
+        subjectStr = certInfo.subject;
+        const effectiveCfg: SmartCAConfig = {
+          ...getSmartCAConfig(),
+          serialNumber: certInfo.serialNumber || cfg.serialNumber,
+          signMode: signMethod === 'SMARTCA_APP' ? 'APP' : 'TOTP',
+        };
+        const { hashToSign, buildSignedXml } = await prepareXmlForSigning(unsignedXml, certInfo);
+        const sigB64 = await signSmartCAHash(effectiveCfg, hashToSign, msg =>
+          report(`[${label}] ${msg}`)
+        );
+        signedXml = buildSignedXml(sigB64);
+      }
+
+      signedCount++;
+      const nextRec: Mau09BhRecord = {
+        ...rec,
+        isSigned: true,
+        signedXml,
+        signerSubject: subjectStr,
+        signingTime: new Date().toLocaleString('vi-VN'),
+      };
+
+      if (submitToGateway && gwTokens) {
+        report(`[${label}] 🚀 Đang gửi Mẫu 09/BH (loaiHs=73) lên Cổng BHXH...`);
+        const gwRes = await bhxhSubmitMau09BH(
+          gwOrg,
+          gwTokens,
+          signedXml,
+          rec.ttXml1.KY_QT
+        );
+        const isOk = gwRes.maKetQua === '200';
+        if (isOk) submittedCount++;
+        nextRec.submitStatus = isOk ? 'SUBMITTED' : 'ERROR';
+        nextRec.maGiaoDich = gwRes.maGD;
+        nextRec.submitTime = gwRes.thoiGianTiepNhan;
+        nextRec.submitMessage = gwRes.message;
+      }
+
+      signedRecords.push(nextRec);
+    }
+
+    return { signedRecords, signedCount, skippedCount, submittedCount };
+  };
+
+  // Ký số (VNPT SmartCA / USB Token) và tùy chọn Gửi trực tiếp hoặc Xuất XML Mẫu 09/BH ngay sau khi ký
   const handleSignAndSubmitMau09Records = async (
     submitToGateway: boolean,
-    singleRecId?: string
+    singleRecId?: string,
+    exportAfterSign = false
   ) => {
     const targetList = singleRecId
       ? mau09Records.filter(r => r.id === singleRecId)
-      : mau09Records.filter(r => selectedMau09Ids.has(r.id));
+      : selectedMau09Ids.size > 0
+      ? mau09Records.filter(r => selectedMau09Ids.has(r.id))
+      : exportAfterSign
+      ? mau09Records
+      : [];
 
     if (targetList.length === 0) {
       setMau09StatusMsg({
@@ -1162,122 +1364,83 @@ export default function Xml3176Module() {
       return;
     }
 
+    const emptyRecords = targetList.filter(r => {
+      if (r.ttXml1.TRANGTHAI === '1') return false;
+      if (r.dsXml1Dc.length > 0 || r.dscpDc.length > 0) return false;
+      const compiled = compileMau09Adjustments(r.xml1FieldsDraft, r.costRowsDraft);
+      return compiled.dsXml1Dc.length === 0 && compiled.dscpDc.length === 0;
+    });
+    if (emptyRecords.length > 0) {
+      const names = emptyRecords
+        .slice(0, 3)
+        .map(r => r.ttXml1.HO_TEN || r.ttXml1.MA_LK)
+        .join(', ');
+      setMau09StatusMsg({
+        ok: false,
+        text: `⚠️ Không thể ký/gửi hồ sơ rỗng: (${names}) chưa có nội dung điều chỉnh (DS_XML1_DIEUCHINH và DSCP_DIEUCHINH đều rỗng). Hãy bấm "Sửa 09/BH" và nhập giá trị mới vào cột "TT điều chỉnh" trước!`,
+      });
+      return;
+    }
+
     setIsSigningMau09(true);
     setMau09StatusMsg(null);
 
     try {
-      let gwTokens: { access_token: string; id_token: string } | null = null;
-      const gwOrg = getOrgConfig();
-
-      if (submitToGateway) {
-        if (!gwOrg.ma_cskcb || !gwOrg.bhxh_account?.username || !gwOrg.bhxh_account?.password) {
-          throw new Error(
-            'Chưa cấu hình tài khoản liên thông Cổng BHXH (Mã CSKCB, Username, Password). Vui lòng bấm nút "Cấu hình CKS" -> tab "Tài khoản Cổng BHXH" để thiết lập!'
-          );
-        }
-        setMau09StatusMsg({
-          ok: true,
-          text: `🌐 Đang đăng nhập Cổng tiếp nhận BHXH (${gwOrg.bhxh_account.username})...`,
+      const { signedRecords, signedCount, skippedCount, submittedCount } =
+        await signMau09RecordsCore(targetList, {
+          submitToGateway,
+          skipAlreadySigned: exportAfterSign && !submitToGateway,
         });
-        gwTokens = await bhxhGetToken(gwOrg);
-        if (!gwTokens) {
-          throw new Error('Không lấy được phiên làm việc (Token) từ Cổng BHXH.');
-        }
-      }
 
       const updatedMap = new Map<string, Mau09BhRecord>();
-      let signedCount = 0;
-      let submittedCount = 0;
-
-      for (let i = 0; i < targetList.length; i++) {
-        const rec = targetList[i];
-        const label = `${i + 1}/${targetList.length} (${rec.ttXml1.HO_TEN || rec.ttXml1.MA_LK})`;
-        const unsignedXml = buildMau09BhXml(rec);
-
-        let signedXml = '';
-        let subjectStr = '';
-
-        if (signMethod === 'USB_TOKEN') {
-          setMau09StatusMsg({
-            ok: true,
-            text: `[${label}] 🔐 Đang ký số Mẫu 09/BH bằng USB Token...`,
-          });
-          const tokenRes = await signXmlWithUsbToken(
-            unsignedXml,
-            msg => setMau09StatusMsg({ ok: true, text: `[${label}] ${msg}` }),
-            undefined,
-            selectedTokenSerial || undefined
-          );
-          signedXml = tokenRes.signedXml;
-          subjectStr = tokenRes.subject || 'USB Token';
-        } else {
-          const cfg = getSmartCAConfig();
-          if (!cfg.clientId || !cfg.clientSecret || !cfg.userId) {
-            throw new Error(
-              'Chưa cấu hình tài khoản VNPT SmartCA. Vui lòng bấm "Cấu hình CKS" để nhập thông tin hoặc chuyển sang ký bằng USB Token!'
-            );
-          }
-          setMau09StatusMsg({
-            ok: true,
-            text: `[${label}] 🔐 Đang lấy Chứng thư số VNPT SmartCA...`,
-          });
-          const certInfo = await getSmartCaCertificate(cfg);
-          subjectStr = certInfo.subject;
-          const effectiveCfg: SmartCAConfig = {
-            ...getSmartCAConfig(),
-            serialNumber: certInfo.serialNumber || cfg.serialNumber,
-            signMode: signMethod === 'SMARTCA_APP' ? 'APP' : 'TOTP',
-          };
-          const { hashToSign, buildSignedXml } = await prepareXmlForSigning(unsignedXml, certInfo);
-          const sigB64 = await signSmartCAHash(effectiveCfg, hashToSign, msg =>
-            setMau09StatusMsg({ ok: true, text: `[${label}] ${msg}` })
-          );
-          signedXml = buildSignedXml(sigB64);
-        }
-
-        signedCount++;
-        const nextRec: Mau09BhRecord = {
-          ...rec,
-          isSigned: true,
-          signedXml,
-          signerSubject: subjectStr,
-          signingTime: new Date().toLocaleString('vi-VN'),
-        };
-
-        if (submitToGateway && gwTokens) {
-          setMau09StatusMsg({
-            ok: true,
-            text: `[${label}] 🚀 Đang gửi Mẫu 09/BH (loaiHs=73) lên Cổng BHXH...`,
-          });
-          const gwRes = await bhxhSubmitMau09BH(
-            gwOrg,
-            gwTokens,
-            signedXml,
-            rec.ttXml1.KY_QT
-          );
-          const isOk = gwRes.maKetQua === '200';
-          if (isOk) submittedCount++;
-          nextRec.submitStatus = isOk ? 'SUBMITTED' : 'ERROR';
-          nextRec.maGiaoDich = gwRes.maGD;
-          nextRec.submitTime = gwRes.thoiGianTiepNhan;
-          nextRec.submitMessage = gwRes.message;
-        }
-
-        updatedMap.set(nextRec.id, nextRec);
-      }
-
+      signedRecords.forEach(r => updatedMap.set(r.id, r));
       setMau09Records(prev => prev.map(r => updatedMap.get(r.id) || r));
-      setMau09StatusMsg({
-        ok: true,
-        text: submitToGateway
-          ? `🎉 Hoàn tất! Đã ký số ${signedCount} hồ sơ Mẫu 09/BH và gửi thành công ${submittedCount}/${targetList.length} hồ sơ lên Cổng BHXH (Loại HS 73).`
-          : `🎉 Đã ký số thành công ${signedCount} hồ sơ Mẫu 09/BH vào thẻ <CHUKYDONVI> (ký thẳng vào <TT_HOSO Id="...">)!`,
-      });
+
+      if (exportAfterSign) {
+        await downloadMau09XmlFiles(signedRecords);
+        setMau09StatusMsg({
+          ok: true,
+          text: `🎉 Đã ký số & xuất thành công ${signedRecords.length.toLocaleString()} file XML Mẫu 09/BH (<Tên bệnh nhân>_<ngày ra viện>_bh09.xml)${
+            skippedCount > 0 ? ` (ký mới ${signedCount}, dùng lại ${skippedCount} HS đã ký)` : ''
+          } — sẵn sàng nộp lên Cổng BHXH!`,
+        });
+      } else {
+        setMau09StatusMsg({
+          ok: true,
+          text: submitToGateway
+            ? `🎉 Hoàn tất! Đã ký số ${signedCount} hồ sơ Mẫu 09/BH và gửi thành công ${submittedCount}/${targetList.length} hồ sơ lên Cổng BHXH (Loại HS 73).`
+            : `🎉 Đã ký số thành công ${signedCount} hồ sơ Mẫu 09/BH vào thẻ <CHUKYDONVI> (ký thẳng vào <TT_HOSO Id="...">)!`,
+        });
+      }
     } catch (err: any) {
       setMau09StatusMsg({
         ok: false,
         text: `❌ Lỗi: ${err?.message || err}`,
       });
+    } finally {
+      setIsSigningMau09(false);
+    }
+  };
+
+  // Ký số (và tùy chọn Xuất XML ngay) trực tiếp từ bên trong Modal "Tạo Mẫu 09/BH" mà không cần đóng Modal
+  const handleSignAndExportFromMau09Modal = async (
+    draftsToSign: Mau09BhRecord[],
+    exportXmlAfterSign: boolean,
+    syncTo3176Doc: boolean,
+    onProgress?: (msg: string) => void
+  ): Promise<Mau09BhRecord[]> => {
+    setIsSigningMau09(true);
+    try {
+      const { signedRecords } = await signMau09RecordsCore(draftsToSign, {
+        submitToGateway: false,
+        skipAlreadySigned: false,
+        onProgress,
+      });
+      handleSaveMau09ModalRecords(signedRecords, syncTo3176Doc, false);
+      if (exportXmlAfterSign) {
+        await downloadMau09XmlFiles(signedRecords);
+      }
+      return signedRecords;
     } finally {
       setIsSigningMau09(false);
     }
@@ -1627,6 +1790,7 @@ export default function Xml3176Module() {
     const nextTables = { ...doc.tables };
     const nextRows = nextTables[row.tableId].map(r => {
       if (r.rowId !== row.rowId) return r;
+      const origSnap = snapshotOriginalFields(r, [fieldKey]);
       const updatedFields = { ...r.fields, [fieldKey]: newValue };
       const updatedEdited = Array.from(new Set([...(r.editedFields || []), fieldKey]));
       return {
@@ -1635,6 +1799,7 @@ export default function Xml3176Module() {
         hoTen: fieldKey === 'HO_TEN' ? newValue : r.hoTen,
         fields: updatedFields,
         editedFields: updatedEdited,
+        originalFields: origSnap,
       };
     });
     nextTables[row.tableId] = nextRows;
@@ -1656,6 +1821,9 @@ export default function Xml3176Module() {
             editedFields: childHasMaLk
               ? Array.from(new Set([...(r.editedFields || []), 'MA_LK']))
               : r.editedFields,
+            originalFields: childHasMaLk
+              ? snapshotOriginalFields(r, ['MA_LK'])
+              : r.originalFields,
           };
         });
       }
@@ -1741,6 +1909,7 @@ export default function Xml3176Module() {
     const nextTables = { ...doc.tables };
     nextTables[editingRow.tableId] = nextTables[editingRow.tableId].map(r => {
       if (r.rowId !== editingRow.rowId) return r;
+      const origSnap = snapshotOriginalFields(r, Array.from(changedKeys));
       return {
         ...r,
         maLk: cleanFields.MA_LK ?? r.maLk,
@@ -1748,6 +1917,7 @@ export default function Xml3176Module() {
         fields: cleanFields,
         fieldOrder: allKeys,
         editedFields: mergedEditedFields,
+        originalFields: origSnap,
       };
     });
 
@@ -1770,6 +1940,9 @@ export default function Xml3176Module() {
             editedFields: updateChildMaLk
               ? Array.from(new Set([...(r.editedFields || []), 'MA_LK']))
               : r.editedFields,
+            originalFields: updateChildMaLk
+              ? snapshotOriginalFields(r, ['MA_LK'])
+              : r.originalFields,
           };
         });
       }
@@ -3612,6 +3785,19 @@ export default function Xml3176Module() {
                     <button
                       type="button"
                       disabled={isSigningMau09 || isExportingZip || mau09Records.length === 0}
+                      onClick={() => handleSignAndSubmitMau09Records(false, undefined, true)}
+                      className="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
+                      title="Ký số (tự động bỏ qua HS đã ký) rồi tải ngay các file XML Mẫu 09/BH (<Tên bệnh nhân>_<ngày ra viện>_bh09.xml)"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {isSigningMau09
+                        ? 'Đang ký & xuất...'
+                        : `Ký & Xuất XML 09/BH (${selectedMau09Ids.size > 0 ? selectedMau09Ids.size : mau09Records.length})`}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSigningMau09 || isExportingZip || mau09Records.length === 0}
                       onClick={() => handleExportMau09XmlBatch(false)}
                       className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
                       title="Xuất file XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) tách riêng <Tên bệnh nhân>_<ngày ra viện>_bh09.xml cho các hồ sơ đã chọn"
@@ -3978,6 +4164,16 @@ export default function Xml3176Module() {
                                 >
                                   <ShieldCheck className="w-3 h-3" />
                                   Ký
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isSigningMau09 || isExportingZip}
+                                  onClick={() => handleSignAndSubmitMau09Records(false, rec.id, true)}
+                                  className="px-2 py-1 rounded bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-bold text-[10.5px] flex items-center gap-0.5 cursor-pointer"
+                                  title="Ký số và tải ngay file XML Mẫu 09/BH (<Tên bệnh nhân>_<ngày ra viện>_bh09.xml)"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  Ký &amp; Xuất
                                 </button>
                                 <button
                                   type="button"
@@ -6036,6 +6232,22 @@ export default function Xml3176Module() {
           tenCskcb={getOrgConfig().ten_cskcb}
           onClose={() => setMau09ModalDrafts(null)}
           onSaveRecords={handleSaveMau09ModalRecords}
+          signMethod={signMethod}
+          onChangeSignMethod={m => {
+            setSignMethod(m);
+            if (m === 'USB_TOKEN') handleCheckLocalToken();
+          }}
+          localSigner={localSigner}
+          isCheckingToken={isCheckingToken}
+          onCheckLocalToken={handleCheckLocalToken}
+          smartCaProfiles={smartCaProfiles}
+          activeSmartCaId={activeSmartCaId}
+          onChangeSmartCaProfile={nextId => {
+            setActiveSmartCAProfile(nextId);
+            setActiveSmartCaId(nextId);
+            setSmartCaCfg(getSmartCAConfig());
+          }}
+          onSignDrafts={handleSignAndExportFromMau09Modal}
         />
       )}
 
