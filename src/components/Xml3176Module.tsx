@@ -68,6 +68,7 @@ import {
   exportMau09BhToPdf,
   buildMau09BhPdfBytes,
   formatDisplayDateTime12,
+  normalizeTo12DigitDateTime,
   compileMau09Adjustments,
   isXml1FieldAdjusted,
   isCostFieldAdjusted,
@@ -477,7 +478,7 @@ export default function Xml3176Module() {
       return '';
     }
   });
-  const [mau09NormalizeStt, setMau09NormalizeStt] = useState<boolean>(true);
+  const [mau09NormalizeStt, setMau09NormalizeStt] = useState<boolean>(false);
   const [isExportingSplitPdf, setIsExportingSplitPdf] = useState<boolean>(false);
   const [mau09NguoiLapBieu, setMau09NguoiLapBieu] = useState<string>(() => {
     try {
@@ -634,6 +635,50 @@ export default function Xml3176Module() {
     });
   };
 
+  // Chẩn đoán nhanh rủi ro lỗi 124 (STT_XML cộng dồn hoặc NGAY_YL bị đảo thứ tự trong file XML đang nạp)
+  const mau09SttDiagnostics = useMemo(() => {
+    if (!doc) return { cumulativeHosoCount: 0, unorderedNgayYlCount: 0, sampleCumulativeStt: '' };
+    let cumulativeHosoCount = 0;
+    let unorderedNgayYlCount = 0;
+    let sampleCumulativeStt = '';
+    const cumulativeSet = new Set<number>();
+    const unorderedSet = new Set<number>();
+
+    for (const tableId of ['XML2', 'XML3'] as const) {
+      const byHoso = new Map<number, Xml3176Row[]>();
+      for (const r of doc.tables[tableId] || []) {
+        const list = byHoso.get(r.hosoIndex);
+        if (list) list.push(r);
+        else byHoso.set(r.hosoIndex, [r]);
+      }
+      for (const [hIdx, rows] of byHoso.entries()) {
+        if (rows.length === 0) continue;
+        const firstSttNum = parseInt(String(rows[0].fields?.STT || '').trim(), 10);
+        if (Number.isFinite(firstSttNum) && firstSttNum > 1) {
+          cumulativeSet.add(hIdx);
+          if (!sampleCumulativeStt) sampleCumulativeStt = String(firstSttNum);
+        }
+        let prevNgay = '';
+        for (const r of rows) {
+          const curNgay = normalizeTo12DigitDateTime(
+            r.fields?.NGAY_YL || r.fields?.NGAY_TH_YL || ''
+          );
+          if (curNgay && curNgay.length >= 8) {
+            if (prevNgay && curNgay < prevNgay) {
+              unorderedSet.add(hIdx);
+              break;
+            }
+            prevNgay = curNgay;
+          }
+        }
+      }
+    }
+
+    cumulativeHosoCount = cumulativeSet.size;
+    unorderedNgayYlCount = unorderedSet.size;
+    return { cumulativeHosoCount, unorderedNgayYlCount, sampleCumulativeStt };
+  }, [doc]);
+
   // Bật/tắt chuẩn hóa STT_XML về 1..N cho từng bệnh nhân ngay trên danh sách đang mở
   const handleToggleMau09NormalizeStt = (checked: boolean) => {
     setMau09NormalizeStt(checked);
@@ -642,6 +687,17 @@ export default function Xml3176Module() {
       let changedCount = 0;
       const next = prev.map(rec => {
         let recChanged = false;
+        const costRowsDraft =
+          rec.costRowsDraft.length > 0
+            ? rec.costRowsDraft.map(row => {
+                const target = checked
+                  ? row.seqSttXml || row.sttXml
+                  : row.rawSttXml || row.sttXml;
+                if (!target || target === row.sttXml) return row;
+                recChanged = true;
+                return { ...row, sttXml: target };
+              })
+            : rec.costRowsDraft;
         const dscpDc = rec.dscpDc.map(cp => {
           const target = checked ? cp.seqSttXml || cp.STT_XML : cp.rawSttXml || cp.STT_XML;
           if (!target || target === cp.STT_XML) return cp;
@@ -652,6 +708,7 @@ export default function Xml3176Module() {
         changedCount++;
         return {
           ...rec,
+          costRowsDraft,
           dscpDc,
           isSigned: false,
           signedXml: undefined,
@@ -663,8 +720,8 @@ export default function Xml3176Module() {
         setMau09StatusMsg({
           ok: true,
           text: checked
-            ? `✅ Đã chuẩn hóa STT_XML về 1..N/bệnh nhân cho ${changedCount.toLocaleString()} hồ sơ (tránh lỗi 124 khi nộp Cổng BHXH).`
-            : `ℹ️ Đã chuyển STT_XML về số gốc trong file XML lô cho ${changedCount.toLocaleString()} hồ sơ.`,
+            ? `✅ Đã chuẩn hóa STT_XML về 1..N/bệnh nhân cho ${changedCount.toLocaleString()} hồ sơ (dùng khi file XML lô HIS đánh STT cộng dồn).`
+            : `✅ Đã khôi phục STT_XML về đúng số <STT> gốc trong file XML (chuẩn Cột E Mẫu 09/BH — TT12/2026) cho ${changedCount.toLocaleString()} hồ sơ.`,
         });
       }
       return changedCount > 0 ? next : prev;
@@ -753,7 +810,11 @@ export default function Xml3176Module() {
     const drafts: Mau09BhRecord[] = indices.map(hIdx => {
       const existing = mau09Records.find(r => r.hosoIndex === hIdx);
       if (existing) {
-        const cloned: Mau09BhRecord = hydrateMau09RecordForEdit(doc, existing);
+        const cloned: Mau09BhRecord = hydrateMau09RecordForEdit(
+          doc,
+          existing,
+          mau09NormalizeStt
+        );
         if (targetIndices === undefined && defaultTrangThai === '1') {
           cloned.ttXml1.TRANGTHAI = '1';
         }
@@ -764,6 +825,7 @@ export default function Xml3176Module() {
         nguoiLapBieu: mau09NguoiLapBieu.trim() || undefined,
         thuTruongDv: mau09ThuTruongDv.trim() || undefined,
         trangThai: defaultTrangThai,
+        normalizeSttPerPatient: mau09NormalizeStt,
       });
     });
     setMau09ModalDrafts(drafts);
@@ -937,6 +999,7 @@ export default function Xml3176Module() {
         tables,
         selectedHosoIndices: useSelected ? sortedSelectedIndices : undefined,
         exportStandard,
+        normalizeSttPerPatient: mau09NormalizeStt,
       });
       const detail = tables.map(t => `${t}: ${(rowCounts[t] || 0).toLocaleString()} dòng`).join(' • ');
       setMau09StatusMsg({
@@ -2262,7 +2325,7 @@ export default function Xml3176Module() {
         perPatientSeq.set(patientKey, patientSeq);
         for (const k of exportCols) {
           let val = r.fields[k] ?? '';
-          if ((meta.id === 'XML2' || meta.id === 'XML3') && k === 'STT') {
+          if ((meta.id === 'XML2' || meta.id === 'XML3') && k === 'STT' && mau09NormalizeStt) {
             val = String(patientSeq);
           }
           if (meta.id === 'XML1' && !r.editedFields?.includes(k)) {
@@ -3676,7 +3739,7 @@ export default function Xml3176Module() {
 
                 <label
                   className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-amber-300 text-[10.5px] font-bold text-amber-900 cursor-pointer select-none"
-                  title="Khi file XML lô từ HIS đánh STT cộng dồn qua nhiều bệnh nhân (vd #205, #588, #1080), tự đánh lại STT_XML = 1..N cho từng bệnh nhân để tránh lỗi 124 (ID chi phí không tồn tại) trên Cổng BHXH"
+                  title="Mặc định TẮT để giữ đúng số <STT> gốc trong file XML đã nộp Cổng BHXH (chuẩn Cột E Mẫu 09/BH — TT12/2026, tránh lỗi 124 khi tạo 09/BH chủ động). Chỉ bật nếu file XML lô HIS bị đánh STT cộng dồn qua nhiều bệnh nhân (vd #205, #588)."
                 >
                   <input
                     type="checkbox"
@@ -3716,6 +3779,30 @@ export default function Xml3176Module() {
                   {isImportingMau09Excel ? 'Đang Import...' : 'Import Excel → Tạo 09/BH'}
                 </button>
               </div>
+
+              {(mau09SttDiagnostics.cumulativeHosoCount > 0 ||
+                mau09SttDiagnostics.unorderedNgayYlCount > 0) && (
+                <div className="px-4 py-1.5 bg-amber-50/90 border-b border-amber-200 text-[11px] text-amber-900 flex items-start gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <b>Lưu ý tránh lỗi 124 (ID_CP không tồn tại) khi lập Mẫu 09/BH chủ động (để trống ID_CP):</b>{' '}
+                    {mau09SttDiagnostics.cumulativeHosoCount > 0 && (
+                      <span>
+                        Phát hiện <b>{mau09SttDiagnostics.cumulativeHosoCount.toLocaleString()} HS</b> có dòng đầu XML2/XML3 đánh <b>STT &gt; 1</b>
+                        {mau09SttDiagnostics.sampleCumulativeStt ? ` (VD: #${mau09SttDiagnostics.sampleCumulativeStt})` : ''}.{' '}
+                      </span>
+                    )}
+                    {mau09SttDiagnostics.unorderedNgayYlCount > 0 && (
+                      <span>
+                        Phát hiện <b>{mau09SttDiagnostics.unorderedNgayYlCount.toLocaleString()} HS</b> có <b>NGAY_YL</b> bị đảo thứ tự thời gian trong XML2/XML3.{' '}
+                      </span>
+                    )}
+                    <span>
+                      Khi không có <code>ID_CP</code> từ Cổng, Cổng BHXH dò dòng chi phí theo <b>(MA_LK, SOBANG_XML, STT_XML, NGAY_YL)</b> của <b>đúng file XML gốc đã gửi lần đầu</b>. Hãy ưu tiên nạp <b>đúng file XML gốc đã gửi Cổng</b> (không dùng file XML lô kết xuất lại từ HIS bị đảo dòng), hoặc nhập trực tiếp <code>ID_CP</code>/<code>STT_XML</code> đúng trên Cổng.
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {mau09StatusMsg && (
                 <div
@@ -3872,7 +3959,7 @@ export default function Xml3176Module() {
                                   onClick={() =>
                                     setMau09ModalDrafts([
                                       doc
-                                        ? hydrateMau09RecordForEdit(doc, rec)
+                                        ? hydrateMau09RecordForEdit(doc, rec, mau09NormalizeStt)
                                         : JSON.parse(JSON.stringify(rec)),
                                     ])
                                   }

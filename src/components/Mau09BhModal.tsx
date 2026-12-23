@@ -1239,6 +1239,55 @@ export default function Mau09BhModal({
                                       </button>
 
                                       <div className="flex flex-wrap items-center gap-2">
+                                        <div
+                                          className="inline-flex items-center gap-1"
+                                          title="Cột E Mẫu 09/BH (TT12/2026): Ghi đúng số <STT> gốc trong file XML đã nộp lên Cổng BHXH"
+                                        >
+                                          <span className="text-[10.5px] font-bold text-slate-600">STT_XML:</span>
+                                          <input
+                                            type="text"
+                                            value={costRow.sttXml}
+                                            onChange={e => {
+                                              const val = e.target.value;
+                                              updateCurrentRecord(r => ({
+                                                ...r,
+                                                costRowsDraft: r.costRowsDraft.map(cr =>
+                                                  cr.sourceRowId === costRow.sourceRowId
+                                                    ? { ...cr, sttXml: val }
+                                                    : cr
+                                                ),
+                                              }));
+                                            }}
+                                            placeholder="STT"
+                                            className="px-1.5 py-0.5 border border-slate-300 rounded bg-white text-[11px] font-mono w-14 text-center"
+                                          />
+                                          {costRow.rawSttXml &&
+                                            costRow.seqSttXml &&
+                                            costRow.rawSttXml !== costRow.seqSttXml && (
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  const nextVal =
+                                                    costRow.sttXml.trim() === costRow.rawSttXml
+                                                      ? costRow.seqSttXml!
+                                                      : costRow.rawSttXml!;
+                                                  updateCurrentRecord(r => ({
+                                                    ...r,
+                                                    costRowsDraft: r.costRowsDraft.map(cr =>
+                                                      cr.sourceRowId === costRow.sourceRowId
+                                                        ? { ...cr, sttXml: nextVal }
+                                                        : cr
+                                                    ),
+                                                  }));
+                                                }}
+                                                className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 border border-amber-300 text-[10px] font-mono font-bold text-amber-900 cursor-pointer"
+                                                title="Bấm để chuyển nhanh STT_XML giữa số gốc trong XML lô và thứ tự 1..N của hồ sơ BN"
+                                              >
+                                                Gốc: {costRow.rawSttXml} / 1..N: {costRow.seqSttXml}
+                                              </button>
+                                            )}
+                                        </div>
+
                                         <input
                                           type="text"
                                           value={costRow.idCp}

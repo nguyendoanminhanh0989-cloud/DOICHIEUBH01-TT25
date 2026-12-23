@@ -135,6 +135,8 @@ export interface Mau09SourceCostRow {
   tableId: Xml3176TableId;
   soBangXml: string;
   sttXml: string;
+  rawSttXml?: string;    // Metadata nội bộ (không xuất XML): STT gốc trong file XML lô HIS
+  seqSttXml?: string;    // Metadata nội bộ (không xuất XML): STT tuần tự 1..N trong phạm vi hồ sơ BN
   idCp: string;
   ngayYl: string;
   trangThai: string;      // "1": Điều chỉnh; "2": Hủy / Thu hồi chi phí; "4": Xin ý kiến
@@ -351,6 +353,8 @@ export function compileMau09Adjustments(
         SOBANG_XML: row.soBangXml,
         ID_CP: row.idCp.trim(),
         STT_XML: row.sttXml.trim() || '1',
+        rawSttXml: row.rawSttXml,
+        seqSttXml: row.seqSttXml,
         NGAY_YL: normalizeTo12DigitDateTime(row.ngayYl) || row.ngayYl.trim(),
         TRANGTHAI: '1',
         TRUONG_TT_GOC: targetDraft?.field || keyField,
@@ -420,6 +424,8 @@ export function compileMau09Adjustments(
           SOBANG_XML: row.soBangXml,
           ID_CP: row.idCp.trim(),
           STT_XML: row.sttXml.trim() || '1',
+          rawSttXml: row.rawSttXml,
+          seqSttXml: row.seqSttXml,
           NGAY_YL: normalizeTo12DigitDateTime(row.ngayYl) || row.ngayYl.trim(),
           TRANGTHAI: row.trangThai || '2',
           TRUONG_TT_GOC: mf.field,
@@ -448,6 +454,7 @@ export function createMau09DraftFromHoso(
     nguoiLapBieu?: string;
     thuTruongDv?: string;
     trangThai?: string;
+    normalizeSttPerPatient?: boolean;
   }
 ): Mau09BhRecord {
   const xml1Row = doc.tables.XML1.find(r => r.hosoIndex === hosoIndex) || doc.tables.XML1[0];
@@ -494,7 +501,12 @@ export function createMau09DraftFromHoso(
       const cols = Array.from(
         new Set([...(tMeta?.defaultFields || []), ...Object.keys(rf)])
       );
-      const sttXml = resolvePerPatientSttXml(rowsInTable, rIdx, true).sttXml;
+      const sttMeta = resolvePerPatientSttXml(
+        rowsInTable,
+        rIdx,
+        defaults?.normalizeSttPerPatient === true
+      );
+      const sttXml = sttMeta.sttXml;
       const ngayYl =
         rf.NGAY_YL ||
         rf.NGAY_TH_YL ||
@@ -534,6 +546,8 @@ export function createMau09DraftFromHoso(
         tableId: opt.tableId,
         soBangXml: opt.soBangXml,
         sttXml,
+        rawSttXml: sttMeta.rawSttXml,
+        seqSttXml: sttMeta.seqSttXml,
         idCp: rf.ID_CP || rf.ID_CHIPHI || '',
         ngayYl,
         trangThai: '2',

@@ -33,6 +33,7 @@ export interface Mau09BulkExportOptions {
   tables: Mau09EditableTableId[];
   selectedHosoIndices?: number[];
   exportStandard?: XmlStandardVersion;
+  normalizeSttPerPatient?: boolean;
 }
 
 export interface Mau09BulkImportOptions {
@@ -314,6 +315,7 @@ export function buildMau09EditExcelWorkbook(
 
   const wb = XLSX.utils.book_new();
   const rowCounts: Record<string, number> = {};
+  const normalizeSttPerPatient = options.normalizeSttPerPatient === true;
 
   for (const tableId of tables) {
     const rawRows = doc.tables[tableId] || [];
@@ -374,8 +376,9 @@ export function buildMau09EditExcelWorkbook(
               ? String(f.HO_TEN ?? '')
               : String(r.hoTen || hoTenByHosoIndex.get(r.hosoIndex) || '');
         } else if (col === 'STT' && tableId !== 'XML1') {
-          // Luôn reset số STT riêng 1..N cho từng MA_LK (từng hồ sơ bệnh nhân) trong file Excel xuất ra
-          line[c] = String(seq);
+          // Mặc định giữ nguyên STT gốc trong file XML đã nộp Cổng BHXH (đúng Cột E Mẫu 09/BH — TT12/2026);
+          // chỉ reset 1..N theo từng MA_LK khi người dùng tích chọn "Chuẩn hóa STT_XML (1..N/BN)"
+          line[c] = normalizeSttPerPatient ? String(seq) : (String(f.STT ?? '').trim() || String(seq));
         } else if (col === 'STT_GOC_XML' && tableId !== 'XML1') {
           // Cột tham khảo chỉ đọc: hiển thị STT gốc trong file XML lô để dễ đối chiếu
           line[c] = String(f.STT ?? '');
@@ -421,7 +424,7 @@ export function buildMau09EditExcelWorkbook(
     ['HƯỚNG DẪN SỬA HÀNG LOẠT XML1 / XML2 / XML3 VÀ IMPORT NGƯỢC TẠO MẪU 09/BH'],
     [''],
     ['Bước 1', 'Sửa trực tiếp giá trị sai vào các cột dữ liệu XML (VD: MA_MAY, NGAY_TH_YL, MA_BAC_SI, DON_GIA_BV, MA_BENH_CHINH...).'],
-    ['Lưu ý khóa', 'KHÔNG sửa cột MA_LK và STT (đây là khóa đối chiếu với hồ sơ XML gốc). Với XML2/XML3, cột HO_TEN chỉ để tham khảo, không đối chiếu.'],
+    ['Lưu ý khóa', 'KHÔNG sửa cột MA_LK và STT (đây là khóa đối chiếu với hồ sơ XML gốc). Mặc định cột STT giữ nguyên <STT> gốc trong file XML đã nộp Cổng BHXH (đúng Cột E Mẫu 09/BH — TT12/2026); chỉ tích chọn "Chuẩn hóa STT_XML (1..N/BN)" nếu file XML lô HIS bị đánh số cộng dồn. Với XML2/XML3, cột HO_TEN chỉ để tham khảo, không đối chiếu.'],
     ['Bước 2', 'Điền cột LYDO_DIEUCHINH cho các dòng bạn sửa (VD: "Cập nhật mã máy"). Nếu để trống, phần mềm sẽ tự lấy "Lý do ĐC mặc định" bạn nhập khi Import.'],
     ['Bước 3', 'Cột TRANGTHAI_09: để trống hoặc "2" = Điều chỉnh thông tin dữ liệu gốc; điền "1" = Thu hồi dòng chi phí (hoặc thu hồi toàn bộ HS nếu ở sheet XML1); điền "4" = Xin ý kiến thẩm quyền.'],
     ['Bước 4', 'Cột XML1_ID (sheet XML1) và ID_CP / TUCHOI (sheet XML2, XML3): nếu có mã từ Cổng BHXH thì dán vào, không có thì để trống.'],
@@ -536,7 +539,7 @@ export function importEditedExcelBuffersToMau09Records(
     warnings: [],
   };
 
-  const normalizeSttPerPatient = options.normalizeSttPerPatient !== false;
+  const normalizeSttPerPatient = options.normalizeSttPerPatient === true;
 
   // Đánh chỉ mục O(N) cho XML1, XML2, XML3
   const xml1ByMaLk = new Map<string, Xml3176Row>();
@@ -1050,7 +1053,8 @@ export function importEditedExcelBuffersToMau09Records(
  */
 export function hydrateMau09RecordForEdit(
   doc: Xml3176ParsedDoc,
-  rec: Mau09BhRecord
+  rec: Mau09BhRecord,
+  normalizeSttPerPatient = false
 ): Mau09BhRecord {
   if (rec.xml1FieldsDraft.length > 0 || rec.costRowsDraft.length > 0) {
     return JSON.parse(JSON.stringify(rec));
@@ -1061,6 +1065,7 @@ export function hydrateMau09RecordForEdit(
     nguoiLapBieu: rec.ttMau.NGUOILAPBIEU,
     thuTruongDv: rec.ttMau.THUTRUONG_DV,
     trangThai: rec.ttXml1.TRANGTHAI,
+    normalizeSttPerPatient,
   });
 
   hydrated.id = rec.id;
@@ -1111,6 +1116,9 @@ export function hydrateMau09RecordForEdit(
     }
     if (!row) continue;
 
+    if (cp.STT_XML.trim()) row.sttXml = cp.STT_XML.trim();
+    if (cp.rawSttXml) row.rawSttXml = cp.rawSttXml;
+    if (cp.seqSttXml) row.seqSttXml = cp.seqSttXml;
     if (cp.ID_CP) row.idCp = cp.ID_CP;
     if (cp.TUCHOI) row.tuChoi = cp.TUCHOI;
     if (cp.LYDO) row.lyDoTuChoi = cp.LYDO;
