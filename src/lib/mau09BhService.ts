@@ -82,7 +82,7 @@ export interface Mau09ChiPhiItem {
  * vì Cổng BHXH đối chiếu dòng chi phí bằng MA_LK + SOBANG_XML + STT_XML (1..N riêng từng hồ sơ).
  */
 export function resolvePerPatientSttXml(
-  rowsInHoso: Array<{ fields?: Record<string, string> }>,
+  rowsInHoso: Array<{ rawStt?: string; fields?: Record<string, string> }>,
   rowIdxInHoso: number,
   normalizeSttPerPatient = true
 ): {
@@ -92,7 +92,10 @@ export function resolvePerPatientSttXml(
   wasNormalized: boolean;
 } {
   const seqSttXml = String(rowIdxInHoso + 1);
-  const rawSttXml = String(rowsInHoso[rowIdxInHoso]?.fields?.STT || '').trim() || seqSttXml;
+  const rawSttXml =
+    String(
+      rowsInHoso[rowIdxInHoso]?.rawStt || rowsInHoso[rowIdxInHoso]?.fields?.STT || ''
+    ).trim() || seqSttXml;
 
   if (normalizeSttPerPatient) {
     return {
@@ -504,7 +507,7 @@ export function createMau09DraftFromHoso(
       const sttMeta = resolvePerPatientSttXml(
         rowsInTable,
         rIdx,
-        defaults?.normalizeSttPerPatient === true
+        defaults?.normalizeSttPerPatient !== false
       );
       const sttXml = sttMeta.sttXml;
       const ngayYl =

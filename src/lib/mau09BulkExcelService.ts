@@ -315,7 +315,7 @@ export function buildMau09EditExcelWorkbook(
 
   const wb = XLSX.utils.book_new();
   const rowCounts: Record<string, number> = {};
-  const normalizeSttPerPatient = options.normalizeSttPerPatient === true;
+  const normalizeSttPerPatient = options.normalizeSttPerPatient !== false;
 
   for (const tableId of tables) {
     const rawRows = doc.tables[tableId] || [];
@@ -376,12 +376,14 @@ export function buildMau09EditExcelWorkbook(
               ? String(f.HO_TEN ?? '')
               : String(r.hoTen || hoTenByHosoIndex.get(r.hosoIndex) || '');
         } else if (col === 'STT' && tableId !== 'XML1') {
-          // Mặc định giữ nguyên STT gốc trong file XML đã nộp Cổng BHXH (đúng Cột E Mẫu 09/BH — TT12/2026);
-          // chỉ reset 1..N theo từng MA_LK khi người dùng tích chọn "Chuẩn hóa STT_XML (1..N/BN)"
-          line[c] = normalizeSttPerPatient ? String(seq) : (String(f.STT ?? '').trim() || String(seq));
+          // Mặc định đánh STT riêng 1..N cho từng bệnh nhân (MA_LK) để khớp XML từng hồ sơ trên Cổng BHXH
+          // (VD: sửa dòng 3, 7, 10 trong 50 DVKT của 1 BN -> xuất đúng STT_XML = 3, 7, 10)
+          line[c] = normalizeSttPerPatient
+            ? String(seq)
+            : String(r.rawStt || f.STT || '').trim() || String(seq);
         } else if (col === 'STT_GOC_XML' && tableId !== 'XML1') {
-          // Cột tham khảo chỉ đọc: hiển thị STT gốc trong file XML lô để dễ đối chiếu
-          line[c] = String(f.STT ?? '');
+          // Cột tham khảo chỉ đọc: hiển thị STT gốc trong file XML lô HIS để dễ đối chiếu
+          line[c] = String(r.rawStt || f.STT || '');
         } else if (col === 'LYDO_DIEUCHINH' || col === 'TRANGTHAI_09' || col === 'TUCHOI') {
           line[c] = '';
         } else if (col === 'XML1_ID') {
@@ -424,7 +426,7 @@ export function buildMau09EditExcelWorkbook(
     ['HƯỚNG DẪN SỬA HÀNG LOẠT XML1 / XML2 / XML3 VÀ IMPORT NGƯỢC TẠO MẪU 09/BH'],
     [''],
     ['Bước 1', 'Sửa trực tiếp giá trị sai vào các cột dữ liệu XML (VD: MA_MAY, NGAY_TH_YL, MA_BAC_SI, DON_GIA_BV, MA_BENH_CHINH...).'],
-    ['Lưu ý khóa', 'KHÔNG sửa cột MA_LK và STT (đây là khóa đối chiếu với hồ sơ XML gốc). Mặc định cột STT giữ nguyên <STT> gốc trong file XML đã nộp Cổng BHXH (đúng Cột E Mẫu 09/BH — TT12/2026); chỉ tích chọn "Chuẩn hóa STT_XML (1..N/BN)" nếu file XML lô HIS bị đánh số cộng dồn. Với XML2/XML3, cột HO_TEN chỉ để tham khảo, không đối chiếu.'],
+    ['Lưu ý khóa', 'KHÔNG sửa cột MA_LK và STT (đây là khóa đối chiếu với hồ sơ XML gốc). Cột STT đã được đánh lại 1..N riêng cho từng hồ sơ bệnh nhân để khớp đúng XML từng HS trên Cổng BHXH (VD: BN có 50 DVKT, sửa dòng 3, 7, 10 thì XML 09/BH xuất đúng STT_XML = 3, 7, 10). Cột STT_GOC_XML chỉ để tham khảo STT gốc trong file XML lô HIS. Với XML2/XML3, cột HO_TEN chỉ để tham khảo, không đối chiếu.'],
     ['Bước 2', 'Điền cột LYDO_DIEUCHINH cho các dòng bạn sửa (VD: "Cập nhật mã máy"). Nếu để trống, phần mềm sẽ tự lấy "Lý do ĐC mặc định" bạn nhập khi Import.'],
     ['Bước 3', 'Cột TRANGTHAI_09: để trống hoặc "2" = Điều chỉnh thông tin dữ liệu gốc; điền "1" = Thu hồi dòng chi phí (hoặc thu hồi toàn bộ HS nếu ở sheet XML1); điền "4" = Xin ý kiến thẩm quyền.'],
     ['Bước 4', 'Cột XML1_ID (sheet XML1) và ID_CP / TUCHOI (sheet XML2, XML3): nếu có mã từ Cổng BHXH thì dán vào, không có thì để trống.'],
@@ -539,7 +541,7 @@ export function importEditedExcelBuffersToMau09Records(
     warnings: [],
   };
 
-  const normalizeSttPerPatient = options.normalizeSttPerPatient === true;
+  const normalizeSttPerPatient = options.normalizeSttPerPatient !== false;
 
   // Đánh chỉ mục O(N) cho XML1, XML2, XML3
   const xml1ByMaLk = new Map<string, Xml3176Row>();
@@ -775,9 +777,11 @@ export function importEditedExcelBuffersToMau09Records(
         // XML2 / XML3
         const stt = getVal(row, 'STT');
         const idxBundle = costIndices[tableId];
-        // Ưu tiên khớp theo STT tuần tự 1..N riêng từng bệnh nhân, sau đó dự phòng STT gốc trong file XML lô cũ
+        // Ưu tiên khớp theo chế độ STT đang chọn (mặc định 1..N riêng từng bệnh nhân, dự phòng STT gốc file XML lô)
         let origRow = stt
-          ? idxBundle.primaryBySeq.get(`${maLk}|${stt}`) || idxBundle.primary.get(`${maLk}|${stt}`)
+          ? normalizeSttPerPatient
+            ? idxBundle.primaryBySeq.get(`${maLk}|${stt}`) || idxBundle.primary.get(`${maLk}|${stt}`)
+            : idxBundle.primary.get(`${maLk}|${stt}`) || idxBundle.primaryBySeq.get(`${maLk}|${stt}`)
           : undefined;
         if (!origRow) {
           const code =
@@ -1054,7 +1058,7 @@ export function importEditedExcelBuffersToMau09Records(
 export function hydrateMau09RecordForEdit(
   doc: Xml3176ParsedDoc,
   rec: Mau09BhRecord,
-  normalizeSttPerPatient = false
+  normalizeSttPerPatient = true
 ): Mau09BhRecord {
   if (rec.xml1FieldsDraft.length > 0 || rec.costRowsDraft.length > 0) {
     return JSON.parse(JSON.stringify(rec));

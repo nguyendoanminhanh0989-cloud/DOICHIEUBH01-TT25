@@ -496,6 +496,7 @@ export interface Xml3176Row {
   fieldOrder: string[];
   cdataTags: string[];
   editedFields?: string[]; // Các trường người dùng đã chủ động chỉnh sửa (ưu tiên giữ nguyên khi chuyển chuẩn)
+  rawStt?: string;         // STT gốc từ thẻ <STT> trong file XML lô HIS (chỉ để tham khảo / đối chiếu)
 }
 
 export interface Xml3176FileHosoNode {
@@ -1197,6 +1198,29 @@ export function validateXml3176Doc(
 }
 
 /**
+ * Chuẩn hóa cột STT của XML2, XML3, XML4, XML5 về 1..N tính riêng cho từng hồ sơ bệnh nhân (theo MA_LK / hosoIndex).
+ * Lưu lại STT gốc từ file XML lô HIS vào `r.rawStt` để vẫn đối chiếu được khi cần.
+ * KHÔNG động vào XML1 và KHÔNG đánh dấu `fileNode.isModified` để bảo toàn chữ ký số của file XML gốc.
+ */
+function normalizePerPatientTableStts(tables: Record<Xml3176TableId, Xml3176Row[]>): void {
+  const targetTables: Xml3176TableId[] = ['XML2', 'XML3', 'XML4', 'XML5'];
+  for (const tableId of targetTables) {
+    const rows = tables[tableId];
+    if (!rows || rows.length === 0) continue;
+    const perPatientCounter = new Map<string, number>();
+    for (const r of rows) {
+      const patientKey = (r.fields.MA_LK || r.maLk || `H${r.hosoIndex}`).trim();
+      const nextSeq = (perPatientCounter.get(patientKey) || 0) + 1;
+      perPatientCounter.set(patientKey, nextSeq);
+      if (!r.rawStt) {
+        r.rawStt = String(r.fields.STT ?? '').trim() || String(nextSeq);
+      }
+      r.fields.STT = String(nextSeq);
+    }
+  }
+}
+
+/**
  * Đọc và bóc tách toàn bộ file XML 3176 (<GIAMDINHHS> hoặc file XML1..XML15 đơn lẻ)
  */
 export function parseXml3176(
@@ -1367,6 +1391,8 @@ export function parseXml3176(
       }
     }
   }
+
+  normalizePerPatientTableStts(tables);
 
   const parsedDoc: Xml3176ParsedDoc = {
     fileName,
@@ -1850,6 +1876,8 @@ export function mergeXml3176Docs(
     isSigned: allSigned && docs.every(d => d.signature.isSigned) ? base.signature.isSigned : false,
     signedHosoKey: undefined,
   };
+
+  normalizePerPatientTableStts(tables);
 
   const mergedStandard: XmlStandardVersion = docs.some(d => d.detectedStandard === '3556') ? '3556' : '3176';
   const merged: Xml3176ParsedDoc = {
