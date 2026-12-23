@@ -66,6 +66,7 @@ import {
   buildMau09BhXml,
   exportMau09BhToExcel,
   exportMau09BhToPdf,
+  buildMau09BhPdfBytes,
   formatDisplayDateTime12,
   compileMau09Adjustments,
   isXml1FieldAdjusted,
@@ -77,6 +78,7 @@ import {
   importEditedExcelBuffersToMau09Records,
   hydrateMau09RecordForEdit,
   formatMau09PatientFileName,
+  formatMau09PatientPdfFileName,
 } from '../lib/mau09BulkExcelService';
 import { getSessionCache, getSessionSync, removeSessionCache, setSessionCache, setSessionSync } from '../lib/sessionCache';
 
@@ -468,7 +470,15 @@ export default function Xml3176Module() {
   const [isSigningMau09, setIsSigningMau09] = useState<boolean>(false);
   const [mau09StatusMsg, setMau09StatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [previewMau09XmlRec, setPreviewMau09XmlRec] = useState<Mau09BhRecord | null>(null);
-  const [mau09BulkDefaultReason, setMau09BulkDefaultReason] = useState<string>('');
+  const [mau09BulkDefaultReason, setMau09BulkDefaultReason] = useState<string>(() => {
+    try {
+      return localStorage.getItem('mau09_bulk_default_reason_v1') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [mau09NormalizeStt, setMau09NormalizeStt] = useState<boolean>(true);
+  const [isExportingSplitPdf, setIsExportingSplitPdf] = useState<boolean>(false);
   const [mau09NguoiLapBieu, setMau09NguoiLapBieu] = useState<string>(() => {
     try {
       return localStorage.getItem('mau09_nguoi_lap_bieu_v1') || '';
@@ -532,6 +542,189 @@ export default function Xml3176Module() {
         };
       });
     });
+  };
+
+  // Đồng bộ trực tiếp "Lý do ĐC mặc định" xuống toàn bộ dòng đang dùng lý do trống / mặc định / lý do cũ
+  const handleChangeMau09BulkDefaultReason = (val: string) => {
+    const prevTrimmed = mau09BulkDefaultReason.trim();
+    const nextTrimmed = val.trim();
+    setMau09BulkDefaultReason(val);
+    try {
+      localStorage.setItem('mau09_bulk_default_reason_v1', val);
+    } catch {
+      // ignore storage quota errors
+    }
+    setMau09Records(prev => {
+      if (prev.length === 0) return prev;
+      let anyRecChanged = false;
+      const nextList = prev.map(rec => {
+        let changed = false;
+        const dsXml1Dc = rec.dsXml1Dc.map(x => {
+          const cur = (x.LYDO_DIEUCHINH || '').trim();
+          const shouldReplace =
+            cur === '' ||
+            cur.startsWith('Điều chỉnh chỉ tiêu ') ||
+            (prevTrimmed !== '' && cur === prevTrimmed);
+          if (!shouldReplace) return x;
+          const nextReason = nextTrimmed || `Điều chỉnh chỉ tiêu ${x.TRUONG_TT_DIEUCHINH || x.TRUONG_TT_GOC}`;
+          if (cur === nextReason) return x;
+          changed = true;
+          return { ...x, LYDO_DIEUCHINH: nextReason };
+        });
+        const dscpDc = rec.dscpDc.map(cp => {
+          const curDc = (cp.LYDO_DIEUCHINH || '').trim();
+          const curLyDo = (cp.LYDO || '').trim();
+          const shouldReplace =
+            curDc === '' ||
+            curDc.startsWith('Điều chỉnh chỉ tiêu ') ||
+            (prevTrimmed !== '' && curDc === prevTrimmed);
+          if (!shouldReplace) return cp;
+          const nextReason = nextTrimmed || `Điều chỉnh chỉ tiêu ${cp.TRUONG_TT_DIEUCHINH || cp.TRUONG_TT_GOC}`;
+          if (curDc === nextReason && curLyDo === nextReason) return cp;
+          changed = true;
+          return { ...cp, LYDO: nextReason, LYDO_DIEUCHINH: nextReason };
+        });
+        if (!changed) return rec;
+        anyRecChanged = true;
+        return {
+          ...rec,
+          dsXml1Dc,
+          dscpDc,
+          isSigned: false,
+          signedXml: undefined,
+          signerSubject: undefined,
+          signingTime: undefined,
+        };
+      });
+      return anyRecChanged ? nextList : prev;
+    });
+  };
+
+  // Áp cưỡng bức "Lý do ĐC mặc định" cho TOÀN BỘ dòng điều chỉnh của tất cả hồ sơ Mẫu 09/BH đang có
+  const handleForceApplyDefaultReasonAll = () => {
+    const reason = mau09BulkDefaultReason.trim();
+    if (!reason) {
+      setMau09StatusMsg({
+        ok: false,
+        text: 'Vui lòng nhập nội dung vào ô "Lý do ĐC mặc định" trước khi bấm "Áp lý do".',
+      });
+      return;
+    }
+    if (mau09Records.length === 0) return;
+    let updatedCount = 0;
+    setMau09Records(prev =>
+      prev.map(rec => {
+        const dsXml1Dc = rec.dsXml1Dc.map(x => ({ ...x, LYDO_DIEUCHINH: reason }));
+        const dscpDc = rec.dscpDc.map(cp => ({ ...cp, LYDO: reason, LYDO_DIEUCHINH: reason }));
+        updatedCount++;
+        return {
+          ...rec,
+          dsXml1Dc,
+          dscpDc,
+          isSigned: false,
+          signedXml: undefined,
+          signerSubject: undefined,
+          signingTime: undefined,
+        };
+      })
+    );
+    setMau09StatusMsg({
+      ok: true,
+      text: `✅ Đã áp lý do "${reason}" cho toàn bộ ${updatedCount.toLocaleString()} hồ sơ Mẫu 09/BH (vui lòng Ký số lại nếu trước đó đã ký).`,
+    });
+  };
+
+  // Bật/tắt chuẩn hóa STT_XML về 1..N cho từng bệnh nhân ngay trên danh sách đang mở
+  const handleToggleMau09NormalizeStt = (checked: boolean) => {
+    setMau09NormalizeStt(checked);
+    setMau09Records(prev => {
+      if (prev.length === 0) return prev;
+      let changedCount = 0;
+      const next = prev.map(rec => {
+        let recChanged = false;
+        const dscpDc = rec.dscpDc.map(cp => {
+          const target = checked ? cp.seqSttXml || cp.STT_XML : cp.rawSttXml || cp.STT_XML;
+          if (!target || target === cp.STT_XML) return cp;
+          recChanged = true;
+          return { ...cp, STT_XML: target };
+        });
+        if (!recChanged) return rec;
+        changedCount++;
+        return {
+          ...rec,
+          dscpDc,
+          isSigned: false,
+          signedXml: undefined,
+          signerSubject: undefined,
+          signingTime: undefined,
+        };
+      });
+      if (changedCount > 0) {
+        setMau09StatusMsg({
+          ok: true,
+          text: checked
+            ? `✅ Đã chuẩn hóa STT_XML về 1..N/bệnh nhân cho ${changedCount.toLocaleString()} hồ sơ (tránh lỗi 124 khi nộp Cổng BHXH).`
+            : `ℹ️ Đã chuyển STT_XML về số gốc trong file XML lô cho ${changedCount.toLocaleString()} hồ sơ.`,
+        });
+      }
+      return changedCount > 0 ? next : prev;
+    });
+  };
+
+  // Xuất tách lẻ PDF Mẫu 09/BH cho từng bệnh nhân (<Tên bệnh nhân>_<ngày ra viện>_bh09.pdf, >1 HS nén .zip)
+  const handleExportMau09PdfSplitBatch = async () => {
+    const targetList =
+      selectedMau09Ids.size > 0
+        ? mau09Records.filter(r => selectedMau09Ids.has(r.id))
+        : mau09Records;
+    if (targetList.length === 0) {
+      setMau09StatusMsg({ ok: false, text: 'Chưa có hồ sơ Mẫu 09/BH nào để xuất PDF tách lẻ!' });
+      return;
+    }
+    const tenDonVi = getOrgConfig().ten_cskcb || '';
+    const usedNames = new Set<string>();
+    if (targetList.length === 1) {
+      const rec = targetList[0];
+      exportMau09BhToPdf([rec], tenDonVi, formatMau09PatientPdfFileName(rec, usedNames));
+      setMau09StatusMsg({
+        ok: true,
+        text: `✅ Đã tải file PDF Mẫu 09/BH: ${formatMau09PatientPdfFileName(rec)}.`,
+      });
+      return;
+    }
+
+    setIsExportingSplitPdf(true);
+    try {
+      const entries: Array<{ name: string; content: Uint8Array }> = [];
+      for (let i = 0; i < targetList.length; i++) {
+        const rec = targetList[i];
+        const { pdfBytes } = buildMau09BhPdfBytes([rec], tenDonVi);
+        entries.push({
+          name: formatMau09PatientPdfFileName(rec, usedNames),
+          content: pdfBytes,
+        });
+        if ((i + 1) % 10 === 0 || i === targetList.length - 1) {
+          setMau09StatusMsg({
+            ok: true,
+            text: `⏳ Đang tạo PDF tách từng bệnh nhân (${i + 1}/${targetList.length})...`,
+          });
+          await new Promise(resolve => setTimeout(resolve, 0));
+        }
+      }
+      const zipBlob = await createZipBlob(entries);
+      triggerDownloadBlob(zipBlob, `PDF_09BH_TachLe_${targetList.length}HS.zip`);
+      setMau09StatusMsg({
+        ok: true,
+        text: `✅ Đã xuất ${targetList.length.toLocaleString()} file PDF Mẫu 09/BH tách riêng (<Tên bệnh nhân>_<ngày ra viện>_bh09.pdf) trong file PDF_09BH_TachLe_${targetList.length}HS.zip.`,
+      });
+    } catch (err: any) {
+      setMau09StatusMsg({
+        ok: false,
+        text: `❌ Lỗi xuất PDF tách lẻ từng bệnh nhân: ${err?.message || err}`,
+      });
+    } finally {
+      setIsExportingSplitPdf(false);
+    }
   };
 
   React.useEffect(() => {
@@ -788,6 +981,7 @@ export default function Xml3176Module() {
         nguoiLapBieu: mau09NguoiLapBieu.trim() || undefined,
         thuTruongDv: mau09ThuTruongDv.trim() || undefined,
         defaultReason: mau09BulkDefaultReason.trim(),
+        normalizeSttPerPatient: mau09NormalizeStt,
         existingRecords: mau09Records,
       });
 
@@ -809,12 +1003,16 @@ export default function Xml3176Module() {
           s.xml3Changes > 0 ? `XML3: ${s.xml3Changes.toLocaleString()} chỉ tiêu` : '',
           s.withdrawCount > 0 ? `Thu hồi: ${s.withdrawCount.toLocaleString()}` : '',
         ].filter(Boolean);
+        const sttNote =
+          s.normalizedSttCount > 0
+            ? ` • Đã chuẩn hóa STT_XML về 1..N/BN cho ${s.normalizedSttCount.toLocaleString()} dòng`
+            : '';
         const unmatchedNote =
           s.unmatchedRows > 0 ? ` • Không khớp khóa: ${s.unmatchedRows.toLocaleString()} dòng` : '';
         const warnNote = s.warnings.length > 0 ? ` • Cảnh báo: ${s.warnings.join(' | ')}` : '';
         setMau09StatusMsg({
           ok: true,
-          text: `🎉 Đã quét ${s.scannedRows.toLocaleString()} dòng (khớp ${s.matchedRows.toLocaleString()}${unmatchedNote}) → Tự động tạo/cập nhật ${s.adjustedHosoCount.toLocaleString()} hồ sơ Mẫu 09/BH (${parts.join(', ')}). Bấm "Xuất tất cả XML 09/BH" để tải từng file <Tên bệnh nhân>_<ngày ra viện>_bh09.xml!${warnNote}`,
+          text: `🎉 Đã quét ${s.scannedRows.toLocaleString()} dòng (khớp ${s.matchedRows.toLocaleString()}${unmatchedNote}) → Tự động tạo/cập nhật ${s.adjustedHosoCount.toLocaleString()} hồ sơ Mẫu 09/BH (${parts.join(', ')})${sttNote}. Bấm "Xuất tất cả XML 09/BH" để tải từng file <Tên bệnh nhân>_<ngày ra viện>_bh09.xml!${warnNote}`,
         });
       }
     } catch (err: any) {
@@ -3232,10 +3430,27 @@ export default function Xml3176Module() {
                           )
                         }
                         className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-                        title="Tải trực tiếp file PDF Mẫu số 09/BH (khổ A4 ngang, không mở hộp thoại in)"
+                        title="Tải trực tiếp 1 file PDF gộp Mẫu số 09/BH (khổ A4 ngang, không mở hộp thoại in)"
                       >
                         <Download className="w-3.5 h-3.5" />
                         Xuất PDF 09/BH
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isExportingSplitPdf || isExportingZip || mau09Records.length === 0}
+                        onClick={handleExportMau09PdfSplitBatch}
+                        className="px-2.5 py-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        title="Tách riêng từng bệnh nhân thành 1 file <Tên bệnh nhân>_<ngày ra viện>_bh09.pdf (nén vào 1 file .zip nếu >1 BN)"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {isExportingSplitPdf
+                          ? 'Đang tạo PDF...'
+                          : `Xuất PDF tách từng BN (${
+                              selectedMau09Ids.size > 0
+                                ? selectedMau09Ids.size
+                                : mau09Records.length
+                            })`}
                       </button>
                     </>
                   )}
@@ -3427,14 +3642,39 @@ export default function Xml3176Module() {
 
                 <span className="text-amber-300 mx-0.5">|</span>
 
-                <input
-                  type="text"
-                  value={mau09BulkDefaultReason}
-                  onChange={e => setMau09BulkDefaultReason(e.target.value)}
-                  placeholder="Lý do ĐC mặc định (VD: Cập nhật mã máy)"
-                  className="px-2 py-1 rounded-md border border-amber-300 bg-white text-[11px] text-slate-800 w-56 outline-none focus:ring-1 focus:ring-amber-500"
-                  title="Nếu trong Excel bạn bỏ trống cột LYDO_DIEUCHINH, phần mềm sẽ dùng lý do này khi Import"
-                />
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    value={mau09BulkDefaultReason}
+                    onChange={e => handleChangeMau09BulkDefaultReason(e.target.value)}
+                    placeholder="Lý do ĐC mặc định (VD: Cập nhật mã máy)"
+                    className="px-2 py-1 rounded-md border border-amber-300 bg-white text-[11px] text-slate-800 w-52 outline-none focus:ring-1 focus:ring-amber-500"
+                    title="Tự động điền vào <LYDO> & <LYDO_DIEUCHINH> cho dòng bỏ trống/mặc định (đồng bộ trực tiếp cả khi sửa sau khi Import)"
+                  />
+                  {mau09Records.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleForceApplyDefaultReasonAll}
+                      className="px-2 py-1 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-400 text-[10.5px] font-bold cursor-pointer whitespace-nowrap"
+                      title="Ghi đè lý do này lên toàn bộ các dòng điều chỉnh trong danh sách Mẫu 09/BH hiện tại"
+                    >
+                      Áp lý do
+                    </button>
+                  )}
+                </div>
+
+                <label
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-amber-300 text-[10.5px] font-bold text-amber-900 cursor-pointer select-none"
+                  title="Khi file XML lô từ HIS đánh STT cộng dồn qua nhiều bệnh nhân (vd #205, #588, #1080), tự đánh lại STT_XML = 1..N cho từng bệnh nhân để tránh lỗi 124 (ID chi phí không tồn tại) trên Cổng BHXH"
+                >
+                  <input
+                    type="checkbox"
+                    checked={mau09NormalizeStt}
+                    onChange={e => handleToggleMau09NormalizeStt(e.target.checked)}
+                    className="w-3 h-3 accent-amber-600 cursor-pointer"
+                  />
+                  Chuẩn hóa STT_XML (1..N/BN)
+                </label>
 
                 <input
                   type="text"
@@ -3661,7 +3901,11 @@ export default function Xml3176Module() {
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    exportMau09BhToPdf([rec], getOrgConfig().ten_cskcb)
+                                    exportMau09BhToPdf(
+                                      [rec],
+                                      getOrgConfig().ten_cskcb,
+                                      formatMau09PatientPdfFileName(rec)
+                                    )
                                   }
                                   className="px-1.5 py-1 rounded bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-bold text-[10.5px] cursor-pointer"
                                   title="Xuất file PDF Mẫu 09/BH (tải thẳng .pdf)"

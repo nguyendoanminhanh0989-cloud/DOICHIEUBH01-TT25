@@ -24,6 +24,7 @@ import {
   createMau09DraftFromHoso,
   getTodayYyyyMmDd,
   normalizeTo12DigitDateTime,
+  resolvePerPatientSttXml,
 } from './mau09BhService';
 
 export type Mau09EditableTableId = 'XML1' | 'XML2' | 'XML3';
@@ -39,6 +40,7 @@ export interface Mau09BulkImportOptions {
   nguoiLapBieu?: string;
   thuTruongDv?: string;
   defaultReason?: string;
+  normalizeSttPerPatient?: boolean;
   existingRecords?: Mau09BhRecord[];
 }
 
@@ -53,6 +55,7 @@ export interface Mau09BulkImportStats {
   xml2Changes: number;
   xml3Changes: number;
   withdrawCount: number;
+  normalizedSttCount: number;
   warnings: string[];
 }
 
@@ -139,12 +142,13 @@ function formatNgayRaForFileName(raw: string): string {
 }
 
 /**
- * Chuẩn hóa tên file XML tách lẻ theo đúng yêu cầu: "<Tên bệnh nhân>_<ngày ra viện>_bh09.xml"
- * Ví dụ: "Bùi Thị Thu Dung_01-12-2026_bh09.xml" (nếu không có NGAY_RA thì "<Tên bệnh nhân>_bh09.xml").
+ * Chuẩn hóa tên file tách lẻ theo đúng yêu cầu: "<Tên bệnh nhân>_<ngày ra viện>_bh09.<ext>"
+ * Ví dụ: "Bùi Thị Thu Dung_01-12-2026_bh09.xml" hoặc ".pdf".
  * Giữ nguyên tiếng Việt có dấu, loại bỏ ký tự cấm trên Windows; nếu vẫn trùng thì gắn thêm "(MA_LK)".
  */
-export function formatMau09PatientFileName(
+function formatMau09PatientBaseName(
   rec: Mau09BhRecord,
+  ext: 'xml' | 'pdf',
   usedNames?: Set<string>
 ): string {
   const rawName = (rec.ttXml1.HO_TEN || rec.ttXml1.MA_LK || 'BenhNhan')
@@ -155,7 +159,7 @@ export function formatMau09PatientFileName(
   const ngayRaStr = formatNgayRaForFileName(rec.ttXml1.NGAY_RA || '');
   const stem = ngayRaStr ? `${baseName}_${ngayRaStr}` : baseName;
 
-  let candidate = `${stem}_bh09.xml`;
+  let candidate = `${stem}_bh09.${ext}`;
   if (!usedNames) return candidate;
 
   if (!usedNames.has(candidate.toLowerCase())) {
@@ -166,19 +170,33 @@ export function formatMau09PatientFileName(
   const safeMaLk = (rec.ttXml1.MA_LK || String(rec.hosoIndex + 1))
     .replace(/[\\/:*?"<>|\r\n\t]+/g, '_')
     .trim();
-  candidate = `${stem} (${safeMaLk})_bh09.xml`;
+  candidate = `${stem} (${safeMaLk})_bh09.${ext}`;
   if (!usedNames.has(candidate.toLowerCase())) {
     usedNames.add(candidate.toLowerCase());
     return candidate;
   }
 
   let seq = 2;
-  while (usedNames.has(`${stem} (${safeMaLk})_${seq}_bh09.xml`.toLowerCase())) {
+  while (usedNames.has(`${stem} (${safeMaLk})_${seq}_bh09.${ext}`.toLowerCase())) {
     seq++;
   }
-  candidate = `${stem} (${safeMaLk})_${seq}_bh09.xml`;
+  candidate = `${stem} (${safeMaLk})_${seq}_bh09.${ext}`;
   usedNames.add(candidate.toLowerCase());
   return candidate;
+}
+
+export function formatMau09PatientFileName(
+  rec: Mau09BhRecord,
+  usedNames?: Set<string>
+): string {
+  return formatMau09PatientBaseName(rec, 'xml', usedNames);
+}
+
+export function formatMau09PatientPdfFileName(
+  rec: Mau09BhRecord,
+  usedNames?: Set<string>
+): string {
+  return formatMau09PatientBaseName(rec, 'pdf', usedNames);
 }
 
 function getColumnWidth(col: string): number {
@@ -426,8 +444,11 @@ export function importEditedExcelBuffersToMau09Records(
     xml2Changes: 0,
     xml3Changes: 0,
     withdrawCount: 0,
+    normalizedSttCount: 0,
     warnings: [],
   };
+
+  const normalizeSttPerPatient = options.normalizeSttPerPatient !== false;
 
   // Đánh chỉ mục O(N) cho XML1, XML2, XML3
   const xml1ByMaLk = new Map<string, Xml3176Row>();
@@ -442,32 +463,48 @@ export function importEditedExcelBuffersToMau09Records(
 
   const buildCostIndex = (tableId: 'XML2' | 'XML3') => {
     const primary = new Map<string, Xml3176Row>();
+    const primaryBySeq = new Map<string, Xml3176Row>();
     const fallback = new Map<string, Xml3176Row[]>();
-    const perHosoSeq = new Map<number, number>();
+    const rowMetaByRowId = new Map<
+      string,
+      { sttXml: string; rawSttXml: string; seqSttXml: string; wasNormalized: boolean }
+    >();
+
+    // Gom theo từng hosoIndex để nhận diện STT cộng dồn toàn lô (VD: 588, 589, 590 -> 1, 2, 3)
+    const groupedByHoso = new Map<number, Xml3176Row[]>();
     for (const r of doc.tables[tableId] || []) {
-      const f = r.fields || {};
-      const seq = (perHosoSeq.get(r.hosoIndex) || 0) + 1;
-      perHosoSeq.set(r.hosoIndex, seq);
+      const list = groupedByHoso.get(r.hosoIndex);
+      if (list) list.push(r);
+      else groupedByHoso.set(r.hosoIndex, [r]);
+    }
 
-      const maLk = (f.MA_LK || xml1ByHosoIndex.get(r.hosoIndex)?.fields.MA_LK || '').trim();
-      const stt = (f.STT || String(seq)).trim();
-      if (maLk) {
-        primary.set(`${maLk}|${stt}`, r);
-      }
+    for (const [hosoIndex, rowsInHoso] of groupedByHoso.entries()) {
+      for (let i = 0; i < rowsInHoso.length; i++) {
+        const r = rowsInHoso[i];
+        const f = r.fields || {};
+        const meta = resolvePerPatientSttXml(rowsInHoso, i, normalizeSttPerPatient);
+        rowMetaByRowId.set(r.rowId, meta);
 
-      const code =
-        tableId === 'XML2'
-          ? (f.MA_THUOC || '').trim()
-          : (f.MA_DICH_VU || f.MA_VAT_TU || '').trim();
-      const ngayYlNorm = normalizeTo12DigitDateTime(f.NGAY_YL || f.NGAY_TH_YL || '');
-      if (maLk && code) {
-        const fbKey = `${maLk}|${ngayYlNorm}|${code}`;
-        const arr = fallback.get(fbKey);
-        if (arr) arr.push(r);
-        else fallback.set(fbKey, [r]);
+        const maLk = (f.MA_LK || xml1ByHosoIndex.get(hosoIndex)?.fields.MA_LK || '').trim();
+        if (maLk) {
+          primary.set(`${maLk}|${meta.rawSttXml}`, r);
+          primaryBySeq.set(`${maLk}|${meta.seqSttXml}`, r);
+        }
+
+        const code =
+          tableId === 'XML2'
+            ? (f.MA_THUOC || '').trim()
+            : (f.MA_DICH_VU || f.MA_VAT_TU || '').trim();
+        const ngayYlNorm = normalizeTo12DigitDateTime(f.NGAY_YL || f.NGAY_TH_YL || '');
+        if (maLk && code) {
+          const fbKey = `${maLk}|${ngayYlNorm}|${code}`;
+          const arr = fallback.get(fbKey);
+          if (arr) arr.push(r);
+          else fallback.set(fbKey, [r]);
+        }
       }
     }
-    return { primary, fallback };
+    return { primary, primaryBySeq, fallback, rowMetaByRowId };
   };
 
   const costIndices = {
@@ -614,7 +651,9 @@ export function importEditedExcelBuffersToMau09Records(
         // XML2 / XML3
         const stt = getVal(row, 'STT');
         const idxBundle = costIndices[tableId];
-        let origRow = stt ? idxBundle.primary.get(`${maLk}|${stt}`) : undefined;
+        let origRow = stt
+          ? idxBundle.primary.get(`${maLk}|${stt}`) || idxBundle.primaryBySeq.get(`${maLk}|${stt}`)
+          : undefined;
         if (!origRow) {
           const code =
             tableId === 'XML2'
@@ -652,7 +691,13 @@ export function importEditedExcelBuffersToMau09Records(
               xml1ByHosoIndex.get(hIdx)?.fields.NGAY_VAO ||
               ''
           ) || (origFields.NGAY_YL || '').trim();
-        const sttXml = (origFields.STT || stt || '1').trim();
+        const sttMeta = idxBundle.rowMetaByRowId.get(origRow.rowId) || {
+          sttXml: (origFields.STT || stt || '1').trim(),
+          rawSttXml: (origFields.STT || stt || '1').trim(),
+          seqSttXml: (stt || '1').trim(),
+          wasNormalized: false,
+        };
+        const sttXml = sttMeta.sttXml;
 
         if (rowTrangThai === '1') {
           const keyField = tableId === 'XML2' ? 'TEN_THUOC' : 'TEN_DICH_VU';
@@ -668,6 +713,8 @@ export function importEditedExcelBuffersToMau09Records(
             SOBANG_XML: soBangXml,
             ID_CP: rowIdCp,
             STT_XML: sttXml,
+            rawSttXml: sttMeta.rawSttXml,
+            seqSttXml: sttMeta.seqSttXml,
             NGAY_YL: origNgayYl,
             TRANGTHAI: '1',
             TRUONG_TT_GOC: keyField,
@@ -678,6 +725,7 @@ export function importEditedExcelBuffersToMau09Records(
             TT_DIEUCHINH: '0',
             LYDO_DIEUCHINH: effectiveReason,
           });
+          if (sttMeta.wasNormalized) stats.normalizedSttCount++;
           touchedHosoSet.add(hIdx);
           stats.withdrawCount++;
           continue;
@@ -723,6 +771,8 @@ export function importEditedExcelBuffersToMau09Records(
             SOBANG_XML: soBangXml,
             ID_CP: rowIdCp,
             STT_XML: sttXml,
+            rawSttXml: sttMeta.rawSttXml,
+            seqSttXml: sttMeta.seqSttXml,
             NGAY_YL: origNgayYl,
             TRANGTHAI: cpTrangThai,
             TRUONG_TT_GOC: ch.col,
@@ -733,6 +783,7 @@ export function importEditedExcelBuffersToMau09Records(
             TT_DIEUCHINH: ch.excelVal,
             LYDO_DIEUCHINH: effectiveReason,
           });
+          if (sttMeta.wasNormalized) stats.normalizedSttCount++;
           if (tableId === 'XML2') stats.xml2Changes++;
           else stats.xml3Changes++;
         }
@@ -921,7 +972,11 @@ export function hydrateMau09RecordForEdit(
   for (const cp of rec.dscpDc) {
     const cpNgayNorm = normalizeTo12DigitDateTime(cp.NGAY_YL || '');
     let row = hydrated.costRowsDraft.find(
-      r => r.soBangXml === cp.SOBANG_XML && r.sttXml.trim() === cp.STT_XML.trim()
+      r =>
+        r.soBangXml === cp.SOBANG_XML &&
+        (r.sttXml.trim() === cp.STT_XML.trim() ||
+          (cp.seqSttXml && r.sttXml.trim() === cp.seqSttXml.trim()) ||
+          (cp.rawSttXml && r.sttXml.trim() === cp.rawSttXml.trim()))
     );
     if (!row && cpNgayNorm) {
       row = hydrated.costRowsDraft.find(

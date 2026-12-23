@@ -62,7 +62,9 @@ export interface Mau09ChiPhiItem {
   STT: number;
   SOBANG_XML: string;    // "2" (XML2), "3" (XML3), ...
   ID_CP: string;         // ID chi phí trên Cổng (nếu có)
-  STT_XML: string;       // STT dòng chi phí trong bảng XML gốc
+  STT_XML: string;       // STT dòng chi phí trong bảng XML gốc (chuẩn hóa 1..N theo từng BN)
+  rawSttXml?: string;    // Metadata nội bộ (không xuất XML): STT gốc trong file XML lô HIS
+  seqSttXml?: string;    // Metadata nội bộ (không xuất XML): STT tuần tự 1..N trong phạm vi hồ sơ BN
   NGAY_YL: string;       // Ngày y lệnh (12 ký tự yyyyMMddHHmm)
   TRANGTHAI: string;     // "1": Đề nghị điều chỉnh; "2": Đề nghị hủy / Thu hồi; "4": Xin ý kiến
   TRUONG_TT_GOC: string;
@@ -72,6 +74,44 @@ export interface Mau09ChiPhiItem {
   TRUONG_TT_DIEUCHINH: string;
   TT_DIEUCHINH: string;
   LYDO_DIEUCHINH: string;
+}
+
+/**
+ * Chuẩn hóa STT_XML về 1..N trong phạm vi từng hồ sơ bệnh nhân khi file XML lô từ HIS đánh số STT cộng dồn
+ * qua nhiều bệnh nhân (VD: BN thứ 2 có STT bắt đầu từ 588, 589, 590 thay vì 1, 2, 3).
+ * Cổng BHXH đối chiếu dòng chi phí bằng MA_LK + SOBANG_XML + STT_XML (bắt đầu từ 1 cho mỗi BN).
+ */
+export function resolvePerPatientSttXml(
+  rowsInHoso: Array<{ fields?: Record<string, string> }>,
+  rowIdxInHoso: number,
+  normalizeSttPerPatient = true
+): {
+  sttXml: string;
+  rawSttXml: string;
+  seqSttXml: string;
+  wasNormalized: boolean;
+} {
+  const seqSttXml = String(rowIdxInHoso + 1);
+  const rawSttXml = String(rowsInHoso[rowIdxInHoso]?.fields?.STT || '').trim() || seqSttXml;
+  const firstRaw = String(rowsInHoso[0]?.fields?.STT || '').trim();
+  const firstNum = Number(firstRaw);
+  const isBatchCumulative =
+    firstRaw !== '' && (!Number.isFinite(firstNum) || firstNum !== 1);
+
+  if (normalizeSttPerPatient && isBatchCumulative) {
+    return {
+      sttXml: seqSttXml,
+      rawSttXml,
+      seqSttXml,
+      wasNormalized: rawSttXml !== seqSttXml,
+    };
+  }
+  return {
+    sttXml: rawSttXml,
+    rawSttXml,
+    seqSttXml,
+    wasNormalized: false,
+  };
 }
 
 export interface Mau09Xml1FieldDraft {
@@ -458,7 +498,7 @@ export function createMau09DraftFromHoso(
       const cols = Array.from(
         new Set([...(tMeta?.defaultFields || []), ...Object.keys(rf)])
       );
-      const sttXml = rf.STT || String(rIdx + 1);
+      const sttXml = resolvePerPatientSttXml(rowsInTable, rIdx, true).sttXml;
       const ngayYl =
         rf.NGAY_YL ||
         rf.NGAY_TH_YL ||
@@ -1135,14 +1175,13 @@ export function recalculateAndSyncMau09Prices(
 }
 
 /**
- * Xuất thẳng 1 file PDF Mẫu số 09/BH tải về máy (A4 ngang, không mở hộp thoại in)
+ * Dựng dữ liệu bytes PDF (A4 ngang) cho 1 hoặc nhiều hồ sơ Mẫu số 09/BH — tái sử dụng cho cả
+ * xuất gộp 1 PDF và xuất tách lẻ từng bệnh nhân (.zip).
  */
-export function exportMau09BhToPdf(
+export function buildMau09BhPdfBytes(
   records: Mau09BhRecord[],
-  tenDonVi = '',
-  fileName?: string
-): void {
-  if (records.length === 0) return;
+  tenDonVi = ''
+): { pdfBytes: Uint8Array; defaultFileName: string } {
   const first = records[0];
   const maDonVi = (first.ttMau.MA_CSKCB || '').trim();
   const displayTenDonVi = tenDonVi.trim() || (maDonVi ? `Cơ sở KCB ${maDonVi}` : '');
@@ -1273,11 +1312,25 @@ export function exportMau09BhToPdf(
   });
 
   const safeLk = (first.ttXml1.MA_LK || 'HOSO').replace(/[^a-zA-Z0-9._-]/g, '_');
-  const outName =
-    fileName ||
-    (records.length === 1
+  const defaultFileName =
+    records.length === 1
       ? `Mau_09BH_${safeLk}_${yyyy}${mm}${dd}.pdf`
-      : `Mau_09BH_${records.length}HS_${yyyy}${mm}${dd}.pdf`);
+      : `Mau_09BH_${records.length}HS_${yyyy}${mm}${dd}.pdf`;
+
+  return { pdfBytes, defaultFileName };
+}
+
+/**
+ * Xuất thẳng 1 file PDF Mẫu số 09/BH tải về máy (A4 ngang, không mở hộp thoại in)
+ */
+export function exportMau09BhToPdf(
+  records: Mau09BhRecord[],
+  tenDonVi = '',
+  fileName?: string
+): void {
+  if (records.length === 0) return;
+  const { pdfBytes, defaultFileName } = buildMau09BhPdfBytes(records, tenDonVi);
+  const outName = fileName || defaultFileName;
 
   const copy = new Uint8Array(pdfBytes.byteLength);
   copy.set(pdfBytes);
