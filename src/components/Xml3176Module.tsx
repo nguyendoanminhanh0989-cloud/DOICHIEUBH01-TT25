@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx';
 import {
   Upload, Download, ShieldCheck, FileCode2, AlertTriangle, CheckCircle2,
   Search, Edit3, Plus, Trash2, Eye, Settings, RefreshCw, FileSpreadsheet,
-  KeyRound, Usb, Smartphone, Check, X, Filter, Layers, CheckSquare, Square, Printer, Calculator
+  KeyRound, Usb, Smartphone, Check, X, Filter, Layers, CheckSquare, Square, Printer, Calculator, Cpu
 } from 'lucide-react';
 import {
   XML3176_TABLES,
@@ -86,6 +86,12 @@ import {
   exportXml3176EditableExcel,
   applyEditedExcelToXml3176Doc,
 } from '../lib/xml3176BulkExcelService';
+import {
+  Xml3ImportedSource,
+  Xml3MachineRow,
+  buildScheduledXml3WorkbookFor3176,
+} from '../lib/xml3176MachineSchedulerService';
+import MachineSchedulerModal from './MachineSchedulerModal';
 import { getSessionCache, getSessionSync, removeSessionCache, setSessionCache, setSessionSync } from '../lib/sessionCache';
 
 type ActiveTab = 'ERRORS' | 'MAU09BH' | Xml3176TableId;
@@ -507,6 +513,7 @@ export default function Xml3176Module() {
   const [xmlEditAutoRecalc, setXmlEditAutoRecalc] = useState<boolean>(false);
   const [xmlEditExcelMsg, setXmlEditExcelMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const xmlEditExcelInputRef = useRef<HTMLInputElement>(null);
+  const [showMachineSchedulerModal, setShowMachineSchedulerModal] = useState<boolean>(false);
 
   const handleChangeMau09NguoiLap = (val: string) => {
     setMau09NguoiLapBieu(val);
@@ -1167,6 +1174,45 @@ export default function Xml3176Module() {
     } finally {
       setIsImportingXmlEditExcel(false);
       e.target.value = '';
+    }
+  };
+
+  // Áp dụng trực tiếp kết quả sắp xếp Mã máy từ MachineSchedulerModal vào XML3 đang mở
+  const handleApplyScheduledMachinesToDoc = (
+    scheduledSource: Xml3ImportedSource,
+    scheduledRows: Xml3MachineRow[]
+  ) => {
+    if (!doc) return;
+    try {
+      const { wb, fileName } = buildScheduledXml3WorkbookFor3176(
+        scheduledSource,
+        scheduledRows,
+        exportStandard
+      );
+      const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+      const result = applyEditedExcelToXml3176Doc(doc, [{ name: fileName, data: buf }], {
+        exportStandard,
+        auditConfig,
+        autoRecalculateCosts: false,
+      });
+      const s = result.stats;
+      if (s.updatedFieldCount > 0) {
+        setDoc(result.nextDoc);
+        setXmlEditExcelMsg({
+          ok: true,
+          text: `🎉 Đã áp dụng trực tiếp mã máy mới cho ${s.xml3UpdatedRows.toLocaleString()} dòng XML3 (${s.updatedHosoCount.toLocaleString()} HS). Bảng lỗi còn ${result.nextDoc.errors.length.toLocaleString()} mục. Bạn có thể bấm "Xuất K.Ký", "Ký số" hoặc "Xuất Đã Ký" để xuất XML ${exportStandard}!`,
+        });
+      } else {
+        setXmlEditExcelMsg({
+          ok: false,
+          text: '⚠️ Không có dòng mã máy nào thay đổi so với XML3 đang mở.',
+        });
+      }
+    } catch (err: any) {
+      setXmlEditExcelMsg({
+        ok: false,
+        text: `❌ Lỗi áp dụng mã máy vào XML3: ${err?.message || err}`,
+      });
     }
   };
 
@@ -3836,6 +3882,18 @@ export default function Xml3176Module() {
                   {isImportingXmlEditExcel
                     ? 'Đang Import...'
                     : `Import Excel → Sửa XML ${exportStandard}`}
+                </button>
+
+                <span className="text-teal-300 mx-0.5">|</span>
+
+                <button
+                  type="button"
+                  onClick={() => setShowMachineSchedulerModal(true)}
+                  className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
+                  title="Import Excel XML3 + Danh mục Mã máy, móc 1 DVKT với nhiều mã máy, tự động sắp xếp không chồng chéo giờ và xuất lại Excel chuẩn 3176/3556 hoặc Mẫu 09/BH"
+                >
+                  <Cpu className="w-3.5 h-3.5" />
+                  Điều chỉnh Mã máy (XML3)
                 </button>
               </div>
 
@@ -6517,6 +6575,17 @@ export default function Xml3176Module() {
           </div>
         </div>
       )}
+
+      {/* MODAL ĐIỀU CHỈNH & SẮP XẾP MÃ MÁY TỰ ĐỘNG (XML3) */}
+      <MachineSchedulerModal
+        isOpen={showMachineSchedulerModal}
+        onClose={() => setShowMachineSchedulerModal(false)}
+        doc={doc}
+        exportStandard={exportStandard}
+        selectedHosoIndices={sortedSelectedIndices}
+        normalizeSttPerPatient={mau09NormalizeStt}
+        onApplyDirectToDoc={handleApplyScheduledMachinesToDoc}
+      />
 
       {/* MODAL CẤU HÌNH CHUNG (VNPT SMARTCA / USB TOKEN / ĐƠN VỊ) */}
       {showConfigModal && (
