@@ -505,12 +505,12 @@ export function extractDistinctDvkts(rows: Xml3MachineRow[]): DvktSummaryItem[] 
 }
 
 /**
- * Kiểm tra 2 khoảng thời gian [s1, e1] và [s2, e2] có chồng chéo nhau hay không (đồng bộ chuẩn xml3176AuditRules TRUNG_MAY)
+ * Kiểm tra 2 khoảng thời gian [s1, e1] và [s2, e2] có trùng/chạm giờ nhau hay không.
+ * Áp dụng khoảng đóng (s2 <= e1 && s1 <= e2): kết thúc phút này KHÔNG được trùng với bắt đầu phút kia
+ * (phải cách nhau tối thiểu 1 phút: start2 > end1).
  */
 export function intervalsOverlap(s1: number, e1: number, s2: number, e2: number): boolean {
-  const isEqual = s1 === s2 && e1 === e2;
-  const bothHaveDur = e1 > s1 && e2 > s2;
-  return isEqual || (bothHaveDur ? s2 < e1 && s1 < e2 : s2 <= e1 && s1 <= e2);
+  return s2 <= e1 && s1 <= e2;
 }
 
 /**
@@ -551,23 +551,23 @@ export function countMachineOverlaps(rows: Xml3MachineRow[], useAssigned: boolea
 }
 
 /**
- * Tự động sắp xếp Mã máy (round-robin theo thứ tự thời gian, không chồng chéo giờ).
- * - Chỉ sắp xếp cho những DVKT đã được móc nối ít nhất 1 mã máy trong dvktMachineMap.
+ * Tự động sắp xếp Mã máy (round-robin theo thứ tự thời gian, không trùng/chạm giờ).
+ * - Chỉ xử lý các DVKT đã được móc nối ít nhất 1 mã máy trong dvktMachineMap.
  * - Các DVKT chưa móc máy được GIỮ NGUYÊN mã máy cũ, đồng thời lịch sử dụng của chúng được giữ chỗ trước để không bị DVKT khác đè vào.
+ * - KHÔNG kiểm tra hạn TU_NGAY–DEN_NGAY trong danh mục máy.
+ * - Ràng buộc không trùng giờ dùng khoảng đóng (kết thúc dịch vụ này KHÔNG được trùng với phút bắt đầu dịch vụ khác).
+ * - Khi preserveValidExisting = true (mặc định):
+ *   + Bước 1 (Ưu tiên giữ nguyên): các dòng đã có mã máy hợp lệ (thuộc nhóm máy móc với DVKT) và KHÔNG trùng/chạm giờ với ai sẽ GIỮ NGUYÊN mã máy cũ (không tạo sửa đổi thừa).
+ *   + Bước 2 (Chỉ điều chỉnh / bổ sung): chỉ gán vòng lặp lại cho các dòng thiếu mã máy, sai mã máy (không thuộc nhóm) hoặc bị trùng/chạm giờ máy.
  */
 export function autoAssignMachinesNoOverlap(
   inputRows: Xml3MachineRow[],
   dvktMachineMap: Record<string, string[]>,
-  catalog: MachineCatalogItem[],
-  options?: { respectEffectiveDate?: boolean }
+  _catalog: MachineCatalogItem[],
+  options?: { preserveValidExisting?: boolean }
 ): { rows: Xml3MachineRow[]; stats: MachineScheduleStats } {
-  const respectEffectiveDate = options?.respectEffectiveDate !== false;
+  const preserveValidExisting = options?.preserveValidExisting !== false;
   const beforeOverlapCount = countMachineOverlaps(inputRows, false);
-
-  const catalogByKey = new Map<string, MachineCatalogItem>();
-  for (const item of catalog) {
-    catalogByKey.set(item.maMay.trim().toUpperCase(), item);
-  }
 
   const outRows: Xml3MachineRow[] = inputRows.map(r => ({
     ...r,
@@ -597,19 +597,10 @@ export function autoAssignMachinesNoOverlap(
     return true;
   };
 
-  const isDateValidForMachine = (maMay: string, serviceDateYmd: string): boolean => {
-    if (!respectEffectiveDate || !serviceDateYmd) return true;
-    const item = catalogByKey.get(maMay.trim().toUpperCase());
-    if (!item) return true;
-    if (item.tuNgay && serviceDateYmd < item.tuNgay) return false;
-    if (item.denNgay && serviceDateYmd > item.denNgay) return false;
-    return true;
-  };
-
   const mappedIndices: number[] = [];
   let unmappedRowsCount = 0;
 
-  // Bước 1: Giữ nguyên các dòng thuộc DVKT chưa móc máy & đánh dấu chiếm dụng máy hiện tại của chúng
+  // Bước 0: Giữ nguyên các dòng thuộc DVKT chưa móc máy & đánh dấu chiếm dụng máy hiện tại của chúng
   for (let i = 0; i < outRows.length; i++) {
     const r = outRows[i];
     const pool = (dvktMachineMap[r.dvktKey] || []).filter(Boolean);
@@ -626,7 +617,7 @@ export function autoAssignMachinesNoOverlap(
     }
   }
 
-  // Bước 2: Sắp xếp các dòng cần gán máy theo thứ tự thời gian tăng dần (tối ưu cho bài toán tô màu đồ thị khoảng)
+  // Sắp xếp các dòng thuộc DVKT đã móc máy theo thứ tự thời gian tăng dần
   mappedIndices.sort((ia, ib) => {
     const a = outRows[ia];
     const b = outRows[ib];
@@ -639,26 +630,62 @@ export function autoAssignMachinesNoOverlap(
     return a.index - b.index;
   });
 
-  const rrCursor = new Map<string, number>();
   const machineUsageCounts: Record<string, number> = {};
   let changedCount = 0;
   let unchangedCount = 0;
   let conflictCount = 0;
 
+  // Bước 1: Nếu bật preserveValidExisting -> giữ nguyên các dòng đã có đúng mã máy (thuộc nhóm) và KHÔNG trùng/chạm giờ
+  const needsReassign: Array<{ idx: number; reason: 'MISSING' | 'WRONG_MACHINE' | 'OVERLAP' | 'REBALANCE' }> = [];
+
   for (const idx of mappedIndices) {
+    const r = outRows[idx];
+    const pool = (dvktMachineMap[r.dvktKey] || []).filter(Boolean);
+    const origTrim = r.originalMaMay.trim();
+    const matchedPoolCode = origTrim
+      ? pool.find(m => m.trim().toUpperCase() === origTrim.toUpperCase())
+      : undefined;
+
+    if (preserveValidExisting) {
+      if (!origTrim) {
+        needsReassign.push({ idx, reason: 'MISSING' });
+        continue;
+      }
+      if (!matchedPoolCode) {
+        needsReassign.push({ idx, reason: 'WRONG_MACHINE' });
+        continue;
+      }
+      if (!isMachineFree(matchedPoolCode, r.startMin, r.endMin)) {
+        needsReassign.push({ idx, reason: 'OVERLAP' });
+        continue;
+      }
+
+      // Đã gán đúng máy và không trùng/chạm giờ với ai -> GIỮ NGUYÊN
+      r.assignedMaMay = origTrim;
+      addOccupancy(origTrim, r.startMin, r.endMin, r.maLk);
+      machineUsageCounts[matchedPoolCode] = (machineUsageCounts[matchedPoolCode] || 0) + 1;
+      r.status = 'UNCHANGED';
+      r.statusNote = `Giữ nguyên ${origTrim} (đúng máy, không trùng)`;
+      unchangedCount++;
+    } else {
+      needsReassign.push({ idx, reason: 'REBALANCE' });
+    }
+  }
+
+  // Bước 2: Chỉ điều chỉnh / bổ sung mã máy vòng lặp cho các dòng thiếu, sai hoặc bị trùng/chạm giờ
+  const rrCursor = new Map<string, number>();
+
+  for (const { idx, reason } of needsReassign) {
     const r = outRows[idx];
     const pool = (dvktMachineMap[r.dvktKey] || []).filter(Boolean);
     const startOffset = rrCursor.get(r.dvktKey) || 0;
 
     let chosen: string | null = null;
     let chosenPos = -1;
-    let dateValidCount = 0;
 
     for (let k = 0; k < pool.length; k++) {
       const pos = (startOffset + k) % pool.length;
       const cand = pool[pos];
-      if (!isDateValidForMachine(cand, r.serviceDateYmd)) continue;
-      dateValidCount++;
       if (isMachineFree(cand, r.startMin, r.endMin)) {
         chosen = cand;
         chosenPos = pos;
@@ -672,9 +699,17 @@ export function autoAssignMachinesNoOverlap(
       rrCursor.set(r.dvktKey, (chosenPos + 1) % pool.length);
       machineUsageCounts[chosen] = (machineUsageCounts[chosen] || 0) + 1;
 
-      if (chosen !== r.originalMaMay) {
+      if (chosen.trim().toUpperCase() !== r.originalMaMay.trim().toUpperCase()) {
         r.status = 'ASSIGNED';
-        r.statusNote = r.originalMaMay ? `Đổi từ ${r.originalMaMay} → ${chosen}` : `Gán mới: ${chosen}`;
+        if (reason === 'MISSING') {
+          r.statusNote = `Thiếu mã máy → bổ sung ${chosen}`;
+        } else if (reason === 'WRONG_MACHINE') {
+          r.statusNote = `Sai mã máy (${r.originalMaMay}) → đổi sang ${chosen}`;
+        } else if (reason === 'OVERLAP') {
+          r.statusNote = `Trùng giờ máy (${r.originalMaMay}) → đổi sang ${chosen}`;
+        } else {
+          r.statusNote = r.originalMaMay ? `Đổi từ ${r.originalMaMay} → ${chosen}` : `Gán mới: ${chosen}`;
+        }
         changedCount++;
       } else {
         r.status = 'UNCHANGED';
@@ -684,10 +719,7 @@ export function autoAssignMachinesNoOverlap(
     } else {
       r.assignedMaMay = r.originalMaMay;
       r.status = 'CONFLICT';
-      r.statusNote =
-        dateValidCount === 0
-          ? `Không có máy nào trong nhóm (${pool.length} máy) còn hiệu lực vào ngày ${r.serviceDateYmd}`
-          : `Cả ${dateValidCount} máy hợp lệ trong nhóm đều đang bận trùng khung giờ này`;
+      r.statusNote = `Cả ${pool.length} máy trong nhóm đều đang bận (trùng/chạm giờ) trong khung giờ này`;
       conflictCount++;
     }
   }

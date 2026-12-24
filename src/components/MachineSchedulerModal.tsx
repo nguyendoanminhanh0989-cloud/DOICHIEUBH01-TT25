@@ -72,7 +72,7 @@ export default function MachineSchedulerModal({
   );
 
   // Tùy chọn
-  const [respectEffectiveDate, setRespectEffectiveDate] = useState<boolean>(true);
+  const [preserveValidExisting, setPreserveValidExisting] = useState<boolean>(true);
   const [mau09Reason, setMau09Reason] = useState<string>('Cập nhật mã máy');
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -300,7 +300,7 @@ export default function MachineSchedulerModal({
       return;
     }
     const res = autoAssignMachinesNoOverlap(rows, dvktMachineMap, catalog, {
-      respectEffectiveDate,
+      preserveValidExisting,
     });
     setRows(res.rows);
     setScheduleStats(res.stats);
@@ -312,8 +312,8 @@ export default function MachineSchedulerModal({
       ok: s.conflictCount === 0,
       text:
         s.conflictCount === 0
-          ? `🎉 Sắp xếp hoàn tất! Đã đổi mã máy ${s.changedCount.toLocaleString()} dòng (giữ nguyên ${s.unchangedCount.toLocaleString()} dòng hợp lệ, bỏ qua ${s.unmappedRowsCount.toLocaleString()} dòng chưa móc máy). Trùng giờ máy: ${s.beforeOverlapCount} ➔ ${s.afterOverlapCount}!`
-          : `⚠️ Đã đổi mã máy ${s.changedCount.toLocaleString()} dòng, nhưng còn ${s.conflictCount.toLocaleString()} dòng KHÔNG ĐỦ MÁY TRỐNG trong cùng khung giờ (đang lọc hiển thị các dòng xung đột). Hãy bổ sung thêm máy cho DVKT hoặc kiểm tra ngày hiệu lực TU_NGAY.`,
+          ? `🎉 Sắp xếp hoàn tất! Đã đổi mã máy ${s.changedCount.toLocaleString()} dòng (giữ nguyên ${s.unchangedCount.toLocaleString()} dòng hợp lệ, bỏ qua ${s.unmappedRowsCount.toLocaleString()} dòng chưa móc máy). Trùng/chạm giờ máy: ${s.beforeOverlapCount} ➔ ${s.afterOverlapCount}!`
+          : `⚠️ Đã đổi mã máy ${s.changedCount.toLocaleString()} dòng, nhưng còn ${s.conflictCount.toLocaleString()} dòng KHÔNG ĐỦ MÁY TRỐNG trong cùng khung giờ (kết thúc dịch vụ này không được chạm phút bắt đầu dịch vụ khác). Hãy bổ sung thêm máy cho DVKT.`,
     });
   };
 
@@ -448,16 +448,16 @@ export default function MachineSchedulerModal({
           </button>
 
           <label
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-white border border-slate-300 text-[11px] font-bold text-slate-700 cursor-pointer select-none"
-            title="Chỉ chọn mã máy có ngày thực hiện nằm trong khoảng TU_NGAY – DEN_NGAY của danh mục máy"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-[11px] font-bold text-emerald-900 cursor-pointer select-none"
+            title="Mặc định BẬT: Nếu DVKT đã gán đúng máy (thuộc nhóm máy đã móc) và không trùng/chạm giờ với ai thì GIỮ NGUYÊN; chỉ bổ sung/đổi cho các dòng thiếu, sai máy hoặc bị trùng/chạm giờ."
           >
             <input
               type="checkbox"
-              checked={respectEffectiveDate}
-              onChange={e => setRespectEffectiveDate(e.target.checked)}
-              className="w-3.5 h-3.5 accent-indigo-600 cursor-pointer"
+              checked={preserveValidExisting}
+              onChange={e => setPreserveValidExisting(e.target.checked)}
+              className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer"
             />
-            Kiểm tra TU_NGAY–DEN_NGAY
+            Giữ nguyên dòng đúng máy &amp; không trùng
           </label>
 
           <button
@@ -970,9 +970,12 @@ export default function MachineSchedulerModal({
                         </td>
                         <td className="px-2 py-1.5 whitespace-nowrap">
                           {r.status === 'ASSIGNED' ? (
-                            <span className="inline-flex items-center gap-1 text-emerald-700 font-bold">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Đã đổi máy
+                            <span
+                              className="inline-flex items-center gap-1 text-emerald-700 font-bold"
+                              title={r.statusNote}
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              {r.statusNote || 'Đã đổi máy'}
                             </span>
                           ) : r.status === 'CONFLICT' ? (
                             <span

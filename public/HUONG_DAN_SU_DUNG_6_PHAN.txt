@@ -8,12 +8,13 @@ MỤC LỤC TOÀN BỘ TÀI LIỆU:
   PHẦN 1: ĐỐI CHIẾU BH01 (HIS ↔ BHXH -> FILE 21 CỘT / CHUẨN BH01 -> ĐẨY TT12)
   PHẦN 2: CHỨNG TỪ TT12 – MẪU 01/BH (XML) – KÝ SỐ PDF MẪU 02/BH
   PHẦN 3: HỒ SƠ CHỨNG TỪ TT25 (8 MẪU: CT03..CT07, MẪU 06/09/10 -> KÝ & GỬI CỔNG)
-  PHẦN 4: ĐỌC & KÝ XML 3176 – 3556 (15 BẢNG) & LẬP MẪU 09/BH
+  PHẦN 4: ĐỌC, SỬA & KÝ XML 3176 – 3556 (15 BẢNG), SỬA EXCEL XML1/2/3,
+          SẮP MÃ MÁY XML3 TỰ ĐỘNG & LẬP MẪU 09/BH
   PHẦN 5: KHÁM SỨC KHỎE (EMRHUB / API — CHUẨN QĐ 2062/QĐ-BYT)
   PHẦN 6: HƯỚNG DẪN CẤU HÌNH CHỮ KÝ SỐ (VNPT SMARTCA, VIETTEL MYSIGN, CỔNG BHYT)
           VÀ CÁCH KÝ BẰNG USB TOKEN (.BAT) (BAO GỒM MỤC 6.4 GỠ CHẶN FILE .BAT)
   PHẦN 7: CHẤM CÔNG VÀ DOANH THU (XML 3176/3556 • XML 2 + XML 3 • BHYT & VIỆN PHÍ)
-  PHỤ LỤC: XỬ LÝ NHANH 15 LỖI THƯỜNG GẶP
+  PHỤ LỤC: XỬ LÝ NHANH 17 LỖI THƯỜNG GẶP
 
 ================================================================================
 0. ĐĂNG NHẬP, PHÂN QUYỀN, LƯU PHIÊN F5 & BẢO MẬT
@@ -42,12 +43,15 @@ Bước 3 — Hiểu rõ cơ chế Lưu phiên khi bấm F5 & Bảo mật dữ l
        tuyệt đối dữ liệu bệnh nhân/nhân sự.
      [LƯU Ý] Bấm `F5` hoặc tắt tab sẽ XÓA SẠCH dữ liệu Phần 3 và Phần 7! Luôn
              nhớ Xuất Excel / Xuất XML hoặc Gửi Cổng xong trước khi F5.
-  3) Cấu hình API EMRHUB (Phần 5):
+  3) Cấu hình API EMRHUB (Phần 5) & Danh mục / Bảng móc Mã máy XML3 (Phần 4):
      - Tài khoản, mật khẩu, Public Key và Private Key EMRHUB được lưu **CỤC BỘ
        100%** ngay trên trình duyệt máy đang ngồi (`localStorage` + `IndexedDB`),
        tuyệt đối KHÔNG đồng bộ lên cloud hay máy chủ khác để bảo mật khóa riêng.
+     - Danh mục Mã máy và bảng móc nối `DVKT ↔ Mã máy` của tính năng "Điều
+       chỉnh Mã máy (XML3)" ở Phần 4 cũng được lưu bền trên `localStorage` để
+       không phải nạp lại mỗi lần bấm F5 hoặc mở lại trình duyệt.
      [GỢI Ý] Nếu đổi sang máy tính hoặc trình duyệt khác, nhớ mở lại "Cấu hình
-             API EMRHUB" để nhập lại thông tin của máy mới.
+             API EMRHUB" và Import lại Danh mục Mã máy cho máy mới.
 
 - Cần tải lại bản hướng dẫn mới nhất bất cứ lúc nào: Bấm nút xanh lá
   "HDSD (.txt)" ở góc trên phải Header hoặc link "Tải HDSD đầy đủ (.txt)" ở
@@ -281,12 +285,15 @@ BƯỚC 4 — Chọn hồ sơ & Thực hiện Ký số / Gửi Cổng / Xuất f
     5) "Xuất Excel (N)"    : Xuất danh sách kèm cột `TRANG_THAI_KY_SO` để báo cáo.
 
 ================================================================================
-PHẦN 4: ĐỌC & KÝ XML 3176 – 3556 (15 BẢNG) & LẬP MẪU 09/BH
+PHẦN 4: ĐỌC, SỬA & KÝ XML 3176 – 3556 (15 BẢNG), SỬA EXCEL XML1/2/3,
+        SẮP MÃ MÁY XML3 TỰ ĐỘNG & LẬP MẪU 09/BH
 ================================================================================
 >>> QUY TRÌNH TÓM TẮT 5 BƯỚC:
-    1. Mở XML 3176/3556 -> 2. Chọn chuẩn & soi Tab "Báo lỗi" ->
-    3. Sửa trên 15 Bảng & bấm "Tính lại chi phí" -> 4. (Nếu cần) Lập "Mẫu 09/BH" ->
-    5. Ký số / Ký & Gửi Cổng / Xuất XML (`Xuất Đã Ký`, `Xuất K.Ký`, `Xuất Rõ`).
+    1. Mở XML 3176/3556 -> 2. Chọn chuẩn & soi Tab "Bảng lỗi" ->
+    3. Sửa trực tiếp trên 15 Bảng HOẶC sửa hàng loạt bằng Excel (Mục 4A) HOẶC
+       tự động sắp xếp Mã máy XML3 (Mục 4B) ->
+    4. (Nếu cần) Lập & Xuất Mẫu 09/BH trực tiếp hoặc từ Excel (Mục 4C) ->
+    5. Ký số / Ký & Gửi Cổng / Xuất XML (`Gộp` hoặc `Tách lẻ`).
 
 BƯỚC 1 — Mở file XML Giám định từ HIS:
   - Bấm "Mở XML 3176 / 3556" (hoặc click khung nét đứt giữa màn hình) -> chọn
@@ -296,41 +303,163 @@ BƯỚC 1 — Mở file XML Giám định từ HIS:
      Thuốc, `XML3` DVKT & VTYT, `XML4` CLS, `XML5` Diễn biến, `XML6` HIV,
      `XML7` Giấy ra viện, `XML8` Tóm tắt HSBA, `XML9` Chứng sinh, `XML10` Nghỉ
      dưỡng thai, `XML11` Nghỉ BHXH, `XML12` GĐYK, `XML13` Chuyển tuyến, `XML14`
-     Hẹn khám lại, `XML15` Lao) + Tab `Báo lỗi` + Tab `Mẫu 09/BH`.
+     Hẹn khám lại, `XML15` Lao) + Tab `Bảng lỗi` + Tab `Hồ sơ 09/BH (Điều chỉnh)`.
+  - Hệ thống tự động chuẩn hóa cột `STT` của `XML2`, `XML3`, `XML4`, `XML5` về
+    `1..N` riêng cho từng hồ sơ bệnh nhân (`MA_LK`) để khớp XML từng ca trên
+    Cổng BHXH, đồng thời vẫn giữ nguyên `STT_GOC_XML` để đối chiếu.
   - Muốn làm đợt file mới -> bấm nút đỏ "Xóa".
 
-BƯỚC 2 — Chọn chuẩn đầu ra (3176 / 3556) & Soi Tab "Báo lỗi":
+BƯỚC 2 — Chọn chuẩn đầu ra (3176 / 3556) & Soi Tab "Bảng lỗi":
   - Ở công tắc góc trên trái, chọn chuẩn xuất (`3176` hoặc `3556`) -> hệ thống
-    tự kiểm tra quy tắc tương ứng.
-  - Mở Tab "Báo lỗi" -> click trực tiếp vào từng dòng lỗi để nhảy thẳng đến
-    đúng Bảng và dòng đang bị sai/thiếu.
+    tự kiểm tra quy tắc và chuyển đổi cấu trúc trường tương ứng.
+  - Mở Tab "Bảng lỗi" -> lọc theo mức độ / nhóm lỗi (Trùng máy, Thiếu máy,
+    Trùng YL, Chồng NV, CĐHA, Ngoài giờ, Chi phí...), click vào từng dòng lỗi
+    để nhảy thẳng đến đúng Bảng và dòng đang bị sai/thiếu.
+  - Bấm **"Xuất Excel Bảng lỗi"** để xuất danh sách lỗi phân sheet theo từng
+    nhóm lỗi gửi các khoa/phòng rà soát.
 
-BƯỚC 3 — Sửa dữ liệu 15 Bảng & Bấm "Tính lại chi phí":
-  - Chọn tab `Bảng 1`..`Bảng 15` để rà soát, tìm theo `MA_LK` / Họ tên, sửa ô
-    trực tiếp hoặc thêm/xóa dòng.
+BƯỚC 3 — Sửa dữ liệu trực tiếp trên 15 Bảng & Tính lại chi phí:
+  - Chọn tab `Bảng 1`..`Bảng 15` để rà soát, tìm theo `MA_LK` / Họ tên / Mã DV,
+    sửa ô trực tiếp hoặc thêm/xóa dòng.
   - [QUAN TRỌNG] Sau khi sửa số lượng, đơn giá, tỷ lệ hoặc xóa dòng ở `Bảng 2
     (XML2 Thuốc)` hoặc `Bảng 3 (XML3 DVKT & VTYT)`:
-    -> Bắt buộc bấm nút "Tính lại chi phí" (biểu tượng máy tính) để hệ thống tự
-       cộng lại các cột tổng chi lên `Bảng 1 (XML1)`, tránh lệch giữa XML1 với
-       XML2 + XML3 khi đẩy Cổng!
+    -> Bắt buộc bấm nút xanh lá **"Đồng bộ & Tính lại Giá / Tổng tiền
+       (XML2,3 ➔ XML1)"** để hệ thống tự cộng lại các cột tổng chi lên `Bảng 1
+       (XML1)`, tránh lệch giữa XML1 với XML2 + XML3 khi đẩy Cổng!
 
-BƯỚC 4 — Lập & Gửi "Mẫu 09/BH" (dùng khi Điều chỉnh / Thu hồi ĐNTT):
-  1) Ở `Bảng 1 (XML1)`, tích chọn các hồ sơ cần điều chỉnh/thu hồi -> bấm nút
-     xanh đậm "Tạo Hồ sơ 09/BH (N HS)".
-  2) Chọn loại nghiệp vụ (`Điều chỉnh` / `Thu hồi`), nhập lý do và sửa các
-     trường thông tin/chi phí (ô sửa được tô màu nổi bật). Có thể tích đồng bộ
-     ngược dữ liệu vào bộ XML 3176 gốc -> bấm Lưu.
-  3) Sang Tab "Mẫu 09/BH" để "Xuất Excel Mẫu 09/BH", "In PDF Mẫu 09/BH" hoặc
-     gửi thẳng Mẫu 09/BH lên Cổng BHXH.
+--------------------------------------------------------------------------------
+4A. SỬA TRỰC TIẾP XML 3176 / 3556 BẰNG EXCEL (XML1, XML2, XML3)
+--------------------------------------------------------------------------------
+Dùng khi cần sửa hàng loạt nhiều dòng/hồ sơ rồi xuất thẳng ra file XML 3176
+hoặc 3556 mới (KHÔNG qua Mẫu 09/BH):
+  - Vị trí: Thanh công cụ màu xanh ngọc **`Sửa trực tiếp XML 3176/3556 bằng
+    Excel`** nằm ngay trên các tab `Bảng lỗi`, `Bảng 1`, `Bảng 2`, `Bảng 3`.
+  - BƯỚC 1 — Xuất Excel để sửa:
+    + Bấm **`Xuất Excel XML1`**, **`Xuất Excel XML2`**, **`Xuất Excel XML3`**
+      hoặc **`Xuất XML1+2+3`** (gộp cả 3 sheet trong 1 file).
+    + Toàn bộ ô dữ liệu được ép định dạng **Text (`@`)** để Excel giữ nguyên số
+      `0` đầu (`MA_NHOM`, `SO_CCCD`, `MATINH_CU_TRU`...), ngày giờ 12 ký tự và số
+      thập phân.
+    + Cột **`ROW_ID`** ở cuối bảng là khóa đối chiếu chính xác 100% từng dòng.
+      Trên sheet `XML2` và `XML3`, hai cột `HO_TEN` và `STT_GOC_XML` chỉ để tham
+      khảo nhìn cho dễ, KHÔNG được ghi ngược vào thẻ XML.
+  - BƯỚC 2 — Sửa dữ liệu trên Excel rồi lưu lại (`.xlsx`):
+    + Sửa trực tiếp giá trị cần thay đổi (VD: `MA_MAY`, `NGAY_TH_YL`,
+      `MA_BAC_SI`, `DON_GIA_BH`, `MA_BENH_CHINH`, `GHI_CHU`...).
+    + [LƯU Ý] Giữ nguyên cột `ROW_ID` (giúp sửa an toàn được cả `MA_LK`/`STT`).
+      Nếu xóa mất `ROW_ID`, phần mềm vẫn tự khớp dự phòng theo `MA_LK + STT`
+      hoặc `(MA_LK, NGAY_YL, mã DV/thuốc)`.
+    + Có thể xóa bớt các dòng hoặc cột không cần sửa trước khi Import. Các cột
+      ghi chú riêng bạn tự thêm trong Excel sẽ bị bỏ qua, không lọt vào XML.
+  - BƯỚC 3 — Import ngược lại để cập nhật trực tiếp XML:
+    + Nếu có sửa đơn giá/số lượng, tích ô **`Tự tính lại tiền (XML2,3 ➔ XML1)`**.
+    + Bấm nút xanh lá **`Import Excel → Sửa XML 3176/3556`** -> chọn 1 hoặc
+      nhiều file `.xlsx`/`.xls` đã sửa.
+  => KẾT QUẢ: Phần mềm cập nhật thẳng vào dữ liệu XML đang mở (không báo lệch
+     giả kiểu `77100` vs `77100.000`, chỉ đánh dấu đã sửa đúng hồ sơ/bảng có
+     thay đổi), tự chạy lại `Bảng lỗi` và báo rõ số HS/dòng/ô đã cập nhật.
+     Sau đó sang Bước 5 để `Xuất K.Ký` / `Ký số` / `Xuất Đã Ký` / `Xuất Rõ`!
 
-BƯỚC 5 — Ký số, Gửi Cổng & Phân biệt 3 nút Xuất XML:
+--------------------------------------------------------------------------------
+4B. ĐIỀU CHỈNH & SẮP XẾP MÃ MÁY TỰ ĐỘNG CHO XML3 (KHÔNG TRÙNG / CHẠM GIỜ)
+--------------------------------------------------------------------------------
+Dùng khi cần chia lại `MA_MAY` cho các DVKT có nhiều máy (VD: Điện châm có 10
+máy, Hồng ngoại có 4 máy...) sao cho không bị trùng hoặc chạm giờ nhau:
+  - BƯỚC 1 — Mở công cụ:
+    + Trong Phần 4, bấm nút tím **`Điều chỉnh Mã máy (XML3)`** nằm ngay cạnh
+      nút `Import Excel → Sửa XML` trên thanh công cụ màu xanh ngọc.
+  - BƯỚC 2 — Nạp dữ liệu XML3:
+    + Bấm **`Import Excel XML3`** (chọn file Excel XML3 đã xuất) HOẶC bấm
+      **`Lấy từ XML3 đang mở`** để nạp trực tiếp từ bộ XML đang mở trên màn hình.
+  - BƯỚC 3 — Nạp Danh mục Mã máy:
+    + Bấm **`Import Danh mục Mã máy`** -> chọn file Excel danh mục máy bệnh
+      viện theo đúng chuẩn cột: `STT`, `TEN_TB`, `KY_HIEU`, `CONGTY_SX`,
+      `NUOC_SX`, `NAM_SX`, `NAM_SD`, `MA_MAY`, `SO_LUU_HANH`, `HD_TU`, `HD_DEN`,
+      `TU_NGAY`, `DEN_NGAY`.
+    + Danh mục máy được tự lưu lại (`localStorage`) cho các lần sau.
+    + [LƯU Ý] Phần mềm **KHÔNG** kiểm tra/ràng buộc cột `TU_NGAY – DEN_NGAY`.
+  - BƯỚC 4 — Móc nối DVKT với nhóm Mã máy (Tab `1. Bàn móc DVKT ↔ Mã máy`):
+    + Bên trái là danh sách duy nhất các **DVKT** có trong XML3 đã nạp (kèm số
+      lượt và số dòng đang thiếu mã máy).
+    + Bấm chọn 1 DVKT bên trái -> dùng ô tìm kiếm bên phải (VD: gõ `"châm cứu"`
+      hoặc `"hồng ngoại"`) -> tích chọn **1 hoặc nhiều mã máy** (hoặc bấm
+      **`Chọn tất cả đang lọc`** để móc nhanh toàn bộ nhóm máy).
+    + [QUAN TRỌNG] **Chỉ những DVKT được móc ít nhất 1 mã máy** mới được sắp xếp
+      tự động. Các DVKT để trống (hiển thị `Giữ nguyên (không sắp)`) sẽ giữ
+      nguyên mã máy cũ 100% và vẫn được khóa khung giờ để không bị DVKT khác
+      gán đè vào. Bảng móc này tự lưu lại cho các lần sau.
+  - BƯỚC 5 — Chạy **`Tự động sắp xếp Mã máy`**:
+    + Tích ô **`Giữ nguyên dòng đúng máy & không trùng`** (mặc định **BẬT**):
+      * Dòng nào đã có **đúng mã máy** (thuộc nhóm máy đã móc cho DVKT) và
+        **không trùng/chạm giờ** với ai sẽ được **giữ nguyên hoàn toàn** (không
+        tạo thay đổi thừa).
+      * Phần mềm **chỉ điều chỉnh hoặc bổ sung** cho các dòng bị **thiếu mã
+        máy**, **sai mã máy** (không thuộc nhóm), hoặc **bị trùng/chạm giờ**.
+      * (Bỏ tích nếu bạn muốn chia đều lại từ đầu cho toàn bộ dòng của DVKT.)
+    + Quy tắc **KHÔNG TRÙNG & KHÔNG CHẠM ĐẦU–ĐUÔI** (khoảng đóng):
+      * Trên cùng 1 mã máy, phút kết thúc ca này **KHÔNG được trùng với phút bắt
+        đầu** ca khác (phải cách nhau tối thiểu **1 phút**: VD ca trước kết thúc
+        `08:30` thì ca sau trên cùng máy phải bắt đầu từ `08:31` trở đi).
+      * Nếu 2 dòng cùng máy hợp lệ chạm/trùng giờ: dòng trước giữ nguyên, dòng
+        sau tự chuyển sang máy trống tiếp theo theo vòng lặp (round-robin).
+      * Nếu khung giờ cao điểm cả nhóm đều bận hết máy -> dòng đó giữ nguyên và
+        đánh dấu đỏ **`Xung đột / Thiếu máy`** để bạn dễ lọc xử lý.
+  - BƯỚC 6 — Xem trước kết quả (Tab `2. Xem trước & Kết quả sắp xếp XML3`) &
+    Xuất kết quả:
+    + Dùng các nút lọc nhanh (`Tất cả`, `Đã đổi mã máy`, `Xung đột / Thiếu máy`,
+      `Giữ nguyên hợp lệ`, `Chưa móc máy`), xem rõ lý do từng dòng và dải thống
+      kê số lượt phân bổ trên từng mã máy.
+    + Chọn 1 trong 3 đầu ra:
+      1) **`Xuất XML3 (Chuẩn 3176/3556)`**: tải file `.xlsx` chuẩn 3176/3556
+         (giữ `ROW_ID`) để bấm `Import Excel → Sửa XML 3176/3556`.
+      2) **`Xuất XML3 (Mẫu 09/BH)`**: nhập ô `Lý do ĐC 09/BH` (mặc định `"Cập
+         nhật mã máy"`) rồi bấm xuất -> tải file `.xlsx` đúng chuẩn cột tab
+         `Hồ sơ 09/BH` để vào đó bấm `Import Excel → Tạo 09/BH`.
+      3) **`Áp dụng thẳng (N)`**: đổ trực tiếp mã máy mới vào bảng XML3 đang mở
+         mà không cần tải rồi import lại (chỉ hiện khi đang mở XML và có dòng đổi).
+
+--------------------------------------------------------------------------------
+4C. LẬP, KÝ SỐ & XUẤT "MẪU 09/BH" (TRỰC TIẾP HOẶC HÀNG LOẠT BẰNG EXCEL)
+--------------------------------------------------------------------------------
+Dùng khi cần lập Bảng kê chi tiết điều chỉnh / thu hồi ĐNTT (Mẫu số 09/BH —
+TT12/2026/TT-BTC):
+  - Cách 1 — Lập trực tiếp từng/nhóm hồ sơ:
+    1) Ở `Bảng 1 (XML1)`, tích chọn các hồ sơ cần điều chỉnh/thu hồi -> bấm nút
+       xanh đậm **"Tạo Hồ sơ 09/BH (N HS)"** (hoặc **"Thu hồi ĐNTT BH09"**).
+    2) Các chỉnh sửa bạn đã làm trên Bảng 1–3 sẽ tự động được mang sang Mẫu
+       09/BH. Nhập lý do, rà soát các trường điều chỉnh (ô sửa được tô màu nổi
+       bật; có thể sửa trực tiếp `STT_XML` khi cần), có thể **Ký số & Xuất XML**
+       ngay trong cửa sổ 09/BH hoặc bấm Lưu.
+  - Cách 2 — Sửa hàng loạt 2.000+ HS bằng Excel -> Tự tạo Mẫu 09/BH:
+    1) Mở tab **`Hồ sơ 09/BH (Điều chỉnh)`**, trên thanh màu vàng bấm
+       **`Xuất Excel XML1`**, **`XML2`**, **`XML3`** hoặc **`XML1+2+3`**.
+    2) Sửa giá trị sai ngoài Excel (giữ nguyên `MA_LK` & `STT`; cột `STT` đã
+       chuẩn hóa `1..N/BN`, cột `STT_GOC_XML` chỉ để tham khảo), điền cột
+       `LYDO_DIEUCHINH` và `TRANGTHAI_09` (`1` thu hồi, `2` điều chỉnh, `4` xin
+       ý kiến) nếu cần.
+    3) Điền nhanh trên thanh vàng: **`Lý do ĐC mặc định`** (bấm `Áp lý do` để
+       đồng bộ hàng loạt), **`Người lập biểu`**, **`Thủ trưởng ĐV`**, kiểm tra
+       tùy chọn **`Chuẩn hóa STT_XML (1..N/BN)`**.
+    4) Bấm **`Import Excel → Tạo 09/BH`** -> phần mềm tự đối chiếu, bỏ qua dòng
+       không đổi và tự lập Mẫu 09/BH cho toàn bộ hồ sơ có thay đổi.
+  - Xuất file & Gửi Cổng trong tab `Hồ sơ 09/BH (Điều chỉnh)`:
+    + Xuất XML tách lẻ (nén `.zip` nếu > 1 HS) theo đúng tên **`<Tên bệnh
+      nhân>_<dd-MM-yyyy>_bh09.xml`**.
+    + Xuất PDF tách lẻ (`.zip`) theo tên **`<Tên bệnh nhân>_<dd-MM-yyyy>_bh09.pdf`**
+      hoặc xuất Excel 22 cột / gửi thẳng Mẫu 09/BH lên Cổng BHXH.
+
+BƯỚC 5 — Ký số, Gửi Cổng & Phân biệt chế độ Xuất `Gộp / Tách lẻ`:
   - Ở `Bảng 1 (XML1)`, tích chọn hồ sơ cần xử lý (nếu chưa cài CKS/Cổng bấm
     "Cấu hình CKS" theo Mục 6.1):
     1) "Ký số (N HS)" / "Ký tất cả": Ký SmartCA, MySign hoặc USB Token (tùy chọn
        đóng gói từng HS lẻ hoặc gộp chung).
     2) "Ký & Gửi Cổng (N)": Ký số xong tự động đẩy thẳng từng hồ sơ lên Cổng
        Giám định BHXH (`guiHoSoXmlQD3176`).
-    3) Phân biệt chính xác 3 nút tải `.xml` (tránh tải nhầm!):
+    3) Chọn kiểu đóng gói tại công tắc **`Xuất: Gộp | Tách lẻ`**:
+       - **`Gộp`**: xuất tất cả hồ sơ đang chọn vào 1 file `.xml` chung.
+       - **`Tách lẻ`**: tách mỗi hồ sơ thành 1 file `.xml` độc lập (`SOLUONGHOSO
+         = 1`), tự đóng gói `.zip` nếu chọn nhiều hơn 1 hồ sơ.
+    4) Phân biệt chính xác 3 nút tải `.xml` (tránh tải nhầm!):
        - "Xuất Đã Ký (N)" (xanh ngọc): Xuất file XML Base64 ĐÃ KÝ SỐ để nộp
          Cổng. (Nếu HS chưa ký, mới sửa hoặc mới đổi chuẩn 3176<->3556, hệ
          thống tự bật bảng ký trước rồi mới tải).
@@ -338,9 +467,9 @@ BƯỚC 5 — Ký số, Gửi Cổng & Phân biệt 3 nút Xuất XML:
          ký ngoài bằng file `.bat`).
        - "Xuất Rõ (N)" (tím): Xuất XML KHÔNG MÃ HÓA Base64 — mở bằng Notepad
          đọc trực tiếp toàn bộ thẻ XML1..XML15 để soi lỗi.
-    4) Nút đen "Excel" -> xuất toàn bộ bảng thành `.xlsx`; nút "Xem XML" -> xem
-       nhanh mã XML tại chỗ. Cuối mỗi dòng trên `Bảng 1` còn có 3 nút tắt làm
-       nhanh cho riêng 1 hồ sơ đó (`Ký`, `Tải`, `Rõ`).
+    5) Nút đen "Excel" -> xuất toàn bộ 15 bảng thành `.xlsx`; nút "Xem XML" ->
+       xem nhanh mã XML tại chỗ. Cuối mỗi dòng trên `Bảng 1` còn có 3 nút tắt
+       làm nhanh cho riêng 1 hồ sơ đó (`Ký`, `Tải`, `Rõ`).
 
 ================================================================================
 PHẦN 5: KHÁM SỨC KHỎE (EMRHUB / API — CHUẨN QĐ 2062/QĐ-BYT)
@@ -703,7 +832,7 @@ BƯỚC 5 — Chi tiết 6 Bộ File Excel xuất về máy (hàng nút trên th
      `XML4`, bác sĩ chỉ định, người thực hiện, bác sĩ đọc KQ và thời gian `KQ - TH`.
 
 ================================================================================
-PHỤ LỤC: XỬ LÝ NHANH 15 LỖI THƯỜNG GẶP
+PHỤ LỤC: XỬ LÝ NHANH 17 LỖI THƯỜNG GẶP
 ================================================================================
 1. Phần mềm báo phân hệ bị `KHÓA` / `Khóa quyền`:
    -> Tài khoản của bạn đang bị Admin tắt quyền ở phân hệ đó. Liên hệ Admin vào
@@ -775,4 +904,18 @@ PHỤ LỤC: XỬ LÝ NHANH 15 LỖI THƯỜNG GẶP
        viên (do lưu RAM nên mất sau F5). Kiểm tra lại tích chọn 7 ngày, chế độ
        T7/CN (`Hành chính Sáng`, `Chiều`, `Sáng + Chiều`) và bỏ tích `Tính hoạt
        động trong giờ nghỉ trưa là Ngoài giờ HC` nếu không chấm ngoài giờ trưa.
+
+16. Sắp xếp Mã máy XML3 (Mục 4B) báo đỏ `Xung đột / Thiếu máy`:
+    -> Do tại khung giờ đó số ca chạy đồng thời vượt quá số máy trong nhóm đã móc
+       cho DVKT (hoặc 2 ca chạm đầu–đuôi cùng 1 phút, VD `08:30` kết thúc và
+       `08:30` bắt đầu). Hãy lọc nút **`Xung đột / Thiếu máy`** để kiểm tra: bổ
+       sung thêm mã máy vào nhóm DVKT đó, hoặc chỉnh giờ thực hiện cách nhau tối
+       thiểu **1 phút** rồi bấm **`Tự động sắp xếp Mã máy`** lại.
+
+17. Đẩy Mẫu 09/BH hoặc XML3 lên Cổng bị lệch `STT_XML` / báo lỗi `124`:
+    -> File XML xuất gộp từ HIS đôi khi đánh `STT` cộng dồn qua nhiều bệnh nhân
+       (không bắt đầu từ `1`). Mặc định phần mềm đã bật **`Chuẩn hóa STT_XML
+       (1..N/BN)`** và giữ cột `STT_GOC_XML` để đối chiếu. Nếu Cổng vẫn báo lỗi
+       `124`, hãy kiểm tra thứ tự dòng trên đúng file XML gốc đã gửi lần đầu
+       lên Cổng hoặc sửa trực tiếp ô `STT_XML` trong cửa sổ Mẫu 09/BH.
 ================================================================================
