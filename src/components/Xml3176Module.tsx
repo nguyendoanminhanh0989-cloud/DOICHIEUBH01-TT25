@@ -81,6 +81,11 @@ import {
   formatMau09PatientFileName,
   formatMau09PatientPdfFileName,
 } from '../lib/mau09BulkExcelService';
+import {
+  Xml3176EditableTableId,
+  exportXml3176EditableExcel,
+  applyEditedExcelToXml3176Doc,
+} from '../lib/xml3176BulkExcelService';
 import { getSessionCache, getSessionSync, removeSessionCache, setSessionCache, setSessionSync } from '../lib/sessionCache';
 
 type ActiveTab = 'ERRORS' | 'MAU09BH' | Xml3176TableId;
@@ -496,6 +501,12 @@ export default function Xml3176Module() {
   });
   const [isImportingMau09Excel, setIsImportingMau09Excel] = useState<boolean>(false);
   const mau09BulkExcelInputRef = useRef<HTMLInputElement>(null);
+
+  // Sửa trực tiếp XML 3176 / 3556 (XML1, XML2, XML3) bằng vòng lặp Xuất Excel -> Sửa -> Import Excel -> Xuất XML mới
+  const [isImportingXmlEditExcel, setIsImportingXmlEditExcel] = useState<boolean>(false);
+  const [xmlEditAutoRecalc, setXmlEditAutoRecalc] = useState<boolean>(false);
+  const [xmlEditExcelMsg, setXmlEditExcelMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const xmlEditExcelInputRef = useRef<HTMLInputElement>(null);
 
   const handleChangeMau09NguoiLap = (val: string) => {
     setMau09NguoiLapBieu(val);
@@ -1056,6 +1067,109 @@ export default function Xml3176Module() {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
 
+  // Xuất Excel dữ liệu XML1 / XML2 / XML3 để sửa trực tiếp trên dữ liệu XML 3176 / 3556 đang mở
+  const handleExportXmlEditExcel = (tables: Xml3176EditableTableId[]) => {
+    if (!doc) {
+      setXmlEditExcelMsg({
+        ok: false,
+        text: 'Vui lòng mở file XML 3176 / 3556 trước khi xuất Excel chỉnh sửa!',
+      });
+      return;
+    }
+    try {
+      const useSelected =
+        sortedSelectedIndices.length > 0 && sortedSelectedIndices.length < doc.hosoFiles.length;
+      const { fileName, rowCounts, hosoCount } = exportXml3176EditableExcel(doc, {
+        tables,
+        selectedHosoIndices: useSelected ? sortedSelectedIndices : undefined,
+        exportStandard,
+        normalizeSttPerPatient: mau09NormalizeStt,
+      });
+      const detail = tables.map(t => `${t}: ${(rowCounts[t] || 0).toLocaleString()} dòng`).join(' • ');
+      setXmlEditExcelMsg({
+        ok: true,
+        text: `✅ Đã xuất "${fileName}" (${hosoCount.toLocaleString()} HS • ${detail}). Hãy sửa giá trị cần đổi (giữ nguyên cột ROW_ID), lưu file rồi bấm "Import Excel → Sửa XML ${exportStandard}" để cập nhật trực tiếp!`,
+      });
+    } catch (err: any) {
+      setXmlEditExcelMsg({
+        ok: false,
+        text: `❌ Lỗi xuất Excel sửa XML: ${err?.message || err}`,
+      });
+    }
+  };
+
+  // Import lại 1 hoặc nhiều file Excel đã sửa (XML1 / XML2 / XML3) -> cập nhật trực tiếp XML 3176 / 3556 đang mở
+  const handleImportXmlEditExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files: File[] = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    if (!doc) {
+      setXmlEditExcelMsg({
+        ok: false,
+        text: 'Vui lòng mở file XML 3176 / 3556 gốc trước khi Import Excel để phần mềm cập nhật!',
+      });
+      e.target.value = '';
+      return;
+    }
+    setIsImportingXmlEditExcel(true);
+    setXmlEditExcelMsg({
+      ok: true,
+      text: `⏳ Đang đọc ${files.length} file Excel và cập nhật trực tiếp vào dữ liệu XML ${exportStandard}...`,
+    });
+    try {
+      const buffers = await Promise.all(
+        files.map(async f => ({
+          name: f.name,
+          data: await f.arrayBuffer(),
+        }))
+      );
+      const result = applyEditedExcelToXml3176Doc(doc, buffers, {
+        exportStandard,
+        auditConfig,
+        autoRecalculateCosts: xmlEditAutoRecalc,
+      });
+      const s = result.stats;
+      if (s.updatedFieldCount === 0) {
+        const warnText = s.warnings.length > 0 ? ` Lưu ý: ${s.warnings.join(' | ')}` : '';
+        setXmlEditExcelMsg({
+          ok: false,
+          text: `⚠️ Đã quét ${s.scannedRows.toLocaleString()} dòng (khớp ${s.matchedRows.toLocaleString()}, không khớp ${s.unmatchedRows.toLocaleString()}) nhưng KHÔNG có thay đổi nào so với XML đang mở.${warnText}`,
+        });
+      } else {
+        setDoc(result.nextDoc);
+        const parts = [
+          s.xml1UpdatedRows > 0
+            ? `XML1: ${s.xml1UpdatedRows.toLocaleString()} dòng (${s.xml1UpdatedFields.toLocaleString()} ô)`
+            : '',
+          s.xml2UpdatedRows > 0
+            ? `XML2: ${s.xml2UpdatedRows.toLocaleString()} dòng (${s.xml2UpdatedFields.toLocaleString()} ô)`
+            : '',
+          s.xml3UpdatedRows > 0
+            ? `XML3: ${s.xml3UpdatedRows.toLocaleString()} dòng (${s.xml3UpdatedFields.toLocaleString()} ô)`
+            : '',
+        ].filter(Boolean);
+        const recalcNote =
+          s.recalculatedHosoCount > 0
+            ? ` • Đã tự tính lại tiền cho ${s.recalculatedHosoCount.toLocaleString()} HS`
+            : '';
+        const unmatchedNote =
+          s.unmatchedRows > 0 ? ` • Không khớp khóa: ${s.unmatchedRows.toLocaleString()} dòng` : '';
+        const warnNote = s.warnings.length > 0 ? ` • Cảnh báo: ${s.warnings.join(' | ')}` : '';
+        setXmlEditExcelMsg({
+          ok: true,
+          text: `🎉 Đã cập nhật trực tiếp ${s.updatedHosoCount.toLocaleString()} HS (${parts.join(', ')}${recalcNote}${unmatchedNote}). Bảng lỗi còn ${result.nextDoc.errors.length.toLocaleString()} mục. Bạn có thể bấm "Xuất K.Ký", "Ký số", "Xuất Đã Ký" hoặc "Xuất Rõ" để xuất XML ${exportStandard} theo thông tin mới!${warnNote}`,
+        });
+      }
+    } catch (err: any) {
+      setXmlEditExcelMsg({
+        ok: false,
+        text: `❌ Lỗi Import Excel sửa XML: ${err?.message || err}`,
+      });
+    } finally {
+      setIsImportingXmlEditExcel(false);
+      e.target.value = '';
+    }
+  };
+
   // Xuất Excel dữ liệu XML1 / XML2 / XML3 để sửa hàng loạt bên ngoài rồi Import ngược lại tạo Mẫu 09/BH
   const handleExportMau09BulkExcel = (tables: Mau09EditableTableId[]) => {
     if (!doc) {
@@ -1472,6 +1586,7 @@ export default function Xml3176Module() {
       if (failed.length > 0) alert(`Có ${failed.length} file đọc lỗi, đã bỏ qua:\n` + failed.join('\n'));
       setDoc(parsed);
       setExportStandard(parsed.detectedStandard);
+      setXmlEditExcelMsg(null);
       setErrorSeverityFilter('ALL');
       setErrorCategoryFilter('ALL');
       // Mặc định tích chọn tất cả hồ sơ khi vừa đọc file
@@ -1495,6 +1610,7 @@ export default function Xml3176Module() {
     if (!doc) return;
     if (!window.confirm('Bạn có chắc muốn đóng và xóa toàn bộ dữ liệu XML đang mở khỏi bộ nhớ tạm?')) return;
     setDoc(null);
+    setXmlEditExcelMsg(null);
     setSelectedHosoIndices(new Set());
     setSearchTerm('');
     setSelectedHosoFilter('ALL');
@@ -3632,6 +3748,117 @@ export default function Xml3176Module() {
               )}
             </div>
           </div>
+
+          {/* THANH XUẤT / IMPORT EXCEL ĐỂ SỬA TRỰC TIẾP XML 3176 / 3556 (XML1, XML2, XML3) */}
+          {(activeTab === 'XML1' ||
+            activeTab === 'XML2' ||
+            activeTab === 'XML3' ||
+            activeTab === 'ERRORS') && (
+            <>
+              <div className="shrink-0 px-3 py-1.5 bg-teal-50/80 border-b border-teal-200 flex flex-wrap items-center gap-1.5">
+                <input
+                  ref={xmlEditExcelInputRef}
+                  type="file"
+                  multiple
+                  accept=".xlsx,.xls"
+                  className="hidden"
+                  onChange={handleImportXmlEditExcel}
+                />
+                <span className="text-[11px] font-extrabold text-teal-900 flex items-center gap-1 mr-1">
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" />
+                  Sửa trực tiếp XML {exportStandard} bằng Excel:
+                </span>
+
+                <button
+                  type="button"
+                  disabled={!doc}
+                  onClick={() => handleExportXmlEditExcel(['XML1'])}
+                  className="px-2 py-1 rounded-md bg-white hover:bg-teal-100 disabled:opacity-50 text-slate-800 border border-teal-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  title="Xuất Excel XML1 (định dạng Text, giữ khóa ROW_ID) để sửa trực tiếp thông tin XML1"
+                >
+                  <Download className="w-3 h-3" />
+                  Xuất Excel XML1
+                </button>
+                <button
+                  type="button"
+                  disabled={!doc}
+                  onClick={() => handleExportXmlEditExcel(['XML2'])}
+                  className="px-2 py-1 rounded-md bg-white hover:bg-teal-100 disabled:opacity-50 text-slate-800 border border-teal-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  title="Xuất Excel XML2 (Thuốc - định dạng Text, giữ khóa ROW_ID) để sửa trực tiếp XML2"
+                >
+                  <Download className="w-3 h-3" />
+                  Xuất Excel XML2
+                </button>
+                <button
+                  type="button"
+                  disabled={!doc}
+                  onClick={() => handleExportXmlEditExcel(['XML3'])}
+                  className="px-2 py-1 rounded-md bg-white hover:bg-teal-100 disabled:opacity-50 text-slate-800 border border-teal-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  title="Xuất Excel XML3 (DVKT/VTYT - định dạng Text, giữ khóa ROW_ID) để sửa trực tiếp XML3"
+                >
+                  <Download className="w-3 h-3" />
+                  Xuất Excel XML3
+                </button>
+                <button
+                  type="button"
+                  disabled={!doc}
+                  onClick={() => handleExportXmlEditExcel(['XML1', 'XML2', 'XML3'])}
+                  className="px-2 py-1 rounded-md bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
+                  title="Xuất gộp cả 3 sheet XML1 + XML2 + XML3 trong 1 file Excel để sửa trực tiếp XML 3176 / 3556"
+                >
+                  <Download className="w-3 h-3" />
+                  Xuất XML1+2+3
+                </button>
+
+                <span className="text-teal-300 mx-0.5">|</span>
+
+                <label
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-teal-300 text-[10.5px] font-bold text-teal-900 cursor-pointer select-none"
+                  title="Nếu bật, sau khi Import Excel có thay đổi ở XML2/XML3 sẽ tự động tính lại Thành tiền dòng và cộng dồn Tổng chi phí lên XML1"
+                >
+                  <input
+                    type="checkbox"
+                    checked={xmlEditAutoRecalc}
+                    onChange={e => setXmlEditAutoRecalc(e.target.checked)}
+                    className="w-3 h-3 accent-teal-600 cursor-pointer"
+                  />
+                  Tự tính lại tiền (XML2,3 ➔ XML1)
+                </label>
+
+                <button
+                  type="button"
+                  disabled={!doc || isImportingXmlEditExcel}
+                  onClick={() => xmlEditExcelInputRef.current?.click()}
+                  className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
+                  title={`Chọn 1 hoặc nhiều file Excel đã sửa (XML1/XML2/XML3) để cập nhật trực tiếp vào XML ${exportStandard} đang mở`}
+                >
+                  <Upload className="w-3 h-3" />
+                  {isImportingXmlEditExcel
+                    ? 'Đang Import...'
+                    : `Import Excel → Sửa XML ${exportStandard}`}
+                </button>
+              </div>
+
+              {xmlEditExcelMsg && (
+                <div
+                  className={`shrink-0 px-4 py-1.5 text-xs font-bold border-b flex items-center justify-between gap-2 ${
+                    xmlEditExcelMsg.ok
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                  }`}
+                >
+                  <span>{xmlEditExcelMsg.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setXmlEditExcelMsg(null)}
+                    className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </>
+          )}
 
           {/* NỘI DUNG BẢNG LỖI, BẢNG HỒ SƠ 09/BH HOẶC BẢNG 1..15 */}
           {activeTab === 'MAU09BH' ? (
