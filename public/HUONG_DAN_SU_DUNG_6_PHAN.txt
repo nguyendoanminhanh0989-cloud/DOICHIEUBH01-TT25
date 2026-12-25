@@ -434,6 +434,11 @@ máy, Hồng ngoại có 4 máy...) sao cho không bị trùng hoặc chạm gi�
       * **Ví dụ khác ngày:** Cùng khung giờ `07:00–07:20` nhưng sang ngày hôm
         sau (**`202612020700` – `202612020720`**) **KHÔNG bị tính là trùng
         nhau** và vẫn dùng được cùng máy A bình thường.
+      * **Ngoại lệ nhóm DVKT Xét nghiệm (`22.xxxx.xxxx`, `23.xxxx.xxxx`,
+        `24.xxxx.xxxx`):** Do máy xét nghiệm chạy được nhiều bệnh nhân cùng
+        lúc, các nhóm DVKT này **được phép chia máy trùng giờ hoặc chồng chéo
+        giờ** trên cùng 1 mã máy (không bị tính trùng máy, không báo xung đột)
+        và vẫn được chia đều vòng lặp trong nhóm máy xét nghiệm đã map.
       * Nếu 2 dòng cùng máy hợp lệ trùng/chồng giờ: dòng trước giữ nguyên, dòng
         sau tự chuyển sang máy trống tiếp theo theo vòng lặp (round-robin).
       * Nếu khung giờ cao điểm cả nhóm đều bận hết máy -> dòng đó giữ nguyên và

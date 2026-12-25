@@ -26,6 +26,7 @@ import {
   exportScheduledXml3For3176,
   exportScheduledXml3ForMau09,
   extractDistinctDvkts,
+  isLabAllowOverlapDvkt,
   loadDvktMachineMap,
   loadMachineCatalog,
   parseMachineCatalogExcel,
@@ -726,9 +727,17 @@ export default function MachineSchedulerModal({
                             <div className="text-xs font-bold text-slate-900 truncate" title={d.tenDichVu}>
                               {d.tenDichVu}
                             </div>
-                            <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5">
+                            <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2 mt-0.5">
                               <span className="font-mono font-semibold text-slate-700">{d.maDichVu || '(Không mã)'}</span>
                               <span>• {d.rowCount.toLocaleString()} lượt</span>
+                              {isLabAllowOverlapDvkt(d.maDichVu) && (
+                                <span
+                                  className="px-1.5 py-0.2 rounded bg-sky-100 text-sky-800 border border-sky-300 text-[9.5px] font-bold"
+                                  title="Nhóm Xét nghiệm (22./23./24.) chạy được nhiều bệnh nhân cùng lúc — cho phép trùng/chồng giờ máy"
+                                >
+                                  XN • cho phép trùng giờ
+                                </span>
+                              )}
                               {d.missingMachineCount > 0 && (
                                 <span className="text-amber-700 font-bold">
                                   • Thiếu máy: {d.missingMachineCount}
@@ -1001,7 +1010,13 @@ export default function MachineSchedulerModal({
                 <code className="font-mono font-bold">202612010721</code> trở đi.{' '}
                 <b>Cùng giờ nhưng khác ngày</b> (VD{' '}
                 <code className="font-mono font-bold">202612020700 → 202612020720</code>){' '}
-                <b>KHÔNG bị tính là trùng</b>.
+                <b>KHÔNG bị tính là trùng</b>.{' '}
+                <span className="text-sky-900">
+                  <b>Ngoại lệ nhóm Xét nghiệm</b> (<code className="font-mono font-bold">22.xxxx.xxxx</code>,{' '}
+                  <code className="font-mono font-bold">23.xxxx.xxxx</code>,{' '}
+                  <code className="font-mono font-bold">24.xxxx.xxxx</code>): máy chạy nhiều bệnh nhân cùng lúc nên{' '}
+                  <b>được phép trùng/chồng chéo giờ</b> và vẫn chia vòng lặp đều theo nhóm máy đã map.
+                </span>
               </div>
             </div>
 

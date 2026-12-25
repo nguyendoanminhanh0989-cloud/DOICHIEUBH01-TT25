@@ -533,6 +533,15 @@ export function extractDistinctDvkts(rows: Xml3MachineRow[]): DvktSummaryItem[] 
 }
 
 /**
+ * Nhóm DVKT Xét nghiệm (22.xxxx.xxxx, 23.xxxx.xxxx, 24.xxxx.xxxx):
+ * Máy xét nghiệm chạy được nhiều bệnh nhân cùng lúc nên ĐƯỢC PHÉP trùng hoặc chồng chéo giờ.
+ */
+export function isLabAllowOverlapDvkt(maDichVu: string): boolean {
+  const code = String(maDichVu || '').trim().toUpperCase();
+  return /^(22|23|24)\./.test(code);
+}
+
+/**
  * Kiểm tra 2 khoảng thời gian [s1, e1] và [s2, e2] có trùng/chạm giờ nhau hay không.
  * Áp dụng khoảng đóng (s2 <= e1 && s1 <= e2): KHÔNG trùng phút bắt đầu, KHÔNG trùng phút kết quả
  * và KHÔNG chồng chéo bất kỳ phút nào trong suốt khoảng thời gian sử dụng máy.
@@ -546,10 +555,12 @@ export function intervalsOverlap(s1: number, e1: number, s2: number, e2: number)
 /**
  * Đếm số dòng đang bị trùng/chạm giờ trên cùng 1 mã máy (đồng nhất 100% với isMachineFree:
  * kiểm tra mọi dịch vụ trên cùng máy theo khoảng đóng [NGAY_TH_YL, NGAY_KQ], VD 07:00–07:20).
+ * Bỏ qua nhóm DVKT Xét nghiệm 22.xxxx.xxxx, 23.xxxx.xxxx, 24.xxxx.xxxx vì được phép trùng/chồng giờ.
  */
 export function countMachineOverlaps(rows: Xml3MachineRow[], useAssigned: boolean): number {
   const byMachine = new Map<string, Xml3MachineRow[]>();
   for (const r of rows) {
+    if (isLabAllowOverlapDvkt(r.maDichVu)) continue;
     const m = (useAssigned ? r.assignedMaMay : r.originalMaMay).trim().toUpperCase();
     if (!m || r.startMin === null || r.endMin === null) continue;
     const arr = byMachine.get(m);
@@ -631,6 +642,7 @@ export function autoAssignMachinesNoOverlap(
   let unmappedRowsCount = 0;
 
   // Bước 0: Giữ nguyên các dòng thuộc DVKT chưa móc máy & đánh dấu chiếm dụng máy hiện tại của chúng
+  // (Riêng nhóm Xét nghiệm 22./23./24. cho phép chạy nhiều BN cùng lúc nên KHÔNG khóa lịch máy)
   for (let i = 0; i < outRows.length; i++) {
     const r = outRows[i];
     const pool = (dvktMachineMap[r.dvktKey] || []).filter(Boolean);
@@ -639,7 +651,7 @@ export function autoAssignMachinesNoOverlap(
       r.status = 'UNMAPPED';
       r.statusNote = 'DVKT chưa móc máy → giữ nguyên';
       unmappedRowsCount++;
-      if (r.originalMaMay) {
+      if (r.originalMaMay && !isLabAllowOverlapDvkt(r.maDichVu)) {
         addOccupancy(r.originalMaMay, r.startMin, r.endMin, r.maLk);
       }
     } else {
@@ -672,6 +684,7 @@ export function autoAssignMachinesNoOverlap(
     const r = outRows[idx];
     const pool = (dvktMachineMap[r.dvktKey] || []).filter(Boolean);
     const origTrim = r.originalMaMay.trim();
+    const allowOverlap = isLabAllowOverlapDvkt(r.maDichVu);
     const matchedPoolCode = origTrim
       ? pool.find(m => m.trim().toUpperCase() === origTrim.toUpperCase())
       : undefined;
@@ -685,17 +698,21 @@ export function autoAssignMachinesNoOverlap(
         needsReassign.push({ idx, reason: 'WRONG_MACHINE' });
         continue;
       }
-      if (!isMachineFree(matchedPoolCode, r.startMin, r.endMin)) {
+      if (!allowOverlap && !isMachineFree(matchedPoolCode, r.startMin, r.endMin)) {
         needsReassign.push({ idx, reason: 'OVERLAP' });
         continue;
       }
 
-      // Đã gán đúng máy và không trùng/chạm giờ với ai -> GIỮ NGUYÊN
+      // Đã gán đúng máy (và không trùng/chạm giờ nếu không phải nhóm XN 22/23/24) -> GIỮ NGUYÊN
       r.assignedMaMay = origTrim;
-      addOccupancy(origTrim, r.startMin, r.endMin, r.maLk);
+      if (!allowOverlap) {
+        addOccupancy(origTrim, r.startMin, r.endMin, r.maLk);
+      }
       machineUsageCounts[matchedPoolCode] = (machineUsageCounts[matchedPoolCode] || 0) + 1;
       r.status = 'UNCHANGED';
-      r.statusNote = `Giữ nguyên ${origTrim} (đúng máy, không trùng)`;
+      r.statusNote = allowOverlap
+        ? `Giữ nguyên ${origTrim} (nhóm XN 22/23/24 — cho phép trùng giờ)`
+        : `Giữ nguyên ${origTrim} (đúng máy, không trùng)`;
       unchangedCount++;
     } else {
       needsReassign.push({ idx, reason: 'REBALANCE' });
@@ -708,42 +725,56 @@ export function autoAssignMachinesNoOverlap(
   for (const { idx, reason } of needsReassign) {
     const r = outRows[idx];
     const pool = (dvktMachineMap[r.dvktKey] || []).filter(Boolean);
+    const allowOverlap = isLabAllowOverlapDvkt(r.maDichVu);
     const startOffset = rrCursor.get(r.dvktKey) || 0;
 
     let chosen: string | null = null;
     let chosenPos = -1;
 
-    for (let k = 0; k < pool.length; k++) {
-      const pos = (startOffset + k) % pool.length;
-      const cand = pool[pos];
-      if (isMachineFree(cand, r.startMin, r.endMin)) {
-        chosen = cand;
-        chosenPos = pos;
-        break;
+    if (allowOverlap) {
+      // Nhóm Xét nghiệm 22./23./24.: chia đều vòng lặp trong nhóm máy đã map, không chặn trùng/chồng giờ
+      chosenPos = startOffset % pool.length;
+      chosen = pool[chosenPos];
+    } else {
+      for (let k = 0; k < pool.length; k++) {
+        const pos = (startOffset + k) % pool.length;
+        const cand = pool[pos];
+        if (isMachineFree(cand, r.startMin, r.endMin)) {
+          chosen = cand;
+          chosenPos = pos;
+          break;
+        }
       }
     }
 
     if (chosen) {
       r.assignedMaMay = chosen;
-      addOccupancy(chosen, r.startMin, r.endMin, r.maLk);
+      if (!allowOverlap) {
+        addOccupancy(chosen, r.startMin, r.endMin, r.maLk);
+      }
       rrCursor.set(r.dvktKey, (chosenPos + 1) % pool.length);
       machineUsageCounts[chosen] = (machineUsageCounts[chosen] || 0) + 1;
 
+      const labSuffix = allowOverlap ? ' (nhóm XN cho phép trùng giờ)' : '';
       if (chosen.trim().toUpperCase() !== r.originalMaMay.trim().toUpperCase()) {
         r.status = 'ASSIGNED';
         if (reason === 'MISSING') {
-          r.statusNote = `Thiếu mã máy → bổ sung ${chosen}`;
+          r.statusNote = `Thiếu mã máy → bổ sung ${chosen}${labSuffix}`;
         } else if (reason === 'WRONG_MACHINE') {
-          r.statusNote = `Sai mã máy (${r.originalMaMay}) → đổi sang ${chosen}`;
+          r.statusNote = `Sai mã máy (${r.originalMaMay}) → đổi sang ${chosen}${labSuffix}`;
         } else if (reason === 'OVERLAP') {
           r.statusNote = `Trùng giờ máy (${r.originalMaMay}) → đổi sang ${chosen}`;
         } else {
-          r.statusNote = r.originalMaMay ? `Đổi từ ${r.originalMaMay} → ${chosen}` : `Gán mới: ${chosen}`;
+          r.statusNote = r.originalMaMay
+            ? `Đổi từ ${r.originalMaMay} → ${chosen}${labSuffix}`
+            : `Gán mới: ${chosen}${labSuffix}`;
         }
         changedCount++;
       } else {
         r.status = 'UNCHANGED';
-        r.statusNote = `Giữ nguyên ${chosen} (hợp lệ, không trùng)`;
+        r.statusNote = allowOverlap
+          ? `Giữ nguyên ${chosen} (nhóm XN 22/23/24 — cho phép trùng giờ)`
+          : `Giữ nguyên ${chosen} (hợp lệ, không trùng)`;
         unchangedCount++;
       }
     } else {
