@@ -217,30 +217,61 @@ export const DEFAULT_XML3176_AUDIT_CONFIG: Xml3176AuditConfig = {
 const AUDIT_CONFIG_STORAGE_KEY = 'xml3176_audit_config_v1';
 
 export function loadXml3176AuditConfig(): Xml3176AuditConfig {
+  const emptyCatalogs = {
+    staffCatalog: [],
+    machineCatalog: [],
+    serviceCatalog: [],
+    mandatoryMachineCodes: [],
+  };
   try {
     const raw = localStorage.getItem(AUDIT_CONFIG_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_XML3176_AUDIT_CONFIG, operatingHours: { ...DEFAULT_XML3176_AUDIT_CONFIG.operatingHours } };
+    if (!raw) {
+      return {
+        ...DEFAULT_XML3176_AUDIT_CONFIG,
+        operatingHours: { ...DEFAULT_XML3176_AUDIT_CONFIG.operatingHours },
+        ...emptyCatalogs,
+      };
+    }
     const parsed = JSON.parse(raw);
-    return {
+    const hadImportedCatalogs =
+      (Array.isArray(parsed?.staffCatalog) && parsed.staffCatalog.length > 0) ||
+      (Array.isArray(parsed?.machineCatalog) && parsed.machineCatalog.length > 0) ||
+      (Array.isArray(parsed?.serviceCatalog) && parsed.serviceCatalog.length > 0) ||
+      (Array.isArray(parsed?.mandatoryMachineCodes) && parsed.mandatoryMachineCodes.length > 0);
+    const cleanCfg: Xml3176AuditConfig = {
       ...DEFAULT_XML3176_AUDIT_CONFIG,
       ...parsed,
       operatingHours: {
         ...DEFAULT_XML3176_AUDIT_CONFIG.operatingHours,
         ...(parsed?.operatingHours || {}),
       },
-      staffCatalog: Array.isArray(parsed?.staffCatalog) ? parsed.staffCatalog : [],
-      machineCatalog: Array.isArray(parsed?.machineCatalog) ? parsed.machineCatalog : [],
-      serviceCatalog: Array.isArray(parsed?.serviceCatalog) ? parsed.serviceCatalog : [],
-      mandatoryMachineCodes: Array.isArray(parsed?.mandatoryMachineCodes) ? parsed.mandatoryMachineCodes : [],
+      // KHÔNG lưu/khôi phục các danh mục Excel import (nhân lực, máy, DVKT) từ trình duyệt
+      ...emptyCatalogs,
     };
+    if (hadImportedCatalogs) {
+      localStorage.setItem(AUDIT_CONFIG_STORAGE_KEY, JSON.stringify(cleanCfg));
+    }
+    return cleanCfg;
   } catch {
-    return { ...DEFAULT_XML3176_AUDIT_CONFIG, operatingHours: { ...DEFAULT_XML3176_AUDIT_CONFIG.operatingHours } };
+    return {
+      ...DEFAULT_XML3176_AUDIT_CONFIG,
+      operatingHours: { ...DEFAULT_XML3176_AUDIT_CONFIG.operatingHours },
+      ...emptyCatalogs,
+    };
   }
 }
 
 export function saveXml3176AuditConfig(cfg: Xml3176AuditConfig): void {
   try {
-    localStorage.setItem(AUDIT_CONFIG_STORAGE_KEY, JSON.stringify(cfg));
+    // Chỉ lưu các công tắc quy tắc & giờ làm việc; tuyệt đối KHÔNG lưu danh mục Excel import
+    const stripped: Xml3176AuditConfig = {
+      ...cfg,
+      staffCatalog: [],
+      machineCatalog: [],
+      serviceCatalog: [],
+      mandatoryMachineCodes: [],
+    };
+    localStorage.setItem(AUDIT_CONFIG_STORAGE_KEY, JSON.stringify(stripped));
   } catch {
     // ignore storage quota errors
   }

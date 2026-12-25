@@ -2,7 +2,7 @@
  * SERVICE ĐIỀU CHỈNH & SẮP XẾP MÃ MÁY TỰ ĐỘNG CHO XML3 (CHUẨN 3176 / 3556 & MẪU 09/BH)
  * - Import danh mục mã máy theo chuẩn Excel bệnh viện (STT, TEN_TB, KY_HIEU, CONGTY_SX, NUOC_SX, NAM_SX, NAM_SD, MA_MAY, SO_LUU_HANH, HD_TU, HD_DEN, TU_NGAY, DEN_NGAY)
  * - Import Excel XML3 (hoặc lấy trực tiếp từ XML3 đang mở)
- * - Móc nối 1 DVKT <-> nhiều Mã máy (lưu bền trên localStorage)
+ * - Móc nối 1 DVKT <-> nhiều Mã máy (CHỈ giữ tạm trên RAM trong phiên, F5/đóng trang tự xóa — KHÔNG lưu trình duyệt)
  * - Tự động chia vòng lặp (round-robin) theo thứ tự thời gian [NGAY_TH_YL, NGAY_KQ] đảm bảo KHÔNG chồng chéo giờ trên cùng 1 máy
  * - DVKT không được móc máy sẽ giữ nguyên mã máy cũ (nhưng vẫn được tính lịch chiếm máy để tránh các DVKT khác đè vào)
  * - Xuất lại Excel XML3 theo 2 chuẩn: (1) Chuẩn 3176/3556 để Import sửa XML trực tiếp, (2) Mẫu XML3 bên 09/BH
@@ -80,42 +80,44 @@ export interface MachineScheduleStats {
 const STORAGE_KEY_CATALOG = 'xml3176_machine_catalog_v1';
 const STORAGE_KEY_MAP = 'xml3176_dvkt_machine_map_v1';
 
-export function loadMachineCatalog(): MachineCatalogItem[] {
+/**
+ * Dọn sạch toàn bộ dữ liệu Danh mục Mã máy & bảng Map DVKT ↔ Mã máy cũ (nếu từng lưu trong trình duyệt).
+ */
+export function clearPersistedMachineSchedulerStorage(): void {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_CATALOG);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(STORAGE_KEY_CATALOG);
+      localStorage.removeItem(STORAGE_KEY_MAP);
+    }
   } catch {
-    return [];
+    // ignore storage errors
+  }
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(STORAGE_KEY_CATALOG);
+      sessionStorage.removeItem(STORAGE_KEY_MAP);
+    }
+  } catch {
+    // ignore storage errors
   }
 }
 
-export function saveMachineCatalog(items: MachineCatalogItem[]): void {
-  try {
-    localStorage.setItem(STORAGE_KEY_CATALOG, JSON.stringify(items));
-  } catch {
-    // ignore quota errors
-  }
+export function loadMachineCatalog(): MachineCatalogItem[] {
+  clearPersistedMachineSchedulerStorage();
+  return [];
+}
+
+export function saveMachineCatalog(_items: MachineCatalogItem[]): void {
+  clearPersistedMachineSchedulerStorage();
 }
 
 export function loadDvktMachineMap(): Record<string, string[]> {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_MAP);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
+  clearPersistedMachineSchedulerStorage();
+  return {};
 }
 
-export function saveDvktMachineMap(map: Record<string, string[]>): void {
-  try {
-    localStorage.setItem(STORAGE_KEY_MAP, JSON.stringify(map));
-  } catch {
-    // ignore quota errors
-  }
+export function saveDvktMachineMap(_map: Record<string, string[]>): void {
+  clearPersistedMachineSchedulerStorage();
 }
 
 function normalizeHeaderKey(raw: string): string {

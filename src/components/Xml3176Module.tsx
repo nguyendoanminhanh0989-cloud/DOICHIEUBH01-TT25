@@ -90,9 +90,10 @@ import {
   Xml3ImportedSource,
   Xml3MachineRow,
   buildScheduledXml3WorkbookFor3176,
+  clearPersistedMachineSchedulerStorage,
 } from '../lib/xml3176MachineSchedulerService';
 import MachineSchedulerModal from './MachineSchedulerModal';
-import { getSessionCache, getSessionSync, removeSessionCache, setSessionCache, setSessionSync } from '../lib/sessionCache';
+import { getSessionSync, removeSessionCache, setSessionSync } from '../lib/sessionCache';
 
 type ActiveTab = 'ERRORS' | 'MAU09BH' | Xml3176TableId;
 
@@ -270,15 +271,10 @@ function normalizeCachedXml3176Doc(raw: any): Xml3176ParsedDoc | null {
 }
 
 export default function Xml3176Module() {
-  // Lưu cache dữ liệu XML 3176 / 3556 trong phiên trình duyệt (giữ qua F5, tắt trình duyệt tự xóa)
-  const [doc, setDoc] = useState<Xml3176ParsedDoc | null>(() =>
-    normalizeCachedXml3176Doc(getSessionSync<any>('xml3176_doc_v1', null))
-  );
+  // Toàn bộ dữ liệu import (XML 3176/3556, Mẫu 09/BH, danh mục máy/DVKT/nhân lực) CHỈ giữ tạm trên RAM trong phiên (F5 tự xóa)
+  const [doc, setDoc] = useState<Xml3176ParsedDoc | null>(null);
   const [exportStandard, setExportStandard] = useState<XmlStandardVersion>(() =>
-    getSessionSync<XmlStandardVersion>(
-      'xml3176_export_standard_v1',
-      normalizeCachedXml3176Doc(getSessionSync<any>('xml3176_doc_v1', null))?.detectedStandard || '3176'
-    )
+    getSessionSync<XmlStandardVersion>('xml3176_export_standard_v1', '3176')
   );
   const [exportPackageMode, setExportPackageMode] = useState<'COMBINED' | 'SPLIT'>(() =>
     getSessionSync<'COMBINED' | 'SPLIT'>('xml3176_export_package_mode_v1', 'COMBINED')
@@ -287,7 +283,6 @@ export default function Xml3176Module() {
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     getSessionSync<ActiveTab>('xml3176_active_tab_v1', 'XML1')
   );
-  const [cacheHydrated, setCacheHydrated] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
@@ -295,48 +290,22 @@ export default function Xml3176Module() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(50);
 
-  // Danh sách các hosoIndex được tích chọn ở Bảng 1 để Ký số / Xuất XML
-  const [selectedHosoIndices, setSelectedHosoIndices] = useState<Set<number>>(() => {
-    const saved = getSessionSync<number[]>('xml3176_selected_indices_v1', []);
-    return new Set(Array.isArray(saved) ? saved : []);
-  });
+  // Danh sách các hosoIndex được tích chọn ở Bảng 1 để Ký số / Xuất XML (chỉ giữ trên RAM)
+  const [selectedHosoIndices, setSelectedHosoIndices] = useState<Set<number>>(() => new Set());
 
+  // Dọn sạch mọi cache dữ liệu import cũ nếu từng được lưu trước đây trên trình duyệt
   React.useEffect(() => {
-    let mounted = true;
-    getSessionCache<any>('xml3176_doc_v1')
-      .then(cachedDoc => {
-        if (!mounted) return;
-        const resolved = normalizeCachedXml3176Doc(cachedDoc);
-        if (resolved) {
-          setDoc(resolved);
-          setSelectedHosoIndices(prev => {
-            if (prev.size > 0) return prev;
-            const all = new Set<number>();
-            for (let i = 0; i < (resolved.hosoFiles?.length || 0); i++) all.add(i);
-            return all;
-          });
-        }
-      })
-      .finally(() => {
-        if (mounted) setCacheHydrated(true);
-      });
-    return () => {
-      mounted = false;
-    };
+    removeSessionCache('xml3176_doc_v1').catch(() => {});
+    removeSessionCache('xml3176_mau09_records_v1').catch(() => {});
+    removeSessionCache('xml3176_selected_indices_v1').catch(() => {});
+    clearPersistedMachineSchedulerStorage();
   }, []);
 
   React.useEffect(() => {
-    if (!cacheHydrated) return;
-    if (doc) {
-      setSessionCache('xml3176_doc_v1', doc).catch(() => {});
-    } else {
-      removeSessionCache('xml3176_doc_v1').catch(() => {});
-    }
     setSessionSync('xml3176_active_tab_v1', activeTab);
-    setSessionSync('xml3176_selected_indices_v1', Array.from(selectedHosoIndices));
     setSessionSync('xml3176_export_standard_v1', exportStandard);
     setSessionSync('xml3176_export_package_mode_v1', exportPackageMode);
-  }, [cacheHydrated, doc, activeTab, selectedHosoIndices, exportStandard, exportPackageMode]);
+  }, [activeTab, exportStandard, exportPackageMode]);
 
   // Cấu hình bộ quy tắc quét lỗi XML (lưu localStorage) & bộ lọc Bảng lỗi
   const [auditConfig, setAuditConfig] = useState<Xml3176AuditConfig>(() => loadXml3176AuditConfig());
@@ -471,13 +440,8 @@ export default function Xml3176Module() {
   // ============================================================================
   // STATE QUẢN LÝ HỒ SƠ ĐIỀU CHỈNH / THU HỒI ĐNTT MẪU SỐ 09/BH (TT12/2026/TT-BTC)
   // ============================================================================
-  const [mau09Records, setMau09Records] = useState<Mau09BhRecord[]>(() =>
-    getSessionSync<Mau09BhRecord[]>('xml3176_mau09_records_v1', [])
-  );
-  const [selectedMau09Ids, setSelectedMau09Ids] = useState<Set<string>>(() => {
-    const initial = getSessionSync<Mau09BhRecord[]>('xml3176_mau09_records_v1', []);
-    return new Set(Array.isArray(initial) ? initial.map(r => r.id) : []);
-  });
+  const [mau09Records, setMau09Records] = useState<Mau09BhRecord[]>([]);
+  const [selectedMau09Ids, setSelectedMau09Ids] = useState<Set<string>>(() => new Set());
   const [mau09ModalDrafts, setMau09ModalDrafts] = useState<Mau09BhRecord[] | null>(null);
   const [isSigningMau09, setIsSigningMau09] = useState<boolean>(false);
   const [mau09StatusMsg, setMau09StatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -814,17 +778,6 @@ export default function Xml3176Module() {
       setIsExportingSplitPdf(false);
     }
   };
-
-  React.useEffect(() => {
-    try {
-      // Tránh ghi đồng bộ payload khổng lồ (>500 hồ sơ) làm đơ trình duyệt
-      if (mau09Records.length <= 500) {
-        setSessionSync('xml3176_mau09_records_v1', mau09Records);
-      }
-    } catch {
-      // Bỏ qua nếu vượt quota sessionStorage
-    }
-  }, [mau09Records]);
 
   // Lưu lại giá trị gốc trước khi sửa lần đầu của từng trường trên dòng XML 3176/3556
   const snapshotOriginalFields = (

@@ -386,7 +386,11 @@ máy, Hồng ngoại có 4 máy...) sao cho không bị trùng hoặc chạm gi�
       viện theo đúng chuẩn cột: `STT`, `TEN_TB`, `KY_HIEU`, `CONGTY_SX`,
       `NUOC_SX`, `NAM_SX`, `NAM_SD`, `MA_MAY`, `SO_LUU_HANH`, `HD_TU`, `HD_DEN`,
       `TU_NGAY`, `DEN_NGAY`.
-    + Danh mục máy được tự lưu lại (`localStorage`) cho các lần sau.
+    + [BẢO MẬT / KHÔNG LƯU DATA] Toàn bộ dữ liệu import (XML 3176/3556, Excel
+      XML3, **Danh mục Mã máy**, bảng Map DVKT ↔ Mã máy, Mẫu 09/BH và danh mục
+      Excel rà soát) **CHỈ giữ tạm trên RAM trong phiên làm việc — KHÔNG lưu
+      vào trình duyệt (`localStorage` / `sessionStorage` / `IndexedDB`)**. Khi
+      bấm `F5` hoặc đóng trang, toàn bộ dữ liệu import sẽ tự xóa sạch.
     + [LƯU Ý] Phần mềm **KHÔNG** kiểm tra/ràng buộc cột `TU_NGAY – DEN_NGAY`.
     + Mở **Tab `3. Danh mục Mã máy đã import`** để:
       * Xem toàn bộ danh sách mã máy đã import (`STT`, `MA_MAY`, `TEN_TB`,
@@ -409,7 +413,7 @@ máy, Hồng ngoại có 4 máy...) sao cho không bị trùng hoặc chạm gi�
     + [QUAN TRỌNG] **Chỉ những DVKT được móc ít nhất 1 mã máy** mới được sắp xếp
       tự động. Các DVKT để trống (hiển thị `Giữ nguyên (không sắp)`) sẽ giữ
       nguyên mã máy cũ 100% và vẫn được khóa khung giờ để không bị DVKT khác
-      gán đè vào. Bảng móc này tự lưu lại cho các lần sau.
+      gán đè vào. Bảng map chỉ giữ tạm trên RAM trong phiên (F5 tự xóa).
   - BƯỚC 5 — Chạy **`Tự động sắp xếp Mã máy`**:
     + Tích ô **`Giữ nguyên dòng đúng máy & không trùng`** (mặc định **BẬT**):
       * Dòng nào đã có **đúng mã máy** (thuộc nhóm máy đã móc cho DVKT) và

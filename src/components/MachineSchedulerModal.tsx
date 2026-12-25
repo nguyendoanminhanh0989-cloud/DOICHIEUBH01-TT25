@@ -22,6 +22,7 @@ import {
   Xml3MachineRow,
   autoAssignMachinesNoOverlap,
   buildXml3SourceFromParsedDoc,
+  clearPersistedMachineSchedulerStorage,
   countMachineOverlaps,
   exportScheduledXml3For3176,
   exportScheduledXml3ForMau09,
@@ -66,11 +67,14 @@ export default function MachineSchedulerModal({
   const [rows, setRows] = useState<Xml3MachineRow[]>([]);
   const [scheduleStats, setScheduleStats] = useState<MachineScheduleStats | null>(null);
 
-  // Danh mục Mã máy & bảng móc DVKT <-> nhiều Mã máy (lưu bền trên localStorage)
-  const [catalog, setCatalog] = useState<MachineCatalogItem[]>(() => loadMachineCatalog());
-  const [dvktMachineMap, setDvktMachineMap] = useState<Record<string, string[]>>(() =>
-    loadDvktMachineMap()
-  );
+  // Danh mục Mã máy & bảng móc DVKT <-> nhiều Mã máy (CHỈ giữ tạm trên RAM trong phiên, F5/đóng trang tự xóa)
+  const [catalog, setCatalog] = useState<MachineCatalogItem[]>([]);
+  const [dvktMachineMap, setDvktMachineMap] = useState<Record<string, string[]>>({});
+
+  // Dọn sạch dữ liệu cũ nếu từng được lưu trước đây trên trình duyệt
+  useEffect(() => {
+    clearPersistedMachineSchedulerStorage();
+  }, []);
 
   // Tùy chọn
   const [preserveValidExisting, setPreserveValidExisting] = useState<boolean>(true);
@@ -92,6 +96,15 @@ export default function MachineSchedulerModal({
 
   const xml3ExcelInputRef = useRef<HTMLInputElement>(null);
   const machineCatalogInputRef = useRef<HTMLInputElement>(null);
+
+  // Khi xóa hồ sơ XML đang mở -> xóa luôn nguồn XML3 nạp từ doc cũ trong modal
+  useEffect(() => {
+    if (!doc) {
+      setSource(null);
+      setRows([]);
+      setScheduleStats(null);
+    }
+  }, [doc]);
 
   // Khi mở modal lần đầu nếu chưa có source và đã có doc -> tự nạp sẵn XML3 đang mở cho tiện
   useEffect(() => {
@@ -291,7 +304,7 @@ export default function MachineSchedulerModal({
       saveMachineCatalog(items);
       setStatusMsg({
         ok: true,
-        text: `✅ Đã nạp Danh mục ${items.length.toLocaleString()} mã máy từ "${file.name}" (tự động lưu lại cho các lần sau). Hãy chọn DVKT bên trái rồi tích chọn các mã máy tương ứng bên phải!`,
+        text: `✅ Đã nạp Danh mục ${items.length.toLocaleString()} mã máy từ "${file.name}" (chỉ giữ tạm trên RAM trong phiên, F5/đóng trang tự xóa — không lưu vào trình duyệt). Hãy chọn DVKT bên trái rồi tích chọn các mã máy tương ứng bên phải!`,
       });
     } catch (err: any) {
       setStatusMsg({ ok: false, text: `❌ Lỗi đọc file Danh mục Mã máy: ${err?.message || err}` });
@@ -443,6 +456,9 @@ export default function MachineSchedulerModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-200/40 text-emerald-50">
+              Chỉ lưu RAM • F5 tự xóa
+            </span>
             <span className="px-2 py-0.5 rounded-full bg-white/15">
               XML3: {rows.length.toLocaleString()} dòng
             </span>
