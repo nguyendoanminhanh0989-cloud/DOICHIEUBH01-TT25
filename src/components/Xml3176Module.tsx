@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx';
 import {
   Upload, Download, ShieldCheck, FileCode2, AlertTriangle, CheckCircle2,
   Search, Edit3, Plus, Trash2, Eye, Settings, RefreshCw, FileSpreadsheet,
-  KeyRound, Usb, Smartphone, Check, X, Filter, Layers, CheckSquare, Square, Printer, Calculator, Cpu
+  KeyRound, Usb, Smartphone, Check, X, Filter, Layers, CheckSquare, Square, Printer, Calculator, Cpu, ChevronDown, ChevronUp
 } from 'lucide-react';
 import {
   XML3176_TABLES,
@@ -481,6 +481,8 @@ export default function Xml3176Module() {
   const [mau09ModalDrafts, setMau09ModalDrafts] = useState<Mau09BhRecord[] | null>(null);
   const [isSigningMau09, setIsSigningMau09] = useState<boolean>(false);
   const [mau09StatusMsg, setMau09StatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [mau09ToolbarCollapsed, setMau09ToolbarCollapsed] = useState<boolean>(false);
+  const [showMau09SttDiagDetail, setShowMau09SttDiagDetail] = useState<boolean>(false);
   const [previewMau09XmlRec, setPreviewMau09XmlRec] = useState<Mau09BhRecord | null>(null);
   const [mau09BulkDefaultReason, setMau09BulkDefaultReason] = useState<string>(() => {
     try {
@@ -3626,7 +3628,7 @@ export default function Xml3176Module() {
           </div>
 
           {/* THANH LỌC THEO BỆNH NHÂN (HOSO), TÍCH CHỌN NHANH, TÌM KIẾM & THÊM DÒNG */}
-          <div className="shrink-0 p-2.5 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="shrink-0 px-2.5 py-1.5 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold text-slate-700">
                 {activeTab === 'ERRORS'
@@ -3635,6 +3637,26 @@ export default function Xml3176Module() {
                   ? `Bảng kê chi tiết điều chỉnh / thu hồi ĐNTT — Mẫu số 09/BH (${mau09Records.length} hồ sơ)`
                   : `${activeTableMeta?.fullTitle} (${currentTableRows.length} dòng)`}
               </span>
+              {activeTab === 'MAU09BH' && (
+                <button
+                  type="button"
+                  onClick={() => setMau09ToolbarCollapsed(v => !v)}
+                  className="px-2 py-0.5 rounded-md bg-white hover:bg-blue-50 text-[#004a8f] border border-blue-300 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  title="Ẩn/hiện các thanh công cụ Mẫu 09/BH để mở rộng tối đa vùng xem danh sách bệnh nhân"
+                >
+                  {mau09ToolbarCollapsed ? (
+                    <>
+                      <ChevronDown className="w-3 h-3" />
+                      Mở công cụ 09/BH
+                    </>
+                  ) : (
+                    <>
+                      <ChevronUp className="w-3 h-3" />
+                      Thu gọn công cụ
+                    </>
+                  )}
+                </button>
+              )}
 
               {activeTab === 'XML1' && (
                 <div className="flex flex-wrap items-center gap-1.5 ml-2">
@@ -3921,375 +3943,398 @@ export default function Xml3176Module() {
           {/* NỘI DUNG BẢNG LỖI, BẢNG HỒ SƠ 09/BH HOẶC BẢNG 1..15 */}
           {activeTab === 'MAU09BH' ? (
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-              {/* Thanh công cụ riêng cho Bảng Hồ sơ điều chỉnh Mẫu 09/BH */}
-              <div className="shrink-0 px-3 py-2 bg-blue-50/70 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openCreateMau09Modal(undefined, '2')}
-                    className="px-3 py-1.5 rounded-lg bg-[#004a8f] hover:bg-blue-800 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-2xs cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Tạo / Sửa Hồ sơ 09/BH từ Bảng 1 ({selectedHosoIndices.size} HS chọn)
-                  </button>
+              <input
+                ref={mau09BulkExcelInputRef}
+                type="file"
+                multiple
+                accept=".xlsx,.xls"
+                className="hidden"
+                onChange={handleImportMau09BulkExcel}
+              />
 
-                  {mau09Records.length > 0 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedMau09Ids(new Set(mau09Records.map(r => r.id)))
-                        }
-                        className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold cursor-pointer"
-                      >
-                        Chọn tất cả ({mau09Records.length})
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => exportMau09BhToExcel(mau09Records)}
-                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <FileSpreadsheet className="w-3.5 h-3.5" />
-                        Xuất Excel 09/BH (22 cột)
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          exportMau09BhToPdf(
-                            mau09Records.filter(r => selectedMau09Ids.has(r.id)).length > 0
-                              ? mau09Records.filter(r => selectedMau09Ids.has(r.id))
-                              : mau09Records,
-                            getOrgConfig().ten_cskcb
-                          )
-                        }
-                        className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-                        title="Tải trực tiếp 1 file PDF gộp Mẫu số 09/BH (khổ A4 ngang, không mở hộp thoại in)"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        Xuất PDF 09/BH
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isExportingSplitPdf || isExportingZip || mau09Records.length === 0}
-                        onClick={handleExportMau09PdfSplitBatch}
-                        className="px-2.5 py-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-                        title="Tách riêng từng bệnh nhân thành 1 file <Tên bệnh nhân>_<ngày ra viện>_bh09.pdf (nén vào 1 file .zip nếu >1 BN)"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        {isExportingSplitPdf
-                          ? 'Đang tạo PDF...'
-                          : `Xuất PDF tách từng BN (${
-                              selectedMau09Ids.size > 0
-                                ? selectedMau09Ids.size
-                                : mau09Records.length
-                            })`}
-                      </button>
-                    </>
-                  )}
-                </div>
-
-                {/* Khối chọn phương thức Ký số & Gửi Cổng cho Mẫu 09/BH */}
-                {mau09Records.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <select
-                      value={signMethod}
-                      onChange={e =>
-                        setSignMethod(
-                          e.target.value as 'SMARTCA_TOTP' | 'SMARTCA_APP' | 'USB_TOKEN'
-                        )
-                      }
-                      className="px-2.5 py-1.5 rounded-lg bg-white border border-blue-300 text-xs font-bold text-slate-800 outline-none cursor-pointer"
+              {!mau09ToolbarCollapsed && (
+                <>
+                  {/* Thanh công cụ riêng cho Bảng Hồ sơ điều chỉnh Mẫu 09/BH */}
+                  <div className="shrink-0 px-2.5 py-1 bg-blue-50/70 border-b border-blue-200 flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => openCreateMau09Modal(undefined, '2')}
+                      className="px-2 py-1 rounded-md bg-[#004a8f] hover:bg-blue-800 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
                     >
-                      <option value="SMARTCA_TOTP">☁ VNPT SmartCA (TOTP/OTP v2)</option>
-                      <option value="SMARTCA_APP">📱 VNPT SmartCA (Duyệt App v1)</option>
-                      <option value="USB_TOKEN">🔑 USB Token (Cổng 18088)</option>
-                    </select>
+                      <Plus className="w-3 h-3" />
+                      Tạo / Sửa 09/BH từ Bảng 1 ({selectedHosoIndices.size} HS)
+                    </button>
 
-                    {signMethod === 'USB_TOKEN' && (
-                      <button
-                        type="button"
-                        disabled={isCheckingToken}
-                        onClick={handleCheckLocalToken}
-                        className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 cursor-pointer transition disabled:opacity-60 ${
-                          localSigner?.available && localSigner.hasToken
-                            ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
-                            : localSigner?.available
-                            ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
-                            : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
-                        }`}
-                        title={localSigner?.message || 'Bấm để kiểm tra kết nối USB Token trên cổng 18088'}
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${isCheckingToken ? 'animate-spin' : ''}`} />
-                        {isCheckingToken
-                          ? 'Đang quét...'
-                          : localSigner?.available && localSigner.hasToken
-                          ? `Token OK (${localSigner.certificates.length})`
-                          : localSigner?.available
-                          ? 'Chưa cắm Token'
-                          : 'Kiểm tra Token'}
-                      </button>
-                    )}
-
-                    {(signMethod === 'SMARTCA_TOTP' || signMethod === 'SMARTCA_APP') &&
-                      smartCaProfiles.length > 0 && (
-                        <select
-                          value={activeSmartCaId}
-                          onChange={e => {
-                            const nextId = e.target.value;
-                            setActiveSmartCAProfile(nextId);
-                            setActiveSmartCaId(nextId);
-                            setSmartCaCfg(getSmartCAConfig());
-                          }}
-                          title="Chọn CKS SmartCA đã đặt tên để ký Mẫu 09/BH"
-                          className="px-2.5 py-1.5 rounded-lg bg-white border border-indigo-300 text-xs font-bold text-indigo-900 max-w-[210px] outline-none cursor-pointer"
+                    {mau09Records.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedMau09Ids(new Set(mau09Records.map(r => r.id)))
+                          }
+                          className="px-2 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11px] font-bold cursor-pointer"
                         >
-                          {smartCaProfiles.map(p => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                              {p.userId ? ` (${p.userId})` : ''}
-                            </option>
-                          ))}
+                          Chọn tất cả ({mau09Records.length})
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => exportMau09BhToExcel(mau09Records)}
+                          className="px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <FileSpreadsheet className="w-3 h-3" />
+                          Xuất Excel 09/BH (22 cột)
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            exportMau09BhToPdf(
+                              mau09Records.filter(r => selectedMau09Ids.has(r.id)).length > 0
+                                ? mau09Records.filter(r => selectedMau09Ids.has(r.id))
+                                : mau09Records,
+                              getOrgConfig().ten_cskcb
+                            )
+                          }
+                          className="px-2 py-1 rounded-md bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          title="Tải trực tiếp 1 file PDF gộp Mẫu số 09/BH (khổ A4 ngang, không mở hộp thoại in)"
+                        >
+                          <Download className="w-3 h-3" />
+                          Xuất PDF 09/BH
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isExportingSplitPdf || isExportingZip || mau09Records.length === 0}
+                          onClick={handleExportMau09PdfSplitBatch}
+                          className="px-2 py-1 rounded-md bg-fuchsia-600 hover:bg-fuchsia-700 disabled:opacity-50 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          title="Tách riêng từng bệnh nhân thành 1 file <Tên bệnh nhân>_<ngày ra viện>_bh09.pdf (nén vào 1 file .zip nếu >1 BN)"
+                        >
+                          <Download className="w-3 h-3" />
+                          {isExportingSplitPdf
+                            ? 'Đang tạo PDF...'
+                            : `Xuất PDF tách từng BN (${
+                                selectedMau09Ids.size > 0
+                                  ? selectedMau09Ids.size
+                                  : mau09Records.length
+                              })`}
+                        </button>
+
+                        <select
+                          value={signMethod}
+                          onChange={e =>
+                            setSignMethod(
+                              e.target.value as 'SMARTCA_TOTP' | 'SMARTCA_APP' | 'USB_TOKEN'
+                            )
+                          }
+                          className="px-2 py-1 rounded-md bg-white border border-blue-300 text-[11px] font-bold text-slate-800 outline-none cursor-pointer"
+                        >
+                          <option value="SMARTCA_TOTP">☁ VNPT SmartCA (TOTP/OTP v2)</option>
+                          <option value="SMARTCA_APP">📱 VNPT SmartCA (Duyệt App v1)</option>
+                          <option value="USB_TOKEN">🔑 USB Token (Cổng 18088)</option>
                         </select>
+
+                        {signMethod === 'USB_TOKEN' && (
+                          <button
+                            type="button"
+                            disabled={isCheckingToken}
+                            onClick={handleCheckLocalToken}
+                            className={`px-2 py-1 rounded-md border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition disabled:opacity-60 ${
+                              localSigner?.available && localSigner.hasToken
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                                : localSigner?.available
+                                ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                                : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
+                            }`}
+                            title={localSigner?.message || 'Bấm để kiểm tra kết nối USB Token trên cổng 18088'}
+                          >
+                            <RefreshCw className={`w-3 h-3 ${isCheckingToken ? 'animate-spin' : ''}`} />
+                            {isCheckingToken
+                              ? 'Đang quét...'
+                              : localSigner?.available && localSigner.hasToken
+                              ? `Token OK (${localSigner.certificates.length})`
+                              : localSigner?.available
+                              ? 'Chưa cắm Token'
+                              : 'Kiểm tra Token'}
+                          </button>
+                        )}
+
+                        {(signMethod === 'SMARTCA_TOTP' || signMethod === 'SMARTCA_APP') &&
+                          smartCaProfiles.length > 0 && (
+                            <select
+                              value={activeSmartCaId}
+                              onChange={e => {
+                                const nextId = e.target.value;
+                                setActiveSmartCAProfile(nextId);
+                                setActiveSmartCaId(nextId);
+                                setSmartCaCfg(getSmartCAConfig());
+                              }}
+                              title="Chọn CKS SmartCA đã đặt tên để ký Mẫu 09/BH"
+                              className="px-2 py-1 rounded-md bg-white border border-indigo-300 text-[11px] font-bold text-indigo-900 max-w-[180px] outline-none cursor-pointer"
+                            >
+                              {smartCaProfiles.map(p => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                  {p.userId ? ` (${p.userId})` : ''}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+
+                        <button
+                          type="button"
+                          disabled={isSigningMau09 || selectedMau09Ids.size === 0}
+                          onClick={() => handleSignAndSubmitMau09Records(false)}
+                          className="px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
+                        >
+                          <ShieldCheck className="w-3 h-3" />
+                          {isSigningMau09
+                            ? 'Đang ký...'
+                            : `Ký số 09/BH (${selectedMau09Ids.size})`}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isSigningMau09 || isExportingZip || mau09Records.length === 0}
+                          onClick={() => handleSignAndSubmitMau09Records(false, undefined, true)}
+                          className="px-2 py-1 rounded-md bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
+                          title="Ký số (tự động bỏ qua HS đã ký) rồi tải ngay các file XML Mẫu 09/BH (<Tên bệnh nhân>_<ngày ra viện>_bh09.xml)"
+                        >
+                          <Download className="w-3 h-3" />
+                          {isSigningMau09
+                            ? 'Đang ký & xuất...'
+                            : `Ký & Xuất XML 09/BH (${selectedMau09Ids.size > 0 ? selectedMau09Ids.size : mau09Records.length})`}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isSigningMau09 || isExportingZip || mau09Records.length === 0}
+                          onClick={() => handleExportMau09XmlBatch(false)}
+                          className="px-2 py-1 rounded-md bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
+                          title="Xuất file XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) tách riêng <Tên bệnh nhân>_<ngày ra viện>_bh09.xml cho các hồ sơ đã chọn"
+                        >
+                          <Download className="w-3 h-3" />
+                          Xuất XML 09/BH ({selectedMau09Ids.size > 0 ? selectedMau09Ids.size : mau09Records.length})
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isSigningMau09 || isExportingZip || mau09Records.length === 0}
+                          onClick={() => handleExportMau09XmlBatch(true)}
+                          className="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
+                          title="Xuất TẤT CẢ hồ sơ Mẫu 09/BH thành từng file riêng <Tên bệnh nhân>_<ngày ra viện>_bh09.xml (nén vào 1 file .zip)"
+                        >
+                          <Download className="w-3 h-3" />
+                          Xuất tất cả XML 09/BH ({mau09Records.length})
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isSigningMau09 || selectedMau09Ids.size === 0}
+                          onClick={() => handleSignAndSubmitMau09Records(true)}
+                          className="px-2 py-1 rounded-md bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
+                          title="Ký số rồi gửi hồ sơ điều chỉnh Mẫu 09/BH (loaiHs=73) lên Cổng BHXH qua API /api/HSDCTT12/GuiHoSoDieuChinh09BH"
+                        >
+                          <Upload className="w-3 h-3" />
+                          Ký &amp; Gửi Cổng 09/BH ({selectedMau09Ids.size})
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!confirm(`Xóa toàn bộ ${mau09Records.length} hồ sơ Mẫu 09/BH đang có?`))
+                              return;
+                            setMau09Records([]);
+                            setSelectedMau09Ids(new Set());
+                            setCurrentPage(1);
+                          }}
+                          className="px-2 py-1 rounded-md bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          title="Xóa hết danh sách Mẫu 09/BH hiện tại"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Xóa hết
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Thanh Xuất / Import Excel hàng loạt (XML1 / XML2 / XML3 -> Tự tạo Mẫu 09/BH) */}
+                  <div className="shrink-0 px-2.5 py-1 bg-amber-50/80 border-b border-amber-200 flex flex-wrap items-center gap-1">
+                    <span className="text-[10.5px] font-extrabold text-amber-900 flex items-center gap-1 mr-0.5 whitespace-nowrap">
+                      <FileSpreadsheet className="w-3 h-3 text-amber-700" />
+                      Excel hàng loạt:
+                    </span>
+
+                    <button
+                      type="button"
+                      disabled={!doc}
+                      onClick={() => handleExportMau09BulkExcel(['XML1'])}
+                      className="px-1.5 py-0.5 rounded-md bg-white hover:bg-amber-100 disabled:opacity-50 text-slate-800 border border-amber-300 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      title="Xuất riêng sheet XML1 (định dạng Text giữ số 0 đầu) để sửa hàng loạt ngoài Excel"
+                    >
+                      <Download className="w-3 h-3" />
+                      XML1
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!doc}
+                      onClick={() => handleExportMau09BulkExcel(['XML2'])}
+                      className="px-1.5 py-0.5 rounded-md bg-white hover:bg-amber-100 disabled:opacity-50 text-slate-800 border border-amber-300 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      title="Xuất riêng sheet XML2 (Thuốc) để sửa hàng loạt ngoài Excel"
+                    >
+                      <Download className="w-3 h-3" />
+                      XML2
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!doc}
+                      onClick={() => handleExportMau09BulkExcel(['XML3'])}
+                      className="px-2 py-0.5 rounded-md bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-[10.5px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer whitespace-nowrap"
+                      title="Xuất riêng sheet XML3 (DVKT/VTYT - giữ nguyên MA_LK, STT, Text) để sửa hàng loạt ngoài Excel"
+                    >
+                      <Download className="w-3 h-3" />
+                      XML3
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!doc}
+                      onClick={() => handleExportMau09BulkExcel(['XML1', 'XML2', 'XML3'])}
+                      className="px-1.5 py-0.5 rounded-md bg-white hover:bg-amber-100 disabled:opacity-50 text-amber-900 border border-amber-400 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      title="Xuất gộp cả 3 sheet XML1 + XML2 + XML3 trong 1 file Excel"
+                    >
+                      <Download className="w-3 h-3" />
+                      XML1+2+3
+                    </button>
+
+                    <span className="text-amber-300 mx-0.5">|</span>
+
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        value={mau09BulkDefaultReason}
+                        onChange={e => handleChangeMau09BulkDefaultReason(e.target.value)}
+                        placeholder="Lý do ĐC mặc định"
+                        className="px-1.5 py-0.5 rounded-md border border-amber-300 bg-white text-[10.5px] text-slate-800 w-40 outline-none focus:ring-1 focus:ring-amber-500"
+                        title="Tự động điền vào <LYDO> & <LYDO_DIEUCHINH> cho dòng bỏ trống/mặc định (đồng bộ trực tiếp cả khi sửa sau khi Import)"
+                      />
+                      {mau09Records.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleForceApplyDefaultReasonAll}
+                          className="px-1.5 py-0.5 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-400 text-[10.5px] font-bold cursor-pointer whitespace-nowrap"
+                          title="Ghi đè lý do này lên toàn bộ các dòng điều chỉnh trong danh sách Mẫu 09/BH hiện tại"
+                        >
+                          Áp lý do
+                        </button>
                       )}
+                    </div>
+
+                    <label
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white border border-amber-300 text-[10.5px] font-bold text-amber-900 cursor-pointer select-none whitespace-nowrap"
+                      title="Mặc định BẬT để đánh STT_XML = 1..N riêng cho từng hồ sơ bệnh nhân (VD: BN có 50 DVKT, sửa dòng 3, 7, 10 → XML 09/BH xuất đúng STT_XML = 3, 7, 10). Tắt nếu muốn dùng lại STT_GOC_XML của file XML lô HIS."
+                    >
+                      <input
+                        type="checkbox"
+                        checked={mau09NormalizeStt}
+                        onChange={e => handleToggleMau09NormalizeStt(e.target.checked)}
+                        className="w-3 h-3 accent-amber-600 cursor-pointer"
+                      />
+                      Chuẩn hóa STT_XML
+                    </label>
+
+                    <input
+                      type="text"
+                      value={mau09NguoiLapBieu}
+                      onChange={e => handleChangeMau09NguoiLap(e.target.value)}
+                      placeholder="Người lập biểu"
+                      className="px-1.5 py-0.5 rounded-md border border-amber-300 bg-white text-[10.5px] text-slate-800 w-32 outline-none focus:ring-1 focus:ring-amber-500"
+                      title="Ghi trực tiếp vào thẻ <NGUOILAPBIEU> trong XML 09/BH và hiển thị dưới mục Người lập biểu trên PDF"
+                    />
+
+                    <input
+                      type="text"
+                      value={mau09ThuTruongDv}
+                      onChange={e => handleChangeMau09ThuTruong(e.target.value)}
+                      placeholder="Thủ trưởng ĐV"
+                      className="px-1.5 py-0.5 rounded-md border border-amber-300 bg-white text-[10.5px] text-slate-800 w-32 outline-none focus:ring-1 focus:ring-amber-500"
+                      title="Ghi trực tiếp vào thẻ <THUTRUONG_DV> trong XML 09/BH và hiển thị dưới mục Thủ trưởng đơn vị trên PDF"
+                    />
 
                     <button
                       type="button"
-                      disabled={isSigningMau09 || selectedMau09Ids.size === 0}
-                      onClick={() => handleSignAndSubmitMau09Records(false)}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
+                      disabled={!doc || isImportingMau09Excel}
+                      onClick={() => mau09BulkExcelInputRef.current?.click()}
+                      className="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10.5px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer whitespace-nowrap"
+                      title="Chọn 1 hoặc nhiều file Excel đã sửa (XML1/XML2/XML3) để tự so sánh và tạo hàng loạt hồ sơ Mẫu 09/BH"
                     >
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      {isSigningMau09
-                        ? 'Đang ký...'
-                        : `Ký số 09/BH (${selectedMau09Ids.size})`}
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isSigningMau09 || isExportingZip || mau09Records.length === 0}
-                      onClick={() => handleSignAndSubmitMau09Records(false, undefined, true)}
-                      className="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
-                      title="Ký số (tự động bỏ qua HS đã ký) rồi tải ngay các file XML Mẫu 09/BH (<Tên bệnh nhân>_<ngày ra viện>_bh09.xml)"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      {isSigningMau09
-                        ? 'Đang ký & xuất...'
-                        : `Ký & Xuất XML 09/BH (${selectedMau09Ids.size > 0 ? selectedMau09Ids.size : mau09Records.length})`}
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isSigningMau09 || isExportingZip || mau09Records.length === 0}
-                      onClick={() => handleExportMau09XmlBatch(false)}
-                      className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
-                      title="Xuất file XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>) tách riêng <Tên bệnh nhân>_<ngày ra viện>_bh09.xml cho các hồ sơ đã chọn"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Xuất XML 09/BH ({selectedMau09Ids.size > 0 ? selectedMau09Ids.size : mau09Records.length})
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isSigningMau09 || isExportingZip || mau09Records.length === 0}
-                      onClick={() => handleExportMau09XmlBatch(true)}
-                      className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
-                      title="Xuất TẤT CẢ hồ sơ Mẫu 09/BH thành từng file riêng <Tên bệnh nhân>_<ngày ra viện>_bh09.xml (nén vào 1 file .zip)"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Xuất tất cả XML 09/BH ({mau09Records.length})
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isSigningMau09 || selectedMau09Ids.size === 0}
-                      onClick={() => handleSignAndSubmitMau09Records(true)}
-                      className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
-                      title="Ký số rồi gửi hồ sơ điều chỉnh Mẫu 09/BH (loaiHs=73) lên Cổng BHXH qua API /api/HSDCTT12/GuiHoSoDieuChinh09BH"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      Ký &amp; Gửi Cổng 09/BH ({selectedMau09Ids.size})
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!confirm(`Xóa toàn bộ ${mau09Records.length} hồ sơ Mẫu 09/BH đang có?`))
-                          return;
-                        setMau09Records([]);
-                        setSelectedMau09Ids(new Set());
-                        setCurrentPage(1);
-                      }}
-                      className="px-2 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                      title="Xóa hết danh sách Mẫu 09/BH hiện tại"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Xóa hết
+                      <Upload className="w-3 h-3" />
+                      {isImportingMau09Excel ? 'Đang Import...' : 'Import Excel → Tạo 09/BH'}
                     </button>
                   </div>
-                )}
-              </div>
-
-              {/* Thanh Xuất / Import Excel hàng loạt (XML1 / XML2 / XML3 -> Tự tạo Mẫu 09/BH) */}
-              <div className="shrink-0 px-3 py-1.5 bg-amber-50/80 border-b border-amber-200 flex flex-wrap items-center gap-1.5">
-                <input
-                  ref={mau09BulkExcelInputRef}
-                  type="file"
-                  multiple
-                  accept=".xlsx,.xls"
-                  className="hidden"
-                  onChange={handleImportMau09BulkExcel}
-                />
-                <span className="text-[11px] font-extrabold text-amber-900 flex items-center gap-1 mr-1">
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-amber-700" />
-                  Sửa hàng loạt bằng Excel (2.000+ HS):
-                </span>
-
-                <button
-                  type="button"
-                  disabled={!doc}
-                  onClick={() => handleExportMau09BulkExcel(['XML1'])}
-                  className="px-2 py-1 rounded-md bg-white hover:bg-amber-100 disabled:opacity-50 text-slate-800 border border-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                  title="Xuất riêng sheet XML1 (định dạng Text giữ số 0 đầu) để sửa hàng loạt ngoài Excel"
-                >
-                  <Download className="w-3 h-3" />
-                  Xuất Excel XML1
-                </button>
-                <button
-                  type="button"
-                  disabled={!doc}
-                  onClick={() => handleExportMau09BulkExcel(['XML2'])}
-                  className="px-2 py-1 rounded-md bg-white hover:bg-amber-100 disabled:opacity-50 text-slate-800 border border-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                  title="Xuất riêng sheet XML2 (Thuốc) để sửa hàng loạt ngoài Excel"
-                >
-                  <Download className="w-3 h-3" />
-                  Xuất Excel XML2
-                </button>
-                <button
-                  type="button"
-                  disabled={!doc}
-                  onClick={() => handleExportMau09BulkExcel(['XML3'])}
-                  className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
-                  title="Xuất riêng sheet XML3 (DVKT/VTYT - giữ nguyên MA_LK, STT, Text) để sửa hàng loạt ngoài Excel"
-                >
-                  <Download className="w-3 h-3" />
-                  Xuất Excel XML3
-                </button>
-                <button
-                  type="button"
-                  disabled={!doc}
-                  onClick={() => handleExportMau09BulkExcel(['XML1', 'XML2', 'XML3'])}
-                  className="px-2 py-1 rounded-md bg-white hover:bg-amber-100 disabled:opacity-50 text-amber-900 border border-amber-400 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                  title="Xuất gộp cả 3 sheet XML1 + XML2 + XML3 trong 1 file Excel"
-                >
-                  <Download className="w-3 h-3" />
-                  Xuất XML1+2+3
-                </button>
-
-                <span className="text-amber-300 mx-0.5">|</span>
-
-                <div className="flex items-center gap-1">
-                  <input
-                    type="text"
-                    value={mau09BulkDefaultReason}
-                    onChange={e => handleChangeMau09BulkDefaultReason(e.target.value)}
-                    placeholder="Lý do ĐC mặc định (VD: Cập nhật mã máy)"
-                    className="px-2 py-1 rounded-md border border-amber-300 bg-white text-[11px] text-slate-800 w-52 outline-none focus:ring-1 focus:ring-amber-500"
-                    title="Tự động điền vào <LYDO> & <LYDO_DIEUCHINH> cho dòng bỏ trống/mặc định (đồng bộ trực tiếp cả khi sửa sau khi Import)"
-                  />
-                  {mau09Records.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleForceApplyDefaultReasonAll}
-                      className="px-2 py-1 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-400 text-[10.5px] font-bold cursor-pointer whitespace-nowrap"
-                      title="Ghi đè lý do này lên toàn bộ các dòng điều chỉnh trong danh sách Mẫu 09/BH hiện tại"
-                    >
-                      Áp lý do
-                    </button>
-                  )}
-                </div>
-
-                <label
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-amber-300 text-[10.5px] font-bold text-amber-900 cursor-pointer select-none"
-                  title="Mặc định BẬT để đánh STT_XML = 1..N riêng cho từng hồ sơ bệnh nhân (VD: BN có 50 DVKT, sửa dòng 3, 7, 10 → XML 09/BH xuất đúng STT_XML = 3, 7, 10). Tắt nếu muốn dùng lại STT_GOC_XML của file XML lô HIS."
-                >
-                  <input
-                    type="checkbox"
-                    checked={mau09NormalizeStt}
-                    onChange={e => handleToggleMau09NormalizeStt(e.target.checked)}
-                    className="w-3 h-3 accent-amber-600 cursor-pointer"
-                  />
-                  Chuẩn hóa STT_XML (1..N/BN)
-                </label>
-
-                <input
-                  type="text"
-                  value={mau09NguoiLapBieu}
-                  onChange={e => handleChangeMau09NguoiLap(e.target.value)}
-                  placeholder="Người lập biểu (VD: Nguyễn Văn A)"
-                  className="px-2 py-1 rounded-md border border-amber-300 bg-white text-[11px] text-slate-800 w-44 outline-none focus:ring-1 focus:ring-amber-500"
-                  title="Ghi trực tiếp vào thẻ <NGUOILAPBIEU> trong XML 09/BH và hiển thị dưới mục Người lập biểu trên PDF"
-                />
-
-                <input
-                  type="text"
-                  value={mau09ThuTruongDv}
-                  onChange={e => handleChangeMau09ThuTruong(e.target.value)}
-                  placeholder="Thủ trưởng ĐV (VD: Nguyễn Văn B)"
-                  className="px-2 py-1 rounded-md border border-amber-300 bg-white text-[11px] text-slate-800 w-44 outline-none focus:ring-1 focus:ring-amber-500"
-                  title="Ghi trực tiếp vào thẻ <THUTRUONG_DV> trong XML 09/BH và hiển thị dưới mục Thủ trưởng đơn vị trên PDF"
-                />
-
-                <button
-                  type="button"
-                  disabled={!doc || isImportingMau09Excel}
-                  onClick={() => mau09BulkExcelInputRef.current?.click()}
-                  className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
-                  title="Chọn 1 hoặc nhiều file Excel đã sửa (XML1/XML2/XML3) để tự so sánh và tạo hàng loạt hồ sơ Mẫu 09/BH"
-                >
-                  <Upload className="w-3 h-3" />
-                  {isImportingMau09Excel ? 'Đang Import...' : 'Import Excel → Tạo 09/BH'}
-                </button>
-              </div>
+                </>
+              )}
 
               {(mau09SttDiagnostics.cumulativeHosoCount > 0 ||
                 mau09SttDiagnostics.unorderedNgayYlCount > 0) && (
-                <div className="px-4 py-1.5 bg-amber-50/90 border-b border-amber-200 text-[11px] text-amber-900 flex items-start gap-2">
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-                  <div>
-                    <b>Thông tin chuẩn hóa STT_XML (tránh lỗi 124 trên Cổng BHXH):</b>{' '}
-                    {mau09SttDiagnostics.cumulativeHosoCount > 0 && (
-                      <span>
-                        Phát hiện <b>{mau09SttDiagnostics.cumulativeHosoCount.toLocaleString()} HS</b> trong file XML lô HIS đánh <b>STT cộng dồn &gt; 1</b>
-                        {mau09SttDiagnostics.sampleCumulativeStt ? ` (VD: #${mau09SttDiagnostics.sampleCumulativeStt})` : ''} — phần mềm đã <b>tự động chuẩn hóa về 1..N riêng cho từng bệnh nhân</b> trên Bảng 2/3, Excel và Mẫu 09/BH (giữ <code>STT_GOC_XML</code> để đối chiếu).{' '}
+                <div className="shrink-0 px-2.5 py-0.5 bg-amber-50/90 border-b border-amber-200 text-[10.5px] text-amber-900">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
+                      <span className="truncate">
+                        <b>Chuẩn hóa STT_XML:</b>{' '}
+                        {mau09SttDiagnostics.cumulativeHosoCount > 0 && (
+                          <>
+                            <b>{mau09SttDiagnostics.cumulativeHosoCount.toLocaleString()} HS</b> STT cộng dồn (đã đưa về 1..N/BN){' '}
+                          </>
+                        )}
+                        {mau09SttDiagnostics.unorderedNgayYlCount > 0 && (
+                          <>
+                            • <b>{mau09SttDiagnostics.unorderedNgayYlCount.toLocaleString()} HS</b> đảo thứ tự NGAY_YL
+                          </>
+                        )}
                       </span>
-                    )}
-                    {mau09SttDiagnostics.unorderedNgayYlCount > 0 && (
-                      <span>
-                        Phát hiện <b>{mau09SttDiagnostics.unorderedNgayYlCount.toLocaleString()} HS</b> có <b>NGAY_YL</b> bị đảo thứ tự thời gian trong XML2/XML3 — nếu Cổng vẫn báo lỗi <code>124</code>, hãy ưu tiên nạp <b>đúng file XML gốc đã gửi lần đầu lên Cổng</b> hoặc nhập trực tiếp <code>ID_CP</code>/<code>STT_XML</code> đúng trên Cổng.
-                      </span>
-                    )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowMau09SttDiagDetail(v => !v)}
+                      className="shrink-0 text-[10px] font-bold text-amber-800 hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      {showMau09SttDiagDetail ? 'Thu gọn' : 'Chi tiết'}
+                    </button>
                   </div>
+                  {showMau09SttDiagDetail && (
+                    <div className="mt-1 pl-4 text-[10.5px] leading-snug text-amber-900">
+                      {mau09SttDiagnostics.cumulativeHosoCount > 0 && (
+                        <span>
+                          Phát hiện <b>{mau09SttDiagnostics.cumulativeHosoCount.toLocaleString()} HS</b> trong file XML lô HIS đánh <b>STT cộng dồn &gt; 1</b>
+                          {mau09SttDiagnostics.sampleCumulativeStt ? ` (VD: #${mau09SttDiagnostics.sampleCumulativeStt})` : ''} — phần mềm đã <b>tự động chuẩn hóa về 1..N riêng cho từng bệnh nhân</b> trên Bảng 2/3, Excel và Mẫu 09/BH (giữ <code>STT_GOC_XML</code> để đối chiếu).{' '}
+                        </span>
+                      )}
+                      {mau09SttDiagnostics.unorderedNgayYlCount > 0 && (
+                        <span>
+                          Phát hiện <b>{mau09SttDiagnostics.unorderedNgayYlCount.toLocaleString()} HS</b> có <b>NGAY_YL</b> bị đảo thứ tự thời gian trong XML2/XML3 — nếu Cổng vẫn báo lỗi <code>124</code>, hãy ưu tiên nạp <b>đúng file XML gốc đã gửi lần đầu lên Cổng</b> hoặc nhập trực tiếp <code>ID_CP</code>/<code>STT_XML</code> đúng trên Cổng.
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
               {mau09StatusMsg && (
                 <div
-                  className={`px-4 py-2 text-xs font-bold border-b flex items-center justify-between gap-2 ${
+                  className={`shrink-0 px-2.5 py-1 text-[11px] leading-tight font-bold border-b flex items-center justify-between gap-2 ${
                     mau09StatusMsg.ok
                       ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                       : 'bg-rose-50 border-rose-200 text-rose-700'
                   }`}
                 >
-                  <span>{mau09StatusMsg.text}</span>
+                  <span className="truncate" title={mau09StatusMsg.text}>{mau09StatusMsg.text}</span>
                   <button
                     type="button"
                     onClick={() => setMau09StatusMsg(null)}
-                    className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                    className="text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-3 h-3" />
                   </button>
                 </div>
               )}
@@ -4316,10 +4361,10 @@ export default function Xml3176Module() {
                     </button>
                   </div>
                 ) : (
-                  <table className="w-full text-xs border-collapse">
-                    <thead className="bg-[#004a8f] text-white sticky top-0 z-10">
+                  <table className="w-full text-[11px] leading-tight border-collapse">
+                    <thead className="bg-[#004a8f] text-white sticky top-0 z-10 text-[10.5px]">
                       <tr>
-                        <th className="border-r border-blue-800 px-2 py-2 text-center w-9">
+                        <th className="border-r border-blue-800 px-1.5 py-1 text-center w-8 whitespace-nowrap">
                           <input
                             type="checkbox"
                             checked={
@@ -4336,19 +4381,19 @@ export default function Xml3176Module() {
                             className="w-3.5 h-3.5 accent-amber-400 rounded cursor-pointer"
                           />
                         </th>
-                        <th className="border-r border-blue-800 px-2 py-2 text-center w-10">STT</th>
-                        <th className="border-r border-blue-800 px-2.5 py-2 text-center w-36">Trạng thái Ký / Gửi</th>
-                        <th className="border-r border-blue-800 px-2.5 py-2 text-center w-48">Thao tác</th>
-                        <th className="border-r border-blue-800 px-2.5 py-2 text-left w-28">XML1_ID</th>
-                        <th className="border-r border-blue-800 px-2.5 py-2 text-left w-36">Mã liên kết (MA_LK)</th>
-                        <th className="border-r border-blue-800 px-2.5 py-2 text-left w-24">Mã BN</th>
-                        <th className="border-r border-blue-800 px-2.5 py-2 text-left w-44">Họ và tên</th>
-                        <th className="border-r border-blue-800 px-2.5 py-2 text-left w-36">Mã thẻ BHYT</th>
-                        <th className="border-r border-blue-800 px-2.5 py-2 text-center w-28">Ngày vào</th>
-                        <th className="border-r border-blue-800 px-2.5 py-2 text-center w-28">Ngày ra</th>
-                        <th className="border-r border-blue-800 px-2.5 py-2 text-center w-20">Kỳ QT</th>
-                        <th className="border-r border-blue-800 px-2.5 py-2 text-left w-40">Loại yêu cầu</th>
-                        <th className="px-3 py-2 text-left">Tóm tắt nội dung điều chỉnh / thu hồi</th>
+                        <th className="border-r border-blue-800 px-1.5 py-1 text-center w-9 whitespace-nowrap">STT</th>
+                        <th className="border-r border-blue-800 px-1.5 py-1 text-center whitespace-nowrap">Trạng thái</th>
+                        <th className="border-r border-blue-800 px-1.5 py-1 text-center whitespace-nowrap">Thao tác</th>
+                        <th className="border-r border-blue-800 px-1.5 py-1 text-left whitespace-nowrap">XML1_ID</th>
+                        <th className="border-r border-blue-800 px-1.5 py-1 text-left whitespace-nowrap">MA_LK</th>
+                        <th className="border-r border-blue-800 px-1.5 py-1 text-left whitespace-nowrap">Mã BN</th>
+                        <th className="border-r border-blue-800 px-1.5 py-1 text-left whitespace-nowrap">Họ và tên</th>
+                        <th className="border-r border-blue-800 px-1.5 py-1 text-left whitespace-nowrap">Mã thẻ BHYT</th>
+                        <th className="border-r border-blue-800 px-1.5 py-1 text-center whitespace-nowrap">Ngày vào</th>
+                        <th className="border-r border-blue-800 px-1.5 py-1 text-center whitespace-nowrap">Ngày ra</th>
+                        <th className="border-r border-blue-800 px-1.5 py-1 text-center whitespace-nowrap">Kỳ QT</th>
+                        <th className="border-r border-blue-800 px-1.5 py-1 text-left whitespace-nowrap">Loại yêu cầu</th>
+                        <th className="px-2 py-1 text-left whitespace-nowrap">Tóm tắt nội dung điều chỉnh / thu hồi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
@@ -4363,6 +4408,25 @@ export default function Xml3176Module() {
                           rec.dsXml1Dc.length > 0 ? rec.dsXml1Dc : compiled?.dsXml1Dc || [];
                         const dscp = rec.dscpDc.length > 0 ? rec.dscpDc : compiled?.dscpDc || [];
                         const displayStt = (currentPage - 1) * pageSize + idx + 1;
+                        const totalDcItems = dsXml1.length + dscp.length;
+                        const summaryTooltipLines: string[] = [
+                          ...dsXml1.map(
+                            x1 =>
+                              `[XML1] ${x1.TRUONG_TT_GOC}: ${x1.TT_GOC || '(trống)'} → ${x1.TT_DIEUCHINH} (${x1.LYDO_DIEUCHINH})`
+                          ),
+                          ...dscp.map(
+                            cp =>
+                              `[XML${cp.SOBANG_XML} #${cp.STT_XML}] ${cp.TRUONG_TT_GOC}: ${cp.TT_GOC || '(trống)'} → ${
+                                cp.TRANGTHAI === '1' ? 'Thu hồi CP' : cp.TT_DIEUCHINH
+                              } (${cp.LYDO_DIEUCHINH})`
+                          ),
+                        ];
+                        const openEditRecord = () =>
+                          setMau09ModalDrafts([
+                            doc
+                              ? hydrateMau09RecordForEdit(doc, rec, mau09NormalizeStt)
+                              : JSON.parse(JSON.stringify(rec)),
+                          ]);
 
                         return (
                           <tr
@@ -4371,7 +4435,7 @@ export default function Xml3176Module() {
                               isChecked ? 'bg-blue-50/25' : 'bg-white'
                             }`}
                           >
-                            <td className="border-r border-slate-200 px-2 py-2 text-center">
+                            <td className="border-r border-slate-200 px-1.5 py-1 text-center align-middle whitespace-nowrap">
                               <input
                                 type="checkbox"
                                 checked={isChecked}
@@ -4386,93 +4450,87 @@ export default function Xml3176Module() {
                                 className="w-3.5 h-3.5 accent-blue-600 rounded cursor-pointer"
                               />
                             </td>
-                            <td className="border-r border-slate-200 px-2 py-2 text-center font-mono text-slate-600">
+                            <td className="border-r border-slate-200 px-1.5 py-1 text-center font-mono text-slate-600 align-middle whitespace-nowrap">
                               {displayStt}
                             </td>
-                            <td className="border-r border-slate-200 px-2 py-2 text-center space-y-1">
-                              <div>
+                            <td className="border-r border-slate-200 px-1.5 py-1 text-center align-middle whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1 whitespace-nowrap">
                                 {rec.isSigned ? (
                                   <span
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300"
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300"
                                     title={`Ký bởi: ${rec.signerSubject || ''} lúc ${rec.signingTime || ''}`}
                                   >
-                                    <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                    Đã ký số
+                                    <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600" />
+                                    Đã ký
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                                    <AlertTriangle className="w-3 h-3 text-amber-600" />
-                                    Chưa ký số
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                                    <AlertTriangle className="w-2.5 h-2.5 text-amber-600" />
+                                    Chưa ký
+                                  </span>
+                                )}
+                                {rec.submitStatus === 'SUBMITTED' && (
+                                  <span
+                                    className="text-[9.5px] font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded px-1 py-0.5"
+                                    title={`Mã GD: ${rec.maGiaoDich || ''} - ${rec.submitMessage || ''}`}
+                                  >
+                                    Đã gửi
+                                  </span>
+                                )}
+                                {rec.submitStatus === 'ERROR' && (
+                                  <span
+                                    className="text-[9.5px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded px-1 py-0.5"
+                                    title={rec.submitMessage}
+                                  >
+                                    Lỗi
                                   </span>
                                 )}
                               </div>
-                              {rec.submitStatus === 'SUBMITTED' && (
-                                <div
-                                  className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5 truncate"
-                                  title={`Mã GD: ${rec.maGiaoDich || ''} - ${rec.submitMessage || ''}`}
-                                >
-                                  Đã gửi: {rec.maGiaoDich || 'OK'}
-                                </div>
-                              )}
-                              {rec.submitStatus === 'ERROR' && (
-                                <div
-                                  className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5 truncate"
-                                  title={rec.submitMessage}
-                                >
-                                  Lỗi gửi Cổng
-                                </div>
-                              )}
                             </td>
-                            <td className="border-r border-slate-200 px-2 py-2 text-center">
-                              <div className="flex flex-wrap items-center justify-center gap-1">
+                            <td className="border-r border-slate-200 px-1.5 py-1 text-center align-middle whitespace-nowrap">
+                              <div className="inline-flex items-center justify-center gap-0.5 whitespace-nowrap">
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    setMau09ModalDrafts([
-                                      doc
-                                        ? hydrateMau09RecordForEdit(doc, rec, mau09NormalizeStt)
-                                        : JSON.parse(JSON.stringify(rec)),
-                                    ])
-                                  }
-                                  className="px-2 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-[10.5px] flex items-center gap-0.5 cursor-pointer"
+                                  onClick={openEditRecord}
+                                  className="px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-[10px] flex items-center gap-0.5 cursor-pointer"
                                   title="Mở lại cửa sổ Tạo Mẫu 09/BH để sửa chi tiết hồ sơ này"
                                 >
-                                  <Edit3 className="w-3 h-3" />
-                                  Sửa 09/BH
+                                  <Edit3 className="w-2.5 h-2.5" />
+                                  Sửa
                                 </button>
                                 <button
                                   type="button"
                                   disabled={isSigningMau09}
                                   onClick={() => handleSignAndSubmitMau09Records(false, rec.id)}
-                                  className="px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-[10.5px] flex items-center gap-0.5 cursor-pointer"
+                                  className="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-[10px] flex items-center gap-0.5 cursor-pointer"
                                   title="Ký số riêng hồ sơ Mẫu 09/BH này"
                                 >
-                                  <ShieldCheck className="w-3 h-3" />
+                                  <ShieldCheck className="w-2.5 h-2.5" />
                                   Ký
                                 </button>
                                 <button
                                   type="button"
                                   disabled={isSigningMau09 || isExportingZip}
                                   onClick={() => handleSignAndSubmitMau09Records(false, rec.id, true)}
-                                  className="px-2 py-1 rounded bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-bold text-[10.5px] flex items-center gap-0.5 cursor-pointer"
+                                  className="px-1.5 py-0.5 rounded bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-bold text-[10px] flex items-center gap-0.5 cursor-pointer"
                                   title="Ký số và tải ngay file XML Mẫu 09/BH (<Tên bệnh nhân>_<ngày ra viện>_bh09.xml)"
                                 >
-                                  <Download className="w-3 h-3" />
-                                  Ký &amp; Xuất
+                                  <Download className="w-2.5 h-2.5" />
+                                  Ký&amp;Xuất
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleDownloadMau09XmlFile(rec)}
-                                  className="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[10.5px] flex items-center gap-0.5 cursor-pointer"
+                                  className="px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[10px] flex items-center gap-0.5 cursor-pointer"
                                   title="Tải file XML Mẫu 09/BH (<HOSO_DIEUCHINH_GD>)"
                                 >
-                                  <Download className="w-3 h-3" />
+                                  <Download className="w-2.5 h-2.5" />
                                   XML
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setPreviewMau09XmlRec(rec)}
-                                  className="px-1.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[10.5px] cursor-pointer"
+                                  className="p-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
                                   title="Xem cấu trúc XML Mẫu 09/BH"
                                 >
                                   <Eye className="w-3 h-3" />
@@ -4486,7 +4544,7 @@ export default function Xml3176Module() {
                                       formatMau09PatientPdfFileName(rec)
                                     )
                                   }
-                                  className="px-1.5 py-1 rounded bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-bold text-[10.5px] cursor-pointer"
+                                  className="px-1 py-0.5 rounded bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-bold text-[10px] cursor-pointer"
                                   title="Xuất file PDF Mẫu 09/BH (tải thẳng .pdf)"
                                 >
                                   PDF
@@ -4498,103 +4556,120 @@ export default function Xml3176Module() {
                                       return;
                                     setMau09Records(prev => prev.filter(x => x.id !== rec.id));
                                   }}
-                                  className="p-1 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                  className="p-0.5 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 cursor-pointer"
                                   title="Xóa hồ sơ 09/BH này"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Trash2 className="w-3 h-3" />
                                 </button>
                               </div>
                             </td>
-                            <td className="border-r border-slate-200 px-2.5 py-2 font-mono text-slate-700">
+                            <td className="border-r border-slate-200 px-1.5 py-1 font-mono text-slate-700 align-middle whitespace-nowrap">
                               {rec.ttXml1.XML1_ID || '—'}
                             </td>
-                            <td className="border-r border-slate-200 px-2.5 py-2 font-mono font-semibold text-slate-900">
+                            <td className="border-r border-slate-200 px-1.5 py-1 font-mono font-semibold text-slate-900 align-middle whitespace-nowrap">
                               {rec.ttXml1.MA_LK}
                             </td>
-                            <td className="border-r border-slate-200 px-2.5 py-2 font-mono text-slate-700">
+                            <td className="border-r border-slate-200 px-1.5 py-1 font-mono text-slate-700 align-middle whitespace-nowrap">
                               {rec.ttXml1.MA_BN}
                             </td>
-                            <td className="border-r border-slate-200 px-2.5 py-2 font-bold text-blue-950">
+                            <td className="border-r border-slate-200 px-1.5 py-1 font-bold text-blue-950 align-middle whitespace-nowrap">
                               {rec.ttXml1.HO_TEN}
                             </td>
-                            <td className="border-r border-slate-200 px-2.5 py-2 font-mono text-slate-800">
+                            <td className="border-r border-slate-200 px-1.5 py-1 font-mono text-slate-800 align-middle whitespace-nowrap">
                               {rec.ttXml1.MA_THE}
                             </td>
-                            <td className="border-r border-slate-200 px-2.5 py-2 text-center font-mono text-[11px]">
+                            <td className="border-r border-slate-200 px-1.5 py-1 text-center font-mono text-[10.5px] align-middle whitespace-nowrap">
                               {formatDisplayDateTime12(rec.ttXml1.NGAY_VAO)}
                             </td>
-                            <td className="border-r border-slate-200 px-2.5 py-2 text-center font-mono text-[11px]">
+                            <td className="border-r border-slate-200 px-1.5 py-1 text-center font-mono text-[10.5px] align-middle whitespace-nowrap">
                               {formatDisplayDateTime12(rec.ttXml1.NGAY_RA)}
                             </td>
-                            <td className="border-r border-slate-200 px-2.5 py-2 text-center font-mono font-bold text-indigo-700">
+                            <td className="border-r border-slate-200 px-1.5 py-1 text-center font-mono font-bold text-indigo-700 align-middle whitespace-nowrap">
                               {rec.ttXml1.KY_QT}
                             </td>
-                            <td className="border-r border-slate-200 px-2.5 py-2">
+                            <td className="border-r border-slate-200 px-1.5 py-1 align-middle whitespace-nowrap">
                               {rec.ttXml1.TRANGTHAI === '1' ? (
-                                <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10.5px]">
-                                  1 - Thu hồi ĐNTT
+                                <span
+                                  className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px] whitespace-nowrap"
+                                  title="1 - Thu hồi ĐNTT"
+                                >
+                                  1 - Thu hồi
                                 </span>
                               ) : rec.ttXml1.TRANGTHAI === '4' ? (
-                                <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-bold text-[10.5px]">
-                                  4 - Xin ý kiến thẩm quyền
+                                <span
+                                  className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 font-bold text-[10px] whitespace-nowrap"
+                                  title="4 - Xin ý kiến thẩm quyền"
+                                >
+                                  4 - Xin ý kiến
                                 </span>
                               ) : (
-                                <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[10.5px]">
-                                  2 - Điều chỉnh dữ liệu gốc
+                                <span
+                                  className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[10px] whitespace-nowrap"
+                                  title="2 - Điều chỉnh dữ liệu gốc"
+                                >
+                                  2 - Điều chỉnh
                                 </span>
                               )}
                             </td>
-                            <td className="px-3 py-2 space-y-1 text-[11px]">
+                            <td
+                              className="px-2 py-1 align-middle"
+                              title={summaryTooltipLines.join('\n')}
+                            >
                               {rec.ttXml1.TRANGTHAI === '1' ? (
-                                <span className="text-rose-700 font-bold">
-                                  Thu hồi toàn bộ hồ sơ đề nghị thanh toán (DS_XML1 &amp; DSCP rỗng)
+                                <span className="text-rose-700 font-bold text-[10.5px] whitespace-nowrap">
+                                  Thu hồi toàn bộ ĐNTT
                                 </span>
-                              ) : dsXml1.length === 0 && dscp.length === 0 ? (
-                                <span className="text-slate-500 italic">
-                                  Chưa có dòng điều chỉnh chi tiết (Bấm "Sửa 09/BH" để bổ sung)
+                              ) : totalDcItems === 0 ? (
+                                <span className="text-slate-500 italic text-[10.5px] whitespace-nowrap">
+                                  Chưa có dòng điều chỉnh (bấm &quot;Sửa&quot;)
                                 </span>
                               ) : (
-                                <>
-                                  {dsXml1.slice(0, 6).map((x1, i) => (
-                                    <div key={`x1_${i}`} className="text-slate-800">
-                                      <span className="font-bold text-indigo-700">[XML1]</span>{' '}
-                                      <code className="font-mono font-bold">{x1.TRUONG_TT_GOC}</code>:{' '}
-                                      <span className="line-through text-slate-400">{x1.TT_GOC || '(trống)'}</span>{' '}
-                                      ➔ <b className="text-emerald-700">{x1.TT_DIEUCHINH}</b>{' '}
-                                      <span className="text-slate-500">({x1.LYDO_DIEUCHINH})</span>
-                                    </div>
-                                  ))}
-                                  {dsXml1.length > 6 && (
-                                    <div className="text-[10.5px] font-bold text-indigo-600 italic">
-                                      + {dsXml1.length - 6} chỉ tiêu XML1 khác...
-                                    </div>
+                                <div className="flex items-center gap-1.5 max-w-[380px]">
+                                  <span className="truncate text-[10.5px] text-slate-800">
+                                    {dsXml1.length > 0 ? (
+                                      <>
+                                        <span className="font-bold text-indigo-700">[XML1]</span>{' '}
+                                        <code className="font-mono font-bold">{dsXml1[0].TRUONG_TT_GOC}</code>:{' '}
+                                        <span className="line-through text-slate-400">
+                                          {dsXml1[0].TT_GOC || '(trống)'}
+                                        </span>{' '}
+                                        ➔ <b className="text-emerald-700">{dsXml1[0].TT_DIEUCHINH}</b>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className="font-bold text-amber-700">
+                                          [XML{dscp[0].SOBANG_XML} #{dscp[0].STT_XML}]
+                                        </span>{' '}
+                                        <code className="font-mono font-bold">{dscp[0].TRUONG_TT_GOC}</code>:{' '}
+                                        <span className="line-through text-slate-400">
+                                          {dscp[0].TT_GOC || '(trống)'}
+                                        </span>{' '}
+                                        ➔{' '}
+                                        <b
+                                          className={
+                                            dscp[0].TRANGTHAI === '1'
+                                              ? 'text-rose-700'
+                                              : 'text-emerald-700'
+                                          }
+                                        >
+                                          {dscp[0].TRANGTHAI === '1'
+                                            ? 'Thu hồi CP'
+                                            : dscp[0].TT_DIEUCHINH}
+                                        </b>
+                                      </>
+                                    )}
+                                  </span>
+                                  {totalDcItems > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={openEditRecord}
+                                      className="shrink-0 px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[9.5px] font-extrabold cursor-pointer whitespace-nowrap"
+                                      title="Bấm để xem/sửa đầy đủ toàn bộ các dòng điều chỉnh"
+                                    >
+                                      +{totalDcItems - 1} mục
+                                    </button>
                                   )}
-                                  {dscp.slice(0, 6).map((cp, i) => (
-                                    <div key={`cp_${i}`} className="text-slate-800">
-                                      <span className="font-bold text-amber-700">
-                                        [XML{cp.SOBANG_XML} #{cp.STT_XML}]
-                                      </span>{' '}
-                                      <code className="font-mono font-bold">{cp.TRUONG_TT_GOC}</code>:{' '}
-                                      <span className="line-through text-slate-400">{cp.TT_GOC || '(trống)'}</span>{' '}
-                                      ➔{' '}
-                                      <b
-                                        className={
-                                          cp.TRANGTHAI === '1' ? 'text-rose-700' : 'text-emerald-700'
-                                        }
-                                      >
-                                        {cp.TRANGTHAI === '1'
-                                          ? 'Thu hồi CP'
-                                          : cp.TT_DIEUCHINH}
-                                      </b>{' '}
-                                      <span className="text-slate-500">({cp.LYDO_DIEUCHINH})</span>
-                                    </div>
-                                  ))}
-                                  {dscp.length > 6 && (
-                                    <div className="text-[10.5px] font-bold text-amber-700 italic">
-                                      + {dscp.length - 6} dòng điều chỉnh chi phí khác...
-                                    </div>
-                                  )}
-                                </>
+                                </div>
                               )}
                             </td>
                           </tr>
