@@ -1163,7 +1163,7 @@ export default function Xml3176Module() {
         setDoc(result.nextDoc);
         setXmlEditExcelMsg({
           ok: true,
-          text: `🎉 Đã áp dụng trực tiếp mã máy mới cho ${s.xml3UpdatedRows.toLocaleString()} dòng XML3 (${s.updatedHosoCount.toLocaleString()} HS). Bảng lỗi còn ${result.nextDoc.errors.length.toLocaleString()} mục. Bạn có thể bấm "Xuất K.Ký", "Ký số" hoặc "Xuất Đã Ký" để xuất XML ${exportStandard}!`,
+          text: `🎉 Đã đồng bộ trực tiếp mã máy mới sang XML gốc: cập nhật ${s.xml3UpdatedRows.toLocaleString()} dòng XML3 (${s.updatedHosoCount.toLocaleString()} HS). Bảng lỗi còn ${result.nextDoc.errors.length.toLocaleString()} mục. Bạn có thể bấm "Xuất K.Ký", "Ký số" hoặc "Xuất Đã Ký" để xuất lại file XML ${exportStandard} mới ngay (không cần xuất Excel rồi import ngược)!`,
         });
       } else {
         setXmlEditExcelMsg({
@@ -3394,7 +3394,11 @@ export default function Xml3176Module() {
                       ? 'bg-violet-100 text-violet-800 border-violet-300'
                       : 'bg-blue-100 text-blue-800 border-blue-300'
                   }`}
-                  title="Chuẩn dữ liệu được hệ thống tự động nhận diện từ file XML đầu vào"
+                  title={
+                    doc.detectedStandardReason
+                      ? `Chuẩn đầu vào nhận diện: QĐ ${doc.detectedStandard || '3176'}\nCăn cứ: ${doc.detectedStandardReason}`
+                      : 'Chuẩn dữ liệu được hệ thống tự động nhận diện từ file XML đầu vào'
+                  }
                 >
                   Đầu vào: QĐ {doc.detectedStandard || '3176'}
                 </span>
@@ -3793,10 +3797,38 @@ export default function Xml3176Module() {
                   className="hidden"
                   onChange={handleImportXmlEditExcel}
                 />
-                <span className="text-[11px] font-extrabold text-teal-900 flex items-center gap-1 mr-1">
+                <span className="text-[11px] font-extrabold text-teal-900 flex items-center gap-1">
                   <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" />
-                  Sửa trực tiếp XML {exportStandard} bằng Excel:
+                  Excel XML:
                 </span>
+
+                <div
+                  className="inline-flex items-center rounded-md border border-teal-300 bg-white p-0.5 text-[10.5px] font-extrabold"
+                  title="Chọn chuẩn xuất/import Excel (QĐ 3176 hoặc QĐ 3556)"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleChangeExportStandard('3176')}
+                    className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                      exportStandard === '3176'
+                        ? 'bg-blue-600 text-white shadow-2xs'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    3176
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeExportStandard('3556')}
+                    className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                      exportStandard === '3556'
+                        ? 'bg-violet-600 text-white shadow-2xs'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    3556
+                  </button>
+                </div>
 
                 <button
                   type="button"
@@ -3859,7 +3891,7 @@ export default function Xml3176Module() {
                   disabled={!doc || isImportingXmlEditExcel}
                   onClick={() => xmlEditExcelInputRef.current?.click()}
                   className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-2xs cursor-pointer"
-                  title={`Chọn 1 hoặc nhiều file Excel đã sửa (XML1/XML2/XML3) để cập nhật trực tiếp vào XML ${exportStandard} đang mở`}
+                  title={`Hỗ trợ nhập file Excel đã sửa ở cả chuẩn QĐ 3176 & QĐ 3556 (XML1/XML2/XML3) để cập nhật trực tiếp vào XML ${exportStandard} đang mở`}
                 >
                   <Upload className="w-3 h-3" />
                   {isImportingXmlEditExcel

@@ -342,8 +342,9 @@ BƯỚC 3 — Sửa dữ liệu trực tiếp trên 15 Bảng & Tính lại chi 
 --------------------------------------------------------------------------------
 Dùng khi cần sửa hàng loạt nhiều dòng/hồ sơ rồi xuất thẳng ra file XML 3176
 hoặc 3556 mới (KHÔNG qua Mẫu 09/BH):
-  - Vị trí: Thanh công cụ màu xanh ngọc **`Sửa trực tiếp XML 3176/3556 bằng
-    Excel`** nằm ngay trên các tab `Bảng lỗi`, `Bảng 1`, `Bảng 2`, `Bảng 3`.
+  - Vị trí: Thanh công cụ màu xanh ngọc **`Excel XML [3176 | 3556]`** nằm ngay
+    trên các tab `Bảng lỗi`, `Bảng 1`, `Bảng 2`, `Bảng 3` (có sẵn công tắc chuyển
+    nhanh chuẩn **`3176` / `3556`** để xuất và nhập Excel cho cả 2 chuẩn).
   - BƯỚC 1 — Xuất Excel để sửa:
     + Bấm **`Xuất Excel XML1`**, **`Xuất Excel XML2`**, **`Xuất Excel XML3`**
       hoặc **`Xuất XML1+2+3`** (gộp cả 3 sheet trong 1 file).
@@ -452,14 +453,18 @@ máy, Hồng ngoại có 4 máy...) sao cho không bị trùng hoặc chạm gi�
     + Dùng các nút lọc nhanh (`Tất cả`, `Đã đổi mã máy`, `Xung đột / Thiếu máy`,
       `Giữ nguyên hợp lệ`, `Chưa móc máy`), xem rõ lý do từng dòng và dải thống
       kê số lượt phân bổ trên từng mã máy.
-    + Chọn 1 trong 3 đầu ra:
-      1) **`Xuất XML3 (Chuẩn 3176/3556)`**: tải file `.xlsx` chuẩn 3176/3556
-         (giữ `ROW_ID`) để bấm `Import Excel → Sửa XML 3176/3556`.
-      2) **`Xuất XML3 (Mẫu 09/BH)`**: nhập ô `Lý do ĐC 09/BH` (mặc định `"Cập
+    + Chọn 1 trong các đầu ra:
+      1) **`Xuất XML3 (3176)`**: tải file `.xlsx` chuẩn QĐ 3176 (giữ `ROW_ID`)
+         để bấm `Import Excel → Sửa XML 3176`.
+      2) **`Xuất XML3 (3556)`**: tải file `.xlsx` chuẩn QĐ 3556 (giữ `ROW_ID`)
+         để bấm `Import Excel → Sửa XML 3556`.
+      3) **`Xuất XML3 (Mẫu 09/BH)`**: nhập ô `Lý do ĐC 09/BH` (mặc định `"Cập
          nhật mã máy"`) rồi bấm xuất -> tải file `.xlsx` đúng chuẩn cột tab
          `Hồ sơ 09/BH` để vào đó bấm `Import Excel → Tạo 09/BH`.
-      3) **`Áp dụng thẳng (N)`**: đổ trực tiếp mã máy mới vào bảng XML3 đang mở
-         mà không cần tải rồi import lại (chỉ hiện khi đang mở XML và có dòng đổi).
+      4) **`Đồng bộ sang XML gốc (N dòng)`**: tự động sửa trực tiếp `MA_MAY`
+         mới vào hồ sơ XML gốc đang mở bên ngoài (chạy lại Bảng lỗi ngay) để
+         bạn xuất lại file XML mới **không cần phải xuất Excel rồi import
+         ngược**.
 
 --------------------------------------------------------------------------------
 4C. LẬP, KÝ SỐ & XUẤT "MẪU 09/BH" (TRỰC TIẾP HOẶC HÀNG LOẠT BẰNG EXCEL)

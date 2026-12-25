@@ -437,12 +437,12 @@ export default function MachineSchedulerModal({
     });
   };
 
-  const handleExport3176 = () => {
+  const handleExportXml3Standard = (std: XmlStandardVersion) => {
     if (!source || rows.length === 0) return;
-    const { fileName } = exportScheduledXml3For3176(source, rows, exportStandard);
+    const { fileName } = exportScheduledXml3For3176(source, rows, std);
     setStatusMsg({
       ok: true,
-      text: `✅ Đã xuất "${fileName}" (chuẩn XML3 ${exportStandard}). Bạn có thể dùng nút "Import Excel → Sửa XML ${exportStandard}" để cập nhật thẳng vào XML!`,
+      text: `✅ Đã xuất "${fileName}" (chuẩn XML3 ${std}). Bạn có thể dùng nút "Import Excel → Sửa XML ${std}" để cập nhật thẳng vào XML!`,
     });
   };
 
@@ -611,12 +611,23 @@ export default function MachineSchedulerModal({
           <button
             type="button"
             disabled={!source || rows.length === 0}
-            onClick={handleExport3176}
+            onClick={() => handleExportXml3Standard('3176')}
             className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
-            title={`Xuất lại file Excel XML3 chuẩn ${exportStandard} để dùng với nút "Import Excel → Sửa XML ${exportStandard}"`}
+            title='Xuất file Excel XML3 chuẩn QĐ 3176 để dùng với nút "Import Excel → Sửa XML 3176"'
           >
             <Download className="w-3.5 h-3.5" />
-            Xuất XML3 (Chuẩn {exportStandard})
+            Xuất XML3 (3176)
+          </button>
+
+          <button
+            type="button"
+            disabled={!source || rows.length === 0}
+            onClick={() => handleExportXml3Standard('3556')}
+            className="px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+            title='Xuất file Excel XML3 chuẩn QĐ 3556 để dùng với nút "Import Excel → Sửa XML 3556"'
+          >
+            <Download className="w-3.5 h-3.5" />
+            Xuất XML3 (3556)
           </button>
 
           <div className="flex items-center gap-1">
@@ -640,15 +651,30 @@ export default function MachineSchedulerModal({
             </button>
           </div>
 
-          {doc && onApplyDirectToDoc && changedRowsCount > 0 && (
+          {doc && onApplyDirectToDoc && (
             <button
               type="button"
+              disabled={!source || rows.length === 0 || changedRowsCount === 0}
               onClick={handleApplyDirect}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
-              title={`Cập nhật thẳng ${changedRowsCount} dòng đổi mã máy vào XML ${exportStandard} đang mở mà không cần tải rồi import lại`}
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold flex items-center gap-1 cursor-pointer transition-all ${
+                changedRowsCount > 0
+                  ? 'bg-slate-900 hover:bg-black text-white ring-2 ring-emerald-400/70 shadow-sm'
+                  : 'bg-slate-200 text-slate-500 disabled:opacity-60 disabled:cursor-not-allowed'
+              }`}
+              title={
+                changedRowsCount > 0
+                  ? `Tự động cập nhật thẳng ${changedRowsCount} dòng đổi mã máy sang XML gốc bên ngoài (chuẩn ${exportStandard}) để xuất lại XML mới ngay — không cần xuất Excel và import ngược!`
+                  : "Hãy bấm 'Tự động sắp xếp Mã máy' trước, sau đó bấm nút này để tự động cập nhật mã máy mới sang XML gốc bên ngoài mà không cần xuất Excel và import ngược"
+              }
             >
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              Áp dụng thẳng ({changedRowsCount})
+              <CheckCircle2
+                className={`w-3.5 h-3.5 ${
+                  changedRowsCount > 0 ? 'text-emerald-400' : 'text-slate-400'
+                }`}
+              />
+              {changedRowsCount > 0
+                ? `Đồng bộ sang XML gốc (${changedRowsCount} dòng)`
+                : 'Đồng bộ sang XML gốc'}
             </button>
           )}
         </div>

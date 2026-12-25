@@ -557,6 +557,7 @@ export interface Xml3176ValidationError {
 export interface Xml3176ParsedDoc {
   fileName: string;
   detectedStandard: XmlStandardVersion;
+  detectedStandardReason?: string;
   maCskcb: string;
   ngayLap: string;
   soLuongHoSo: number;
@@ -786,24 +787,73 @@ function parseInnerFileHosoXml(
 
 /**
  * Tự động nhận diện chuẩn XML đầu vào (QĐ 3176/QĐ-BYT hay QĐ 3556/QĐ-BYT ngày 18/11/2026)
+ * kèm lý do chi tiết để người dùng kiểm chứng.
+ * - Khi có XML1 (<TONG_HOP>): lấy XML1 làm căn cứ quyết định chính. Chỉ khi XML1 có thẻ
+ *   đặc trưng QĐ 3556 (MA_BENH_KHAC hoặc T_BNCCT_LK) mới kết luận QĐ 3556; nếu không có thì
+ *   kết luận QĐ 3176 (tránh báo sai do XML7 có NGAY_VAO_NOI_TRU hoặc XML13 có TINH_TRANG_CT
+ *   hoặc tên file chứa chuỗi 3556).
+ * - Chỉ khi file hoàn toàn không có XML1 mới fallback kiểm tra cấu trúc riêng của XML13 (3556)
+ *   và tên file.
  */
+export function detectXmlStandardWithReason(
+  tables: Partial<Record<Xml3176TableId, Xml3176Row[]>>,
+  fileName?: string
+): { standard: XmlStandardVersion; reason: string } {
+  const xml1Rows = tables.XML1;
+  if (xml1Rows && xml1Rows.length > 0) {
+    const found3556Tags = new Set<string>();
+    for (const r of xml1Rows) {
+      if ('MA_BENH_KHAC' in r.fields) found3556Tags.add('MA_BENH_KHAC');
+      if ('T_BNCCT_LK' in r.fields) found3556Tags.add('T_BNCCT_LK');
+      if (found3556Tags.size === 2) break;
+    }
+    if (found3556Tags.size > 0) {
+      return {
+        standard: '3556',
+        reason: `XML1 có thẻ đặc trưng QĐ 3556: ${Array.from(found3556Tags).join(', ')}`,
+      };
+    }
+    return {
+      standard: '3176',
+      reason: 'XML1 chuẩn QĐ 3176 — không có thẻ MA_BENH_KHAC / T_BNCCT_LK',
+    };
+  }
+
+  // Fallback: chỉ áp dụng khi file hoàn toàn KHÔNG có bảng XML1
+  const xml13Rows = tables.XML13;
+  if (
+    xml13Rows &&
+    xml13Rows.some(
+      r =>
+        ('QT_BENHLY' in r.fields || 'TOMTAT_KQ' in r.fields || 'PHUONGTIEN_VC' in r.fields) &&
+        !('TEN_DICH_VU' in r.fields) &&
+        !('MATINH_CU_TRU' in r.fields)
+    )
+  ) {
+    return {
+      standard: '3556',
+      reason: 'Không có XML1; XML13 mang cấu trúc riêng QĐ 3556 (QT_BENHLY / TOMTAT_KQ / PHUONGTIEN_VC)',
+    };
+  }
+
+  if (/(?:^|[_-])3556(?:[_.-]|$)/i.test(fileName || '')) {
+    return {
+      standard: '3556',
+      reason: 'Không có XML1; nhận diện theo tên file chứa mã 3556',
+    };
+  }
+
+  return {
+    standard: '3176',
+    reason: 'Không có XML1 và không có dấu hiệu đặc trưng QĐ 3556 — mặc định QĐ 3176',
+  };
+}
+
 export function detectXmlStandard(
   tables: Partial<Record<Xml3176TableId, Xml3176Row[]>>,
   fileName?: string
 ): XmlStandardVersion {
-  if (tables.XML1?.some(r => 'MA_BENH_KHAC' in r.fields || 'T_BNCCT_LK' in r.fields)) {
-    return '3556';
-  }
-  if (tables.XML7?.some(r => 'NGAY_VAO_NOI_TRU' in r.fields)) {
-    return '3556';
-  }
-  if (tables.XML13?.some(r => 'TINH_TRANG_CT' in r.fields)) {
-    return '3556';
-  }
-  if (/(?:^|[_-])355[36](?:[_.-]|$)/i.test(fileName || '')) {
-    return '3556';
-  }
-  return '3176';
+  return detectXmlStandardWithReason(tables, fileName).standard;
 }
 
 function ensureColumnAtPosition(
@@ -1379,7 +1429,9 @@ export function parseXml3176(
     }
   }
 
-  const detectedStandard = detectXmlStandard(tables, fileName);
+  const detected = detectXmlStandardWithReason(tables, fileName);
+  const detectedStandard = detected.standard;
+  const detectedStandardReason = detected.reason;
 
   const allHosoKey = Array.from({ length: hosoFiles.length }, (_, i) => i).join(',');
   if (isSigned) {
@@ -1398,6 +1450,7 @@ export function parseXml3176(
   const parsedDoc: Xml3176ParsedDoc = {
     fileName,
     detectedStandard,
+    detectedStandardReason,
     maCskcb: maCskcbMatch ? maCskcbMatch[1].trim() : (tables.XML1[0]?.fields.MA_CSKCB || '49917'),
     ngayLap: ngayLapMatch ? ngayLapMatch[1].trim() : new Date().toISOString().slice(0, 10).replace(/-/g, ''),
     soLuongHoSo: hosoFiles.length || (soLuongMatch ? Number(soLuongMatch[1].trim()) : 0),
@@ -1881,9 +1934,20 @@ export function mergeXml3176Docs(
   normalizePerPatientTableStts(tables);
 
   const mergedStandard: XmlStandardVersion = docs.some(d => d.detectedStandard === '3556') ? '3556' : '3176';
+  const mergedReasons = Array.from(
+    new Set(
+      docs
+        .filter(d => d.detectedStandard === mergedStandard && d.detectedStandardReason)
+        .map(d => d.detectedStandardReason!)
+    )
+  );
   const merged: Xml3176ParsedDoc = {
     ...base,
     detectedStandard: mergedStandard,
+    detectedStandardReason:
+      mergedReasons.length > 0
+        ? mergedReasons.join(' | ')
+        : detectXmlStandardWithReason(tables, mergedName).reason,
     fileName: mergedName || `${docs.length} file XML gop`,
     soLuongHoSo: hosoFiles.length,
     signature,
