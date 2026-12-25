@@ -4437,14 +4437,16 @@ export default function Xml3176Module() {
                               : JSON.parse(JSON.stringify(rec)),
                           ]);
 
+                        const tdAlign = isExpanded ? 'align-top' : 'align-middle';
+
                         return (
-                          <React.Fragment key={rec.id}>
                           <tr
+                            key={rec.id}
                             className={`hover:bg-blue-50/50 ${
-                              isExpanded ? 'bg-amber-50/60' : isChecked ? 'bg-blue-50/25' : 'bg-white'
+                              isExpanded ? 'bg-amber-50/40' : isChecked ? 'bg-blue-50/25' : 'bg-white'
                             }`}
                           >
-                            <td className="border-r border-slate-200 px-1.5 py-1 text-center align-middle whitespace-nowrap">
+                            <td className={`border-r border-slate-200 px-1.5 py-1 text-center ${tdAlign} whitespace-nowrap`}>
                               <input
                                 type="checkbox"
                                 checked={isChecked}
@@ -4459,10 +4461,10 @@ export default function Xml3176Module() {
                                 className="w-3.5 h-3.5 accent-blue-600 rounded cursor-pointer"
                               />
                             </td>
-                            <td className="border-r border-slate-200 px-1.5 py-1 text-center font-mono text-slate-600 align-middle whitespace-nowrap">
+                            <td className={`border-r border-slate-200 px-1.5 py-1 text-center font-mono text-slate-600 ${tdAlign} whitespace-nowrap`}>
                               {displayStt}
                             </td>
-                            <td className="border-r border-slate-200 px-1.5 py-1 text-center align-middle whitespace-nowrap">
+                            <td className={`border-r border-slate-200 px-1.5 py-1 text-center ${tdAlign} whitespace-nowrap`}>
                               <div className="inline-flex items-center gap-1 whitespace-nowrap">
                                 {rec.isSigned ? (
                                   <span
@@ -4496,7 +4498,7 @@ export default function Xml3176Module() {
                                 )}
                               </div>
                             </td>
-                            <td className="border-r border-slate-200 px-1.5 py-1 text-center align-middle whitespace-nowrap">
+                            <td className={`border-r border-slate-200 px-1.5 py-1 text-center ${tdAlign} whitespace-nowrap`}>
                               <div className="inline-flex items-center justify-center gap-0.5 whitespace-nowrap">
                                 <button
                                   type="button"
@@ -4572,31 +4574,31 @@ export default function Xml3176Module() {
                                 </button>
                               </div>
                             </td>
-                            <td className="border-r border-slate-200 px-1.5 py-1 font-mono text-slate-700 align-middle whitespace-nowrap">
+                            <td className={`border-r border-slate-200 px-1.5 py-1 font-mono text-slate-700 ${tdAlign} whitespace-nowrap`}>
                               {rec.ttXml1.XML1_ID || '—'}
                             </td>
-                            <td className="border-r border-slate-200 px-1.5 py-1 font-mono font-semibold text-slate-900 align-middle whitespace-nowrap">
+                            <td className={`border-r border-slate-200 px-1.5 py-1 font-mono font-semibold text-slate-900 ${tdAlign} whitespace-nowrap`}>
                               {rec.ttXml1.MA_LK}
                             </td>
-                            <td className="border-r border-slate-200 px-1.5 py-1 font-mono text-slate-700 align-middle whitespace-nowrap">
+                            <td className={`border-r border-slate-200 px-1.5 py-1 font-mono text-slate-700 ${tdAlign} whitespace-nowrap`}>
                               {rec.ttXml1.MA_BN}
                             </td>
-                            <td className="border-r border-slate-200 px-1.5 py-1 font-bold text-blue-950 align-middle whitespace-nowrap">
+                            <td className={`border-r border-slate-200 px-1.5 py-1 font-bold text-blue-950 ${tdAlign} whitespace-nowrap`}>
                               {rec.ttXml1.HO_TEN}
                             </td>
-                            <td className="border-r border-slate-200 px-1.5 py-1 font-mono text-slate-800 align-middle whitespace-nowrap">
+                            <td className={`border-r border-slate-200 px-1.5 py-1 font-mono text-slate-800 ${tdAlign} whitespace-nowrap`}>
                               {rec.ttXml1.MA_THE}
                             </td>
-                            <td className="border-r border-slate-200 px-1.5 py-1 text-center font-mono text-[10.5px] align-middle whitespace-nowrap">
+                            <td className={`border-r border-slate-200 px-1.5 py-1 text-center font-mono text-[10.5px] ${tdAlign} whitespace-nowrap`}>
                               {formatDisplayDateTime12(rec.ttXml1.NGAY_VAO)}
                             </td>
-                            <td className="border-r border-slate-200 px-1.5 py-1 text-center font-mono text-[10.5px] align-middle whitespace-nowrap">
+                            <td className={`border-r border-slate-200 px-1.5 py-1 text-center font-mono text-[10.5px] ${tdAlign} whitespace-nowrap`}>
                               {formatDisplayDateTime12(rec.ttXml1.NGAY_RA)}
                             </td>
-                            <td className="border-r border-slate-200 px-1.5 py-1 text-center font-mono font-bold text-indigo-700 align-middle whitespace-nowrap">
+                            <td className={`border-r border-slate-200 px-1.5 py-1 text-center font-mono font-bold text-indigo-700 ${tdAlign} whitespace-nowrap`}>
                               {rec.ttXml1.KY_QT}
                             </td>
-                            <td className="border-r border-slate-200 px-1.5 py-1 align-middle whitespace-nowrap">
+                            <td className={`border-r border-slate-200 px-1.5 py-1 ${tdAlign} whitespace-nowrap`}>
                               {rec.ttXml1.TRANGTHAI === '1' ? (
                                 <span
                                   className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px] whitespace-nowrap"
@@ -4621,8 +4623,8 @@ export default function Xml3176Module() {
                               )}
                             </td>
                             <td
-                              className="px-2 py-1 align-middle"
-                              title={summaryTooltipLines.join('\n')}
+                              className={`px-2 py-1 ${tdAlign}`}
+                              title={isExpanded ? undefined : summaryTooltipLines.join('\n')}
                             >
                               {rec.ttXml1.TRANGTHAI === '1' ? (
                                 <span className="text-rose-700 font-bold text-[10.5px] whitespace-nowrap">
@@ -4632,12 +4634,70 @@ export default function Xml3176Module() {
                                 <span className="text-slate-500 italic text-[10.5px] whitespace-nowrap">
                                   Chưa có dòng điều chỉnh (bấm &quot;Sửa&quot;)
                                 </span>
+                              ) : isExpanded ? (
+                                <div className="max-w-[440px] space-y-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[10.5px] font-extrabold text-amber-950 whitespace-nowrap">
+                                      {totalDcItems} mục điều chỉnh
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleExpandMau09(rec.id)}
+                                      className="shrink-0 px-1.5 py-0.5 rounded bg-[#004a8f] hover:bg-blue-800 text-white border border-[#004a8f] text-[9.5px] font-extrabold cursor-pointer whitespace-nowrap inline-flex items-center gap-0.5"
+                                      title="Thu gọn danh sách mục đã đổi"
+                                    >
+                                      <ChevronUp className="w-2.5 h-2.5" />
+                                      Thu gọn
+                                    </button>
+                                  </div>
+                                  <div className="max-h-56 overflow-y-auto divide-y divide-amber-200/70 bg-white rounded border border-amber-300 px-2 py-0.5 text-[10.5px] leading-snug">
+                                    {dsXml1.map((x1, i) => (
+                                      <div key={`exp_x1_${i}`} className="py-1 text-slate-800 whitespace-normal break-all">
+                                        <span className="font-bold text-indigo-700">[XML1]</span>{' '}
+                                        <code className="font-mono font-bold">{x1.TRUONG_TT_GOC}</code>:{' '}
+                                        <span className="line-through text-slate-400">
+                                          {x1.TT_GOC || '(trống)'}
+                                        </span>{' '}
+                                        ➔ <b className="text-emerald-700">{x1.TT_DIEUCHINH}</b>{' '}
+                                        {x1.LYDO_DIEUCHINH && (
+                                          <span className="text-slate-500">({x1.LYDO_DIEUCHINH})</span>
+                                        )}
+                                      </div>
+                                    ))}
+                                    {dscp.map((cp, i) => (
+                                      <div key={`exp_cp_${i}`} className="py-1 text-slate-800 whitespace-normal break-all">
+                                        <span className="font-bold text-amber-700">
+                                          [XML{cp.SOBANG_XML} #{cp.STT_XML}]
+                                        </span>{' '}
+                                        <code className="font-mono font-bold">{cp.TRUONG_TT_GOC}</code>:{' '}
+                                        <span className="line-through text-slate-400">
+                                          {cp.TT_GOC || '(trống)'}
+                                        </span>{' '}
+                                        ➔{' '}
+                                        <b
+                                          className={
+                                            cp.TRANGTHAI === '1'
+                                              ? 'text-rose-700'
+                                              : 'text-emerald-700'
+                                          }
+                                        >
+                                          {cp.TRANGTHAI === '1'
+                                            ? 'Thu hồi CP'
+                                            : cp.TT_DIEUCHINH}
+                                        </b>{' '}
+                                        {cp.LYDO_DIEUCHINH && (
+                                          <span className="text-slate-500">({cp.LYDO_DIEUCHINH})</span>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
                               ) : (
-                                <div className="flex items-center gap-1.5 max-w-[380px]">
+                                <div className="flex items-center gap-1.5 max-w-[440px]">
                                   <span
                                     onClick={() => toggleExpandMau09(rec.id)}
                                     className="truncate text-[10.5px] text-slate-800 cursor-pointer hover:text-blue-800"
-                                    title="Bấm để sổ xuống xem đầy đủ các mục đã đổi ngay tại bảng"
+                                    title="Bấm để sổ xuống xem đầy đủ các mục đã đổi ngay trong cột này"
                                   >
                                     {dsXml1.length > 0 ? (
                                       <>
@@ -4676,95 +4736,17 @@ export default function Xml3176Module() {
                                     <button
                                       type="button"
                                       onClick={() => toggleExpandMau09(rec.id)}
-                                      className={`shrink-0 px-1.5 py-0.5 rounded border text-[9.5px] font-extrabold cursor-pointer whitespace-nowrap inline-flex items-center gap-0.5 ${
-                                        isExpanded
-                                          ? 'bg-[#004a8f] text-white border-[#004a8f] hover:bg-blue-800'
-                                          : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300'
-                                      }`}
-                                      title={
-                                        isExpanded
-                                          ? 'Thu gọn danh sách mục đã đổi'
-                                          : 'Bấm để sổ xuống xem toàn bộ các mục đã đổi ngay tại bảng'
-                                      }
+                                      className="shrink-0 px-1.5 py-0.5 rounded border text-[9.5px] font-extrabold cursor-pointer whitespace-nowrap inline-flex items-center gap-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300"
+                                      title="Bấm để sổ xuống xem toàn bộ các mục đã đổi ngay trong cột này"
                                     >
-                                      {isExpanded ? (
-                                        <>
-                                          <ChevronUp className="w-2.5 h-2.5" />
-                                          Thu gọn
-                                        </>
-                                      ) : (
-                                        <>
-                                          <ChevronDown className="w-2.5 h-2.5" />
-                                          +{totalDcItems - 1} mục
-                                        </>
-                                      )}
+                                      <ChevronDown className="w-2.5 h-2.5" />
+                                      +{totalDcItems - 1} mục
                                     </button>
                                   )}
                                 </div>
                               )}
                             </td>
                           </tr>
-                          {isExpanded && totalDcItems > 0 && (
-                            <tr className="bg-amber-50/50">
-                              <td colSpan={14} className="px-3 py-1.5 border-b border-amber-200">
-                                <div className="flex items-center justify-between gap-2 mb-1">
-                                  <div className="text-[10.5px] font-extrabold text-amber-950">
-                                    Chi tiết điều chỉnh của <span className="text-[#004a8f]">{rec.ttXml1.HO_TEN}</span> ({rec.ttXml1.MA_LK}) — {totalDcItems} mục
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleExpandMau09(rec.id)}
-                                    className="px-1.5 py-0.5 rounded bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold inline-flex items-center gap-0.5 cursor-pointer"
-                                  >
-                                    <ChevronUp className="w-3 h-3" />
-                                    Thu gọn
-                                  </button>
-                                </div>
-                                <div className="max-h-56 overflow-y-auto divide-y divide-amber-200/70 bg-white rounded-md border border-amber-200 px-2.5 py-0.5">
-                                  {dsXml1.map((x1, i) => (
-                                    <div key={`exp_x1_${i}`} className="py-1 text-[10.5px] text-slate-800 break-words">
-                                      <span className="font-bold text-indigo-700">[XML1]</span>{' '}
-                                      <code className="font-mono font-bold">{x1.TRUONG_TT_GOC}</code>:{' '}
-                                      <span className="line-through text-slate-400">
-                                        {x1.TT_GOC || '(trống)'}
-                                      </span>{' '}
-                                      ➔ <b className="text-emerald-700">{x1.TT_DIEUCHINH}</b>{' '}
-                                      {x1.LYDO_DIEUCHINH && (
-                                        <span className="text-slate-500">({x1.LYDO_DIEUCHINH})</span>
-                                      )}
-                                    </div>
-                                  ))}
-                                  {dscp.map((cp, i) => (
-                                    <div key={`exp_cp_${i}`} className="py-1 text-[10.5px] text-slate-800 break-words">
-                                      <span className="font-bold text-amber-700">
-                                        [XML{cp.SOBANG_XML} #{cp.STT_XML}]
-                                      </span>{' '}
-                                      <code className="font-mono font-bold">{cp.TRUONG_TT_GOC}</code>:{' '}
-                                      <span className="line-through text-slate-400">
-                                        {cp.TT_GOC || '(trống)'}
-                                      </span>{' '}
-                                      ➔{' '}
-                                      <b
-                                        className={
-                                          cp.TRANGTHAI === '1'
-                                            ? 'text-rose-700'
-                                            : 'text-emerald-700'
-                                        }
-                                      >
-                                        {cp.TRANGTHAI === '1'
-                                          ? 'Thu hồi CP'
-                                          : cp.TT_DIEUCHINH}
-                                      </b>{' '}
-                                      {cp.LYDO_DIEUCHINH && (
-                                        <span className="text-slate-500">({cp.LYDO_DIEUCHINH})</span>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                          </React.Fragment>
                         );
                       })}
                     </tbody>
