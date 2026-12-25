@@ -48,6 +48,23 @@ interface MachineSchedulerModalProps {
 
 type ModalTab = 'MAPPING' | 'PREVIEW' | 'CATALOG';
 type PreviewStatusFilter = 'ALL' | 'ASSIGNED' | 'CONFLICT' | 'UNMAPPED' | 'UNCHANGED';
+type DvktSortMode = 'COUNT_DESC' | 'NAME_ASC' | 'NAME_DESC' | 'CODE_ASC' | 'CODE_DESC';
+type MachineSortMode = 'DEFAULT' | 'CODE_ASC' | 'CODE_DESC' | 'NAME_ASC' | 'NAME_DESC';
+
+const compareViNatural = (a: string, b: string) =>
+  (a || '').localeCompare(b || '', 'vi', { numeric: true, sensitivity: 'base' });
+
+const sortMachineItems = (items: MachineCatalogItem[], mode: MachineSortMode): MachineCatalogItem[] => {
+  if (mode === 'DEFAULT') return items;
+  const copy = [...items];
+  copy.sort((a, b) => {
+    if (mode === 'CODE_ASC') return compareViNatural(a.maMay, b.maMay);
+    if (mode === 'CODE_DESC') return compareViNatural(b.maMay, a.maMay);
+    if (mode === 'NAME_ASC') return compareViNatural(a.tenTb, b.tenTb) || compareViNatural(a.maMay, b.maMay);
+    return compareViNatural(b.tenTb, a.tenTb) || compareViNatural(b.maMay, a.maMay);
+  });
+  return copy;
+};
 
 const PAGE_SIZE = 50;
 
@@ -84,7 +101,9 @@ export default function MachineSchedulerModal({
   // State cho Tab 1 (Móc DVKT <-> Mã máy)
   const [selectedDvktKey, setSelectedDvktKey] = useState<string>('');
   const [dvktSearch, setDvktSearch] = useState<string>('');
+  const [dvktSort, setDvktSort] = useState<DvktSortMode>('COUNT_DESC');
   const [machineSearch, setMachineSearch] = useState<string>('');
+  const [machineSort, setMachineSort] = useState<MachineSortMode>('DEFAULT');
 
   // State cho Tab 2 (Xem trước & kết quả sắp xếp XML3)
   const [previewFilter, setPreviewFilter] = useState<PreviewStatusFilter>('ALL');
@@ -93,6 +112,7 @@ export default function MachineSchedulerModal({
 
   // State cho Tab 3 (Danh mục Mã máy đã import)
   const [catalogSearch, setCatalogSearch] = useState<string>('');
+  const [catalogSort, setCatalogSort] = useState<MachineSortMode>('DEFAULT');
 
   const xml3ExcelInputRef = useRef<HTMLInputElement>(null);
   const machineCatalogInputRef = useRef<HTMLInputElement>(null);
@@ -144,26 +164,37 @@ export default function MachineSchedulerModal({
 
   const filteredDvkts = useMemo(() => {
     const q = dvktSearch.trim().toLowerCase();
-    if (!q) return dvktList;
-    return dvktList.filter(
-      d =>
-        d.tenDichVu.toLowerCase().includes(q) ||
-        d.maDichVu.toLowerCase().includes(q) ||
-        (dvktMachineMap[d.dvktKey] || []).some(m => m.toLowerCase().includes(q))
-    );
-  }, [dvktList, dvktSearch, dvktMachineMap]);
+    const list = !q
+      ? [...dvktList]
+      : dvktList.filter(
+          d =>
+            d.tenDichVu.toLowerCase().includes(q) ||
+            d.maDichVu.toLowerCase().includes(q) ||
+            (dvktMachineMap[d.dvktKey] || []).some(m => m.toLowerCase().includes(q))
+        );
+    list.sort((a, b) => {
+      if (dvktSort === 'NAME_ASC') return compareViNatural(a.tenDichVu, b.tenDichVu) || compareViNatural(a.maDichVu, b.maDichVu);
+      if (dvktSort === 'NAME_DESC') return compareViNatural(b.tenDichVu, a.tenDichVu) || compareViNatural(b.maDichVu, a.maDichVu);
+      if (dvktSort === 'CODE_ASC') return compareViNatural(a.maDichVu, b.maDichVu) || compareViNatural(a.tenDichVu, b.tenDichVu);
+      if (dvktSort === 'CODE_DESC') return compareViNatural(b.maDichVu, a.maDichVu) || compareViNatural(b.tenDichVu, a.tenDichVu);
+      return b.rowCount - a.rowCount || compareViNatural(a.tenDichVu, b.tenDichVu);
+    });
+    return list;
+  }, [dvktList, dvktSearch, dvktSort, dvktMachineMap]);
 
   const filteredCatalog = useMemo(() => {
     const q = machineSearch.trim().toLowerCase();
-    if (!q) return catalog;
-    return catalog.filter(
-      m =>
-        m.maMay.toLowerCase().includes(q) ||
-        m.tenTb.toLowerCase().includes(q) ||
-        m.kyHieu.toLowerCase().includes(q) ||
-        (m.soLuuHanh || '').toLowerCase().includes(q)
-    );
-  }, [catalog, machineSearch]);
+    const list = !q
+      ? catalog
+      : catalog.filter(
+          m =>
+            m.maMay.toLowerCase().includes(q) ||
+            m.tenTb.toLowerCase().includes(q) ||
+            m.kyHieu.toLowerCase().includes(q) ||
+            (m.soLuuHanh || '').toLowerCase().includes(q)
+        );
+    return sortMachineItems(list, machineSort);
+  }, [catalog, machineSearch, machineSort]);
 
   const catalogByCode = useMemo(() => {
     const map = new Map<string, MachineCatalogItem>();
@@ -173,19 +204,21 @@ export default function MachineSchedulerModal({
 
   const filteredCatalogTable = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
-    if (!q) return catalog;
-    return catalog.filter(
-      m =>
-        m.maMay.toLowerCase().includes(q) ||
-        m.tenTb.toLowerCase().includes(q) ||
-        m.kyHieu.toLowerCase().includes(q) ||
-        (m.congTySx || '').toLowerCase().includes(q) ||
-        (m.nuocSx || '').toLowerCase().includes(q) ||
-        (m.namSx || '').toLowerCase().includes(q) ||
-        (m.namSd || '').toLowerCase().includes(q) ||
-        (m.soLuuHanh || '').toLowerCase().includes(q)
-    );
-  }, [catalog, catalogSearch]);
+    const list = !q
+      ? catalog
+      : catalog.filter(
+          m =>
+            m.maMay.toLowerCase().includes(q) ||
+            m.tenTb.toLowerCase().includes(q) ||
+            m.kyHieu.toLowerCase().includes(q) ||
+            (m.congTySx || '').toLowerCase().includes(q) ||
+            (m.nuocSx || '').toLowerCase().includes(q) ||
+            (m.namSx || '').toLowerCase().includes(q) ||
+            (m.namSd || '').toLowerCase().includes(q) ||
+            (m.soLuuHanh || '').toLowerCase().includes(q)
+        );
+    return sortMachineItems(list, catalogSort);
+  }, [catalog, catalogSearch, catalogSort]);
 
   const dvktsByMachineCode = useMemo(() => {
     const map = new Map<string, string[]>();
@@ -703,19 +736,33 @@ export default function MachineSchedulerModal({
           <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
             {/* BÊN TRÁI: DANH SÁCH DVKT TỪ XML3 */}
             <div className="lg:col-span-6 border-r border-slate-200 flex flex-col min-h-0">
-              <div className="shrink-0 p-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
-                <div className="text-xs font-extrabold text-slate-800">
+              <div className="shrink-0 p-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-extrabold text-slate-800 whitespace-nowrap">
                   Danh sách DVKT trong XML3 ({filteredDvkts.length})
                 </div>
-                <div className="relative w-60">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={dvktSearch}
-                    onChange={e => setDvktSearch(e.target.value)}
-                    placeholder="Tìm tên / mã DVKT..."
-                    className="w-full pl-8 pr-2.5 py-1 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                  />
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="relative w-52">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={dvktSearch}
+                      onChange={e => setDvktSearch(e.target.value)}
+                      placeholder="Tìm tên / mã DVKT..."
+                      className="w-full pl-8 pr-2.5 py-1 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <select
+                    value={dvktSort}
+                    onChange={e => setDvktSort(e.target.value as DvktSortMode)}
+                    title="Sắp xếp danh sách DVKT"
+                    className="px-2 py-1 text-[11px] font-bold text-slate-700 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+                  >
+                    <option value="COUNT_DESC">Sắp xếp: Lượt nhiều → ít</option>
+                    <option value="NAME_ASC">Tên: A → Z</option>
+                    <option value="NAME_DESC">Tên: Z → A</option>
+                    <option value="CODE_ASC">Mã DVKT: A → Z</option>
+                    <option value="CODE_DESC">Mã DVKT: Z → A</option>
+                  </select>
                 </div>
               </div>
 
@@ -847,7 +894,7 @@ export default function MachineSchedulerModal({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <div className="relative flex-1 min-w-[200px]">
+                  <div className="relative flex-1 min-w-[180px]">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
@@ -857,6 +904,18 @@ export default function MachineSchedulerModal({
                       className="w-full pl-8 pr-2.5 py-1 text-xs bg-white border border-indigo-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500"
                     />
                   </div>
+                  <select
+                    value={machineSort}
+                    onChange={e => setMachineSort(e.target.value as MachineSortMode)}
+                    title="Sắp xếp danh sách mã máy"
+                    className="px-2 py-1 text-[11px] font-bold text-indigo-900 bg-white border border-indigo-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+                  >
+                    <option value="DEFAULT">Sắp xếp: Theo file</option>
+                    <option value="NAME_ASC">Tên máy: A → Z</option>
+                    <option value="NAME_DESC">Tên máy: Z → A</option>
+                    <option value="CODE_ASC">Mã máy: A → Z</option>
+                    <option value="CODE_DESC">Mã máy: Z → A</option>
+                  </select>
                   <button
                     type="button"
                     disabled={!selectedDvktKey || filteredCatalog.length === 0}
@@ -1171,15 +1230,29 @@ export default function MachineSchedulerModal({
           /* NỘI DUNG TAB 3: DANH MỤC MÃ MÁY ĐÃ IMPORT */
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             <div className="shrink-0 p-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <div className="relative flex-1 min-w-[240px] max-w-md">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={catalogSearch}
-                  onChange={e => setCatalogSearch(e.target.value)}
-                  placeholder="Tìm mã máy, tên TB, ký hiệu, hãng SX, nước SX, số lưu hành..."
-                  className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                />
+              <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[260px]">
+                <div className="relative flex-1 min-w-[220px] max-w-md">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={catalogSearch}
+                    onChange={e => setCatalogSearch(e.target.value)}
+                    placeholder="Tìm mã máy, tên TB, ký hiệu, hãng SX, nước SX, số lưu hành..."
+                    className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  />
+                </div>
+                <select
+                  value={catalogSort}
+                  onChange={e => setCatalogSort(e.target.value as MachineSortMode)}
+                  title="Sắp xếp bảng danh mục mã máy"
+                  className="px-2 py-1.5 text-[11px] font-bold text-slate-700 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+                >
+                  <option value="DEFAULT">Sắp xếp: Theo file</option>
+                  <option value="NAME_ASC">Tên TB: A → Z</option>
+                  <option value="NAME_DESC">Tên TB: Z → A</option>
+                  <option value="CODE_ASC">Mã máy: A → Z</option>
+                  <option value="CODE_DESC">Mã máy: Z → A</option>
+                </select>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-semibold text-slate-600 mr-1">
