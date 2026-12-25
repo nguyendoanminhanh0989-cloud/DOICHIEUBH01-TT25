@@ -2026,42 +2026,35 @@ export default function App() {
                   icon: <Clock className="w-3.5 h-3.5 shrink-0" />,
                 },
               ]
-            ).map(item => {
-              const allowed = canUserAccessModule(currentUser, item.id);
-              const isActive = mainTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => handleSelectModuleTab(item.id)}
-                  title={allowed ? item.label : `Đã tắt quyền truy cập phân hệ ${item.label}`}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
-                    !allowed
-                      ? "bg-slate-100 text-slate-400 border-slate-200 opacity-55"
-                      : isActive
-                        ? item.activeCls
-                        : item.idleCls
-                  )}
-                >
-                  {allowed ? item.icon : <Lock className="w-3.5 h-3.5 shrink-0 text-rose-500" />}
-                  <span className={!allowed ? "line-through" : undefined}>{item.label}</span>
-                  {item.badge && (
-                    <span
-                      className={cn(
-                        "text-[9px] px-1 py-px rounded border",
-                        !allowed
-                          ? "bg-rose-50 text-rose-600 border-rose-200"
-                          : isActive
-                            ? "bg-white/20 text-white border-white/30"
-                            : item.badgeIdleCls
-                      )}
-                    >
-                      {allowed ? item.badge : 'KHÓA'}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+            )
+              .filter(item => canUserAccessModule(currentUser, item.id))
+              .map(item => {
+                const isActive = mainTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => handleSelectModuleTab(item.id)}
+                    title={item.label}
+                    className={cn(
+                      "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 border whitespace-nowrap cursor-pointer shrink-0",
+                      isActive ? item.activeCls : item.idleCls
+                    )}
+                  >
+                    {item.icon}
+                    <span>{item.label}</span>
+                    {item.badge && (
+                      <span
+                        className={cn(
+                          "text-[9px] px-1 py-px rounded border",
+                          isActive ? "bg-white/20 text-white border-white/30" : item.badgeIdleCls
+                        )}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
           </nav>
           )}
 
@@ -2186,122 +2179,77 @@ export default function App() {
             )}
 
             <div className="flex flex-wrap items-stretch justify-center gap-3.5 mt-2">
-              <button
-                onClick={() => handleSelectModuleTab('DOI_SOAT')}
-                className={cn(
-                  "flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm",
-                  canUserAccessModule(currentUser, 'DOI_SOAT')
-                    ? "bg-white/95 hover:bg-white text-slate-800 hover:shadow-xl hover:scale-105"
-                    : "bg-slate-800/70 text-slate-300 border border-white/15 opacity-60 grayscale"
-                )}
-              >
-                {canUserAccessModule(currentUser, 'DOI_SOAT') ? (
+              {canUserAccessModule(currentUser, 'DOI_SOAT') && (
+                <button
+                  onClick={() => handleSelectModuleTab('DOI_SOAT')}
+                  className="flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm bg-white/95 hover:bg-white text-slate-800 hover:shadow-xl hover:scale-105"
+                >
                   <BarChart3 className="w-5 h-5 text-indigo-600 shrink-0" />
-                ) : (
-                  <Lock className="w-5 h-5 text-rose-400 shrink-0" />
-                )}
-                <span className={!canUserAccessModule(currentUser, 'DOI_SOAT') ? 'line-through' : undefined}>ĐỐI CHIẾU BH01</span>
-                {!canUserAccessModule(currentUser, 'DOI_SOAT') && (
-                  <span className="bg-rose-500/80 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">Khóa quyền</span>
-                )}
-              </button>
-              <button
-                onClick={() => handleSelectModuleTab('TT12_BH01_BH02')}
-                className={cn(
-                  "flex items-center gap-2.5 font-extrabold px-5 py-2 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-left",
-                  canUserAccessModule(currentUser, 'TT12_BH01_BH02')
-                    ? "bg-purple-600/95 hover:bg-purple-600 text-white hover:shadow-xl hover:scale-105"
-                    : "bg-slate-800/70 text-slate-300 border border-white/15 opacity-60 grayscale"
-                )}
-              >
-                {canUserAccessModule(currentUser, 'TT12_BH01_BH02') ? (
+                  <span>ĐỐI CHIẾU BH01</span>
+                </button>
+              )}
+              {canUserAccessModule(currentUser, 'TT12_BH01_BH02') && (
+                <button
+                  onClick={() => handleSelectModuleTab('TT12_BH01_BH02')}
+                  className="flex items-center gap-2.5 font-extrabold px-5 py-2 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-left bg-purple-600/95 hover:bg-purple-600 text-white hover:shadow-xl hover:scale-105"
+                >
                   <ShieldCheck className="w-5 h-5 shrink-0 text-purple-100" />
-                ) : (
-                  <Lock className="w-5 h-5 shrink-0 text-rose-400" />
-                )}
-                <div className="flex flex-col leading-tight">
-                  <span className={cn("text-[13px] font-black tracking-tight", !canUserAccessModule(currentUser, 'TT12_BH01_BH02') && "line-through")}>CHỨNG TỪ TT12 - BH01 - BH02</span>
-                  <span className="text-[10px] font-bold text-purple-100/90 mt-0.5">
-                    {canUserAccessModule(currentUser, 'TT12_BH01_BH02') ? 'Bảng 1–6 • Mẫu 01/BH • Ký PDF 02/BH' : 'Đã tắt quyền sử dụng'}
+                  <div className="flex flex-col leading-tight">
+                    <span className="text-[13px] font-black tracking-tight">CHỨNG TỪ TT12 - BH01 - BH02</span>
+                    <span className="text-[10px] font-bold text-purple-100/90 mt-0.5">
+                      Bảng 1–6 • Mẫu 01/BH • Ký PDF 02/BH
+                    </span>
+                  </div>
+                </button>
+              )}
+              {canUserAccessModule(currentUser, 'CHUNG_TU') && (
+                <button
+                  onClick={() => handleSelectModuleTab('CHUNG_TU')}
+                  className="flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm bg-blue-600/95 hover:bg-blue-600 text-white hover:shadow-xl hover:scale-105"
+                >
+                  <FileCode2 className="w-5 h-5 shrink-0" />
+                  <span>HỒ SƠ CHỨNG TỪ</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-white/20">
+                    TT25
                   </span>
-                </div>
-              </button>
-              <button
-                onClick={() => handleSelectModuleTab('CHUNG_TU')}
-                className={cn(
-                  "flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm",
-                  canUserAccessModule(currentUser, 'CHUNG_TU')
-                    ? "bg-blue-600/95 hover:bg-blue-600 text-white hover:shadow-xl hover:scale-105"
-                    : "bg-slate-800/70 text-slate-300 border border-white/15 opacity-60 grayscale"
-                )}
-              >
-                {canUserAccessModule(currentUser, 'CHUNG_TU') ? (
+                </button>
+              )}
+              {canUserAccessModule(currentUser, 'XML_3176') && (
+                <button
+                  onClick={() => handleSelectModuleTab('XML_3176')}
+                  className="flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm bg-amber-600/95 hover:bg-amber-600 text-white hover:shadow-xl hover:scale-105"
+                >
                   <FileCode2 className="w-5 h-5 shrink-0" />
-                ) : (
-                  <Lock className="w-5 h-5 text-rose-400 shrink-0" />
-                )}
-                <span className={!canUserAccessModule(currentUser, 'CHUNG_TU') ? 'line-through' : undefined}>HỒ SƠ CHỨNG TỪ</span>
-                <span className={cn("text-[10px] px-2 py-0.5 rounded font-bold", canUserAccessModule(currentUser, 'CHUNG_TU') ? "bg-white/20" : "bg-rose-500/80 text-white")}>
-                  {canUserAccessModule(currentUser, 'CHUNG_TU') ? 'TT25' : 'Khóa quyền'}
-                </span>
-              </button>
-              <button
-                onClick={() => handleSelectModuleTab('XML_3176')}
-                className={cn(
-                  "flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm",
-                  canUserAccessModule(currentUser, 'XML_3176')
-                    ? "bg-amber-600/95 hover:bg-amber-600 text-white hover:shadow-xl hover:scale-105"
-                    : "bg-slate-800/70 text-slate-300 border border-white/15 opacity-60 grayscale"
-                )}
-              >
-                {canUserAccessModule(currentUser, 'XML_3176') ? (
+                  <span>ĐỌC VÀ KÝ XML 3176 - 3556</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-white/20">
+                    15 BẢNG
+                  </span>
+                </button>
+              )}
+              {canUserAccessModule(currentUser, 'KHAM_SUC_KHOE') && (
+                <button
+                  onClick={() => handleSelectModuleTab('KHAM_SUC_KHOE')}
+                  className="flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm bg-emerald-600/95 hover:bg-emerald-600 text-white hover:shadow-xl hover:scale-105"
+                >
                   <FileCode2 className="w-5 h-5 shrink-0" />
-                ) : (
-                  <Lock className="w-5 h-5 text-rose-400 shrink-0" />
-                )}
-                <span className={!canUserAccessModule(currentUser, 'XML_3176') ? 'line-through' : undefined}>ĐỌC VÀ KÝ XML 3176 - 3556</span>
-                <span className={cn("text-[10px] px-2 py-0.5 rounded font-bold", canUserAccessModule(currentUser, 'XML_3176') ? "bg-white/20" : "bg-rose-500/80 text-white")}>
-                  {canUserAccessModule(currentUser, 'XML_3176') ? '15 BẢNG' : 'Khóa quyền'}
-                </span>
-              </button>
-              <button
-                onClick={() => handleSelectModuleTab('KHAM_SUC_KHOE')}
-                className={cn(
-                  "flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm",
-                  canUserAccessModule(currentUser, 'KHAM_SUC_KHOE')
-                    ? "bg-emerald-600/95 hover:bg-emerald-600 text-white hover:shadow-xl hover:scale-105"
-                    : "bg-slate-800/70 text-slate-300 border border-white/15 opacity-60 grayscale"
-                )}
-              >
-                {canUserAccessModule(currentUser, 'KHAM_SUC_KHOE') ? (
-                  <FileCode2 className="w-5 h-5 shrink-0" />
-                ) : (
-                  <Lock className="w-5 h-5 text-rose-400 shrink-0" />
-                )}
-                <span className={!canUserAccessModule(currentUser, 'KHAM_SUC_KHOE') ? 'line-through' : undefined}>KHÁM SỨC KHỎE</span>
-                <span className={cn("text-[10px] px-2 py-0.5 rounded font-bold", canUserAccessModule(currentUser, 'KHAM_SUC_KHOE') ? "bg-white/20" : "bg-rose-500/80 text-white")}>
-                  {canUserAccessModule(currentUser, 'KHAM_SUC_KHOE') ? 'API' : 'Khóa quyền'}
-                </span>
-              </button>
-              <button
-                onClick={() => handleSelectModuleTab('CHAM_CONG')}
-                className={cn(
-                  "flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm",
-                  canUserAccessModule(currentUser, 'CHAM_CONG')
-                    ? "bg-teal-600/95 hover:bg-teal-600 text-white hover:shadow-xl hover:scale-105"
-                    : "bg-slate-800/70 text-slate-300 border border-white/15 opacity-60 grayscale"
-                )}
-              >
-                {canUserAccessModule(currentUser, 'CHAM_CONG') ? (
+                  <span>KHÁM SỨC KHỎE</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-white/20">
+                    API
+                  </span>
+                </button>
+              )}
+              {canUserAccessModule(currentUser, 'CHAM_CONG') && (
+                <button
+                  onClick={() => handleSelectModuleTab('CHAM_CONG')}
+                  className="flex items-center gap-2.5 font-extrabold px-5 py-3 rounded-xl shadow-lg transition-all backdrop-blur-sm cursor-pointer text-sm bg-teal-600/95 hover:bg-teal-600 text-white hover:shadow-xl hover:scale-105"
+                >
                   <Clock className="w-5 h-5 shrink-0" />
-                ) : (
-                  <Lock className="w-5 h-5 text-rose-400 shrink-0" />
-                )}
-                <span className={!canUserAccessModule(currentUser, 'CHAM_CONG') ? 'line-through' : undefined}>CHẤM CÔNG VÀ DOANH THU</span>
-                <span className={cn("text-[10px] px-2 py-0.5 rounded font-bold", canUserAccessModule(currentUser, 'CHAM_CONG') ? "bg-white/20" : "bg-rose-500/80 text-white")}>
-                  {canUserAccessModule(currentUser, 'CHAM_CONG') ? 'XML 2 + XML 3' : 'Khóa quyền'}
-                </span>
-              </button>
+                  <span>CHẤM CÔNG VÀ DOANH THU</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-white/20">
+                    XML 2 + XML 3
+                  </span>
+                </button>
+              )}
             </div>
             <div className="flex items-center gap-2 mt-1 bg-slate-900/60 backdrop-blur-md px-4 py-2 rounded-xl border border-white/15 text-xs text-white/90">
               <span>Xin chào, <strong className="text-amber-300">{currentUser.fullName}</strong> ({currentUser.role === 'ADMIN' ? 'Quản trị viên' : `@${currentUser.username}`})</span>

@@ -367,7 +367,7 @@ export default function MachineSchedulerModal({
     if (mappedDvktCount === 0) {
       setStatusMsg({
         ok: false,
-        text: '⚠️ Bạn chưa móc mã máy cho bất kỳ DVKT nào! Hãy vào tab "1. Móc DVKT ↔ Mã máy" để chọn mã máy cho các DVKT cần sắp xếp tự động.',
+        text: '⚠️ Bạn chưa móc mã máy cho bất kỳ DVKT nào! Hãy vào tab "1. Danh mục Map Mã Máy - Dịch vụ kỹ thuật" để chọn mã máy cho các DVKT cần sắp xếp tự động.',
       });
       setActiveTab('MAPPING');
       return;
@@ -636,7 +636,7 @@ export default function MachineSchedulerModal({
               }`}
             >
               <Link2 className="w-3.5 h-3.5" />
-              1. Bàn móc DVKT ↔ Mã máy ({mappedDvktCount}/{dvktList.length} DVKT)
+              1. Danh mục Map Mã Máy - Dịch vụ kỹ thuật ({mappedDvktCount}/{dvktList.length} DVKT)
             </button>
             <button
               type="button"

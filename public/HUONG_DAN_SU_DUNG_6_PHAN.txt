@@ -400,7 +400,7 @@ máy, Hồng ngoại có 4 máy...) sao cho không bị trùng hoặc chạm gi�
         trên thanh công cụ phía trên) để xóa sạch toàn bộ bảng cũ và đặt lại
         liên kết DVKT ↔ Mã máy về trống, sau đó bấm **`Import bảng Mã máy
         mới`** để nạp bảng danh mục máy khác.
-  - BƯỚC 4 — Móc nối DVKT với nhóm Mã máy (Tab `1. Bàn móc DVKT ↔ Mã máy`):
+  - BƯỚC 4 — Móc nối DVKT với nhóm Mã máy (Tab `1. Danh mục Map Mã Máy - Dịch vụ kỹ thuật`):
     + Bên trái là danh sách duy nhất các **DVKT** có trong XML3 đã nạp (kèm số
       lượt và số dòng đang thiếu mã máy).
     + Bấm chọn 1 DVKT bên trái -> dùng ô tìm kiếm bên phải (VD: gõ `"châm cứu"`
