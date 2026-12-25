@@ -992,13 +992,16 @@ export default function MachineSchedulerModal({
               )}
 
               <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950 font-medium">
-                <b>Nguyên tắc không trùng/chồng giờ:</b> trong trọn khoảng{' '}
-                <code className="font-mono font-bold">[Ngày TH → Ngày KQ]</code> (VD{' '}
-                <code className="font-mono font-bold">07:00–07:20</code>, gồm cả phút{' '}
+                <b>Nguyên tắc không trùng/chồng giờ (theo đủ ngày + giờ <code className="font-mono font-bold">YYYYMMDDHHmm</code>):</b>{' '}
+                trong trọn khoảng <code className="font-mono font-bold">[NGAY_TH_YL → NGAY_KQ]</code> (VD ngày 01/12:{' '}
+                <code className="font-mono font-bold">202612010700 → 202612010720</code>, gồm cả phút{' '}
                 <code className="font-mono font-bold">07:00</code> và{' '}
-                <code className="font-mono font-bold">07:20</code>), máy đó không được dùng cho dịch vụ khác — ca trước phải kết thúc chậm nhất{' '}
-                <code className="font-mono font-bold">06:59</code>, ca sau phải bắt đầu từ{' '}
-                <code className="font-mono font-bold">07:21</code> trở đi.
+                <code className="font-mono font-bold">07:20</code>), máy đó không được dùng cho dịch vụ khác — ca trước cùng ngày chậm nhất{' '}
+                <code className="font-mono font-bold">202612010659</code>, ca sau cùng ngày từ{' '}
+                <code className="font-mono font-bold">202612010721</code> trở đi.{' '}
+                <b>Cùng giờ nhưng khác ngày</b> (VD{' '}
+                <code className="font-mono font-bold">202612020700 → 202612020720</code>){' '}
+                <b>KHÔNG bị tính là trùng</b>.
               </div>
             </div>
 

@@ -421,16 +421,19 @@ máy, Hồng ngoại có 4 máy...) sao cho không bị trùng hoặc chạm gi�
     + Quy tắc **KHÔNG TRÙNG GIỜ BẮT ĐẦU, GIỜ KẾT QUẢ & KHÔNG CHỒNG CHÉO**
       (khoảng đóng — áp dụng cho **MỌI** dịch vụ trên cùng 1 mã máy, kể cả cùng
       một bệnh nhân):
-      * Nguyên tắc bất di bất dịch trên cùng 1 mã máy: KHÔNG trùng thời điểm
-        bắt đầu (`NGAY_TH_YL`), KHÔNG trùng thời điểm kết quả (`NGAY_KQ`) và
-        KHÔNG chồng chéo bất kỳ phút nào trong suốt khoảng thời gian thực hiện
-        `[NGAY_TH_YL → NGAY_KQ]`.
-      * **Ví dụ cụ thể:** Nếu 1 DVKT sử dụng máy A từ **`07:00` đến `07:20`**
-        (20 phút), thì trong trọn khoảng 20 phút này (bao gồm cả đúng mốc
-        `07:00` và đúng mốc `07:20`), máy A **tuyệt đối KHÔNG được sử dụng**
-        cho bất kỳ dịch vụ nào khác — ca trước trên máy A phải kết thúc chậm
-        nhất lúc **`06:59`**, và ca tiếp theo trên máy A chỉ được bắt đầu sớm
-        nhất từ **`07:21`** trở đi.
+      * Nguyên tắc bất di bất dịch trên cùng 1 mã máy: so sánh theo **đầy đủ
+        ngày + giờ định dạng `YYYYMMDDHHmm`** của `NGAY_TH_YL` và `NGAY_KQ` —
+        KHÔNG trùng thời điểm bắt đầu, KHÔNG trùng thời điểm kết quả và KHÔNG
+        chồng chéo bất kỳ phút nào trong suốt khoảng `[NGAY_TH_YL → NGAY_KQ]`.
+      * **Ví dụ cùng ngày:** Nếu 1 DVKT dùng máy A từ **`202612010700`** đến
+        **`202612010720`** (ngày `01/12`, `07:00–07:20`, 20 phút), thì trọn 20
+        phút này (bao gồm cả đúng mốc `07:00` và đúng mốc `07:20`), máy A
+        **tuyệt đối KHÔNG được dùng** cho bất kỳ dịch vụ nào khác — ca trước
+        trên máy A phải kết thúc chậm nhất lúc **`202612010659`**, và ca tiếp
+        theo trên máy A chỉ được bắt đầu sớm nhất từ **`202612010721`** trở đi.
+      * **Ví dụ khác ngày:** Cùng khung giờ `07:00–07:20` nhưng sang ngày hôm
+        sau (**`202612020700` – `202612020720`**) **KHÔNG bị tính là trùng
+        nhau** và vẫn dùng được cùng máy A bình thường.
       * Nếu 2 dòng cùng máy hợp lệ trùng/chồng giờ: dòng trước giữ nguyên, dòng
         sau tự chuyển sang máy trống tiếp theo theo vòng lặp (round-robin).
       * Nếu khung giờ cao điểm cả nhóm đều bận hết máy -> dòng đó giữ nguyên và

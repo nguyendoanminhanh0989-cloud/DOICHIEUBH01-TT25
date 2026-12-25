@@ -175,10 +175,38 @@ export function normalizeYmd8(raw: unknown): string {
 }
 
 /**
- * Chuyển chuỗi thời gian XML (YYYYMMDDHHmm hoặc YYYYMMDDHHmmss) sang phút epoch để so sánh chồng chéo
+ * Chuyển chuỗi thời gian XML (ưu tiên chuẩn YYYYMMDDHHmm / YYYYMMDDHHmmss; hỗ trợ thêm
+ * YYYY-MM-DD HH:mm, dd/MM/yyyy HH:mm và số serial ngày giờ Excel) sang phút epoch để so sánh chồng chéo.
+ * Tính theo ĐẦY ĐỦ cả ngày lẫn giờ (năm–tháng–ngày–giờ–phút) nên cùng giờ nhưng khác ngày KHÔNG bị tính là trùng.
  */
 export function parseDateTimeToEpochMin(raw: string): number | null {
-  const digits = String(raw || '').replace(/\D/g, '');
+  const s = String(raw || '').trim();
+  if (!s) return null;
+
+  // 1) Hỗ trợ dd/MM/yyyy HH:mm (hoặc dd-MM-yyyy HH:mm[:ss]) nếu Excel tự đổi định dạng
+  const dmyMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\s+(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (dmyMatch) {
+    const d = Number(dmyMatch[1]);
+    const m = Number(dmyMatch[2]);
+    const y = Number(dmyMatch[3]);
+    const hh = Number(dmyMatch[4]);
+    const mm = Number(dmyMatch[5]);
+    if (y >= 1900 && m >= 1 && m <= 12 && d >= 1 && d <= 31 && hh <= 23 && mm <= 59) {
+      return Math.floor(Date.UTC(y, m - 1, d, hh, mm, 0, 0) / 60000);
+    }
+    return null;
+  }
+
+  // 2) Hỗ trợ số serial ngày giờ Excel (VD: "46357.2916667" ~ 2026-12-01 07:00)
+  if (/^\d{5}(?:\.\d+)?$/.test(s)) {
+    const serial = Number(s);
+    if (Number.isFinite(serial) && serial > 20000 && serial < 100000) {
+      return Math.round((serial - 25569) * 1440);
+    }
+  }
+
+  // 3) Chuẩn XML YYYYMMDDHHmm / YYYYMMDDHHmmss / YYYY-MM-DD HH:mm
+  const digits = s.replace(/\D/g, '');
   if (digits.length < 12) return null;
   const y = Number(digits.slice(0, 4));
   const m = Number(digits.slice(4, 6));
