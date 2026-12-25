@@ -44,7 +44,7 @@ interface MachineSchedulerModalProps {
   onApplyDirectToDoc?: (source: Xml3ImportedSource, scheduledRows: Xml3MachineRow[]) => void;
 }
 
-type ModalTab = 'MAPPING' | 'PREVIEW';
+type ModalTab = 'MAPPING' | 'PREVIEW' | 'CATALOG';
 type PreviewStatusFilter = 'ALL' | 'ASSIGNED' | 'CONFLICT' | 'UNMAPPED' | 'UNCHANGED';
 
 const PAGE_SIZE = 50;
@@ -85,6 +85,9 @@ export default function MachineSchedulerModal({
   const [previewFilter, setPreviewFilter] = useState<PreviewStatusFilter>('ALL');
   const [previewSearch, setPreviewSearch] = useState<string>('');
   const [previewPage, setPreviewPage] = useState<number>(1);
+
+  // State cho Tab 3 (Danh mục Mã máy đã import)
+  const [catalogSearch, setCatalogSearch] = useState<string>('');
 
   const xml3ExcelInputRef = useRef<HTMLInputElement>(null);
   const machineCatalogInputRef = useRef<HTMLInputElement>(null);
@@ -153,6 +156,40 @@ export default function MachineSchedulerModal({
     for (const c of catalog) map.set(c.maMay, c);
     return map;
   }, [catalog]);
+
+  const filteredCatalogTable = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    if (!q) return catalog;
+    return catalog.filter(
+      m =>
+        m.maMay.toLowerCase().includes(q) ||
+        m.tenTb.toLowerCase().includes(q) ||
+        m.kyHieu.toLowerCase().includes(q) ||
+        (m.congTySx || '').toLowerCase().includes(q) ||
+        (m.nuocSx || '').toLowerCase().includes(q) ||
+        (m.namSx || '').toLowerCase().includes(q) ||
+        (m.namSd || '').toLowerCase().includes(q) ||
+        (m.soLuuHanh || '').toLowerCase().includes(q)
+    );
+  }, [catalog, catalogSearch]);
+
+  const dvktsByMachineCode = useMemo(() => {
+    const map = new Map<string, string[]>();
+    const dvktNameByKey = new Map<string, string>();
+    for (const d of dvktList) dvktNameByKey.set(d.dvktKey, d.tenDichVu || d.maDichVu || d.dvktKey);
+    for (const [dvktKey, codes] of Object.entries(dvktMachineMap) as Array<[string, string[]]>) {
+      const label = dvktNameByKey.get(dvktKey) || dvktKey;
+      for (const code of codes || []) {
+        const arr = map.get(code);
+        if (arr) {
+          if (!arr.includes(label)) arr.push(label);
+        } else {
+          map.set(code, [label]);
+        }
+      }
+    }
+    return map;
+  }, [dvktMachineMap, dvktList]);
 
   const currentOverlapBefore = useMemo(() => countMachineOverlaps(rows, false), [rows]);
   const currentOverlapAfter = useMemo(() => countMachineOverlaps(rows, true), [rows]);
@@ -284,6 +321,42 @@ export default function MachineSchedulerModal({
     const nextMap = { ...dvktMachineMap };
     delete nextMap[dvktKey];
     updateMap(nextMap);
+  };
+
+  const handleDeleteSingleMachine = (maMay: string) => {
+    const nextCatalog = catalog.filter(m => m.maMay !== maMay);
+    setCatalog(nextCatalog);
+    saveMachineCatalog(nextCatalog);
+
+    let touched = false;
+    const nextMap: Record<string, string[]> = {};
+    for (const [dvktKey, codes] of Object.entries(dvktMachineMap) as Array<[string, string[]]>) {
+      const filtered = (codes || []).filter(c => c !== maMay);
+      if (filtered.length !== (codes || []).length) touched = true;
+      if (filtered.length > 0) nextMap[dvktKey] = filtered;
+    }
+    if (touched) updateMap(nextMap);
+
+    setStatusMsg({
+      ok: true,
+      text: `🗑️ Đã xóa mã máy "${maMay}" khỏi danh mục${touched ? ' và gỡ khỏi các liên kết DVKT liên quan' : ''}.`,
+    });
+  };
+
+  const handleClearAllMachineCatalog = () => {
+    if (catalog.length === 0) return;
+    const ok = window.confirm(
+      'Xóa toàn bộ bảng Danh mục Mã máy đã import để import bảng khác? (Các liên kết DVKT ↔ Mã máy cũ cũng sẽ được đặt lại về trống)'
+    );
+    if (!ok) return;
+    setCatalog([]);
+    saveMachineCatalog([]);
+    updateMap({});
+    setCatalogSearch('');
+    setStatusMsg({
+      ok: true,
+      text: '🗑️ Đã xóa toàn bộ bảng Danh mục Mã máy và đặt lại liên kết DVKT ↔ Mã máy. Bạn có thể bấm "Import Danh mục Mã máy" để nạp bảng mới.',
+    });
   };
 
   const handleRunAutoSchedule = () => {
@@ -447,6 +520,18 @@ export default function MachineSchedulerModal({
             Import Danh mục Mã máy ({catalog.length})
           </button>
 
+          {catalog.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearAllMachineCatalog}
+              className="px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+              title="Xóa toàn bộ bảng Danh mục Mã máy đã import để nạp bảng khác"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Xóa bảng máy
+            </button>
+          )}
+
           <label
             className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-[11px] font-bold text-emerald-900 cursor-pointer select-none"
             title="Mặc định BẬT: Nếu DVKT đã gán đúng máy (thuộc nhóm máy đã móc) và không trùng/chạm giờ với ai thì GIỮ NGUYÊN; chỉ bổ sung/đổi cho các dòng thiếu, sai máy hoặc bị trùng/chạm giờ."
@@ -574,6 +659,18 @@ export default function MachineSchedulerModal({
                   Xung đột {scheduleStats.conflictCount}
                 </span>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('CATALOG')}
+              className={`px-3.5 py-2 text-xs font-extrabold rounded-t-lg border-t border-x flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'CATALOG'
+                  ? 'bg-white text-indigo-700 border-slate-300 -mb-px pb-2.5'
+                  : 'bg-slate-200/70 text-slate-600 border-transparent hover:bg-slate-200'
+              }`}
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              3. Danh mục Mã máy đã import ({catalog.length} máy)
             </button>
           </div>
 
@@ -814,7 +911,7 @@ export default function MachineSchedulerModal({
               </div>
             </div>
           </div>
-        ) : (
+        ) : activeTab === 'PREVIEW' ? (
           /* NỘI DUNG TAB 2: XEM TRƯỚC & KẾT QUẢ SẮP XẾP XML3 */
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             {/* Bộ lọc xem trước & thống kê phân bổ máy */}
@@ -893,6 +990,16 @@ export default function MachineSchedulerModal({
                     ))}
                 </div>
               )}
+
+              <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950 font-medium">
+                <b>Nguyên tắc không trùng/chồng giờ:</b> trong trọn khoảng{' '}
+                <code className="font-mono font-bold">[Ngày TH → Ngày KQ]</code> (VD{' '}
+                <code className="font-mono font-bold">07:00–07:20</code>, gồm cả phút{' '}
+                <code className="font-mono font-bold">07:00</code> và{' '}
+                <code className="font-mono font-bold">07:20</code>), máy đó không được dùng cho dịch vụ khác — ca trước phải kết thúc chậm nhất{' '}
+                <code className="font-mono font-bold">06:59</code>, ca sau phải bắt đầu từ{' '}
+                <code className="font-mono font-bold">07:21</code> trở đi.
+              </div>
             </div>
 
             {/* BẢNG XEM TRƯỚC */}
@@ -1024,6 +1131,156 @@ export default function MachineSchedulerModal({
                   Sau
                 </button>
               </div>
+            </div>
+          </div>
+        ) : (
+          /* NỘI DUNG TAB 3: DANH MỤC MÃ MÁY ĐÃ IMPORT */
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div className="shrink-0 p-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="relative flex-1 min-w-[240px] max-w-md">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={catalogSearch}
+                  onChange={e => setCatalogSearch(e.target.value)}
+                  placeholder="Tìm mã máy, tên TB, ký hiệu, hãng SX, nước SX, số lưu hành..."
+                  className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-slate-600 mr-1">
+                  Hiển thị {filteredCatalogTable.length.toLocaleString()} / {catalog.length.toLocaleString()} máy
+                </span>
+                <button
+                  type="button"
+                  onClick={() => machineCatalogInputRef.current?.click()}
+                  className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                  title="Chọn file Excel danh mục mã máy mới để thay thế bảng hiện tại"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Import bảng Mã máy mới
+                </button>
+                <button
+                  type="button"
+                  disabled={catalog.length === 0}
+                  onClick={handleClearAllMachineCatalog}
+                  className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                  title="Xóa sạch toàn bộ danh mục mã máy đã import (đặt lại luôn liên kết DVKT ↔ Mã máy)"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Xóa toàn bộ bảng Mã máy
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-auto">
+              {catalog.length === 0 ? (
+                <div className="p-10 text-center space-y-3">
+                  <div className="inline-flex w-12 h-12 rounded-2xl bg-indigo-50 items-center justify-center text-indigo-600">
+                    <Cpu className="w-6 h-6" />
+                  </div>
+                  <div className="text-sm font-extrabold text-slate-800">
+                    Chưa có Danh mục Mã máy nào được import
+                  </div>
+                  <p className="text-xs text-slate-500 max-w-lg mx-auto">
+                    Bấm <b>Import bảng Mã máy mới</b> và chọn file Excel danh mục máy của bệnh viện theo các cột chuẩn:{' '}
+                    <code className="font-mono text-[11px] bg-slate-100 px-1 py-0.5 rounded">
+                      STT, TEN_TB, KY_HIEU, CONGTY_SX, NUOC_SX, NAM_SX, NAM_SD, MA_MAY, SO_LUU_HANH, HD_TU, HD_DEN, TU_NGAY, DEN_NGAY
+                    </code>.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => machineCatalogInputRef.current?.click()}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Upload className="w-4 h-4" />
+                    Import bảng Mã máy mới
+                  </button>
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse text-[11px]">
+                  <thead className="sticky top-0 z-10 bg-slate-100 border-b border-slate-300 text-slate-700">
+                    <tr>
+                      <th className="px-2 py-2 font-extrabold w-12 text-center">STT</th>
+                      <th className="px-2 py-2 font-extrabold whitespace-nowrap">MA_MAY</th>
+                      <th className="px-2 py-2 font-extrabold">TEN_TB</th>
+                      <th className="px-2 py-2 font-extrabold whitespace-nowrap">KY_HIEU</th>
+                      <th className="px-2 py-2 font-extrabold">CONGTY_SX</th>
+                      <th className="px-2 py-2 font-extrabold whitespace-nowrap">NUOC_SX</th>
+                      <th className="px-2 py-2 font-extrabold whitespace-nowrap text-center">NAM_SX</th>
+                      <th className="px-2 py-2 font-extrabold whitespace-nowrap text-center">NAM_SD</th>
+                      <th className="px-2 py-2 font-extrabold whitespace-nowrap">SO_LUU_HANH</th>
+                      <th className="px-2 py-2 font-extrabold">DVKT đang móc</th>
+                      <th className="px-2 py-2 font-extrabold w-12 text-center">Xóa</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {filteredCatalogTable.length === 0 ? (
+                      <tr>
+                        <td colSpan={11} className="p-8 text-center text-xs text-slate-500">
+                          Không tìm thấy mã máy phù hợp từ khóa "{catalogSearch}".
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredCatalogTable.map((m, idx) => {
+                        const linkedDvkts = dvktsByMachineCode.get(m.maMay) || [];
+                        return (
+                          <tr key={m.maMay} className="hover:bg-indigo-50/40">
+                            <td className="px-2 py-1.5 font-mono text-slate-500 text-center">{idx + 1}</td>
+                            <td className="px-2 py-1.5 font-mono font-extrabold text-indigo-800 whitespace-nowrap">
+                              {m.maMay}
+                            </td>
+                            <td className="px-2 py-1.5 text-slate-900 font-medium min-w-[180px]" title={m.tenTb}>
+                              {m.tenTb}
+                            </td>
+                            <td className="px-2 py-1.5 font-mono text-slate-700 whitespace-nowrap">{m.kyHieu}</td>
+                            <td className="px-2 py-1.5 text-slate-700 max-w-[220px]" title={m.congTySx || ''}>
+                              {m.congTySx || ''}
+                            </td>
+                            <td className="px-2 py-1.5 text-slate-700 whitespace-nowrap">{m.nuocSx || ''}</td>
+                            <td className="px-2 py-1.5 font-mono text-slate-700 text-center whitespace-nowrap">
+                              {m.namSx || ''}
+                            </td>
+                            <td className="px-2 py-1.5 font-mono text-slate-700 text-center whitespace-nowrap">
+                              {m.namSd || ''}
+                            </td>
+                            <td className="px-2 py-1.5 font-mono text-slate-700 whitespace-nowrap">
+                              {m.soLuuHanh || ''}
+                            </td>
+                            <td className="px-2 py-1.5 min-w-[160px]">
+                              {linkedDvkts.length === 0 ? (
+                                <span className="text-slate-400 italic">Chưa móc</span>
+                              ) : (
+                                <div className="flex flex-wrap gap-1">
+                                  {linkedDvkts.map(name => (
+                                    <span
+                                      key={name}
+                                      className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-900 text-[10px] font-semibold truncate max-w-[200px]"
+                                      title={name}
+                                    >
+                                      {name}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-2 py-1.5 text-center">
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSingleMachine(m.maMay)}
+                                className="p-1 rounded hover:bg-rose-100 text-rose-600 cursor-pointer"
+                                title={`Xóa mã máy ${m.maMay}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
         )}

@@ -22,6 +22,7 @@ import {
   X,
   RefreshCw,
   Move,
+  BookOpen,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import {
@@ -62,6 +63,8 @@ import {
   DEFAULT_VNPT_CERT,
 } from '../lib/vnptSmartCaService';
 import ConfigModal from './ConfigModal';
+import Tt12GuideView from './Tt12GuideView';
+import { Tt12GuideId, downloadTt12GuideExcelTemplate } from '../data/tt12FieldGuides';
 import {
   getSessionCache,
   getSessionSync,
@@ -247,9 +250,10 @@ function getCompactTt12ColumnWidth(col: string): number {
 }
 
 export default function ChungTuTt12Module() {
-  const [subTab, setSubTab] = useState<'XML_TT12_01BH' | 'PDF_02BH'>(() =>
+  const [subTab, setSubTab] = useState<'XML_TT12_01BH' | 'PDF_02BH' | 'GUIDE_TT12'>(() =>
     getSessionSync('tt12_sub_tab', 'XML_TT12_01BH')
   );
+  const [guideTabId, setGuideTabId] = useState<Tt12GuideId>('BANG_1');
   const [showConfigModal, setShowConfigModal] = useState(false);
 
   // ============================================================================
@@ -648,7 +652,7 @@ export default function ChungTuTt12Module() {
   const handleDownloadExcelTemplate = () => {
     downloadBlankTt12ExcelTemplate(currentConfig);
     setStatusMsg(
-      `✅ Đã tải biểu mẫu Excel trống (${currentConfig.templateFileName}) chỉ gồm dòng tiêu đề cột chuẩn quy định!`
+      `✅ Đã tải file mẫu Excel "${currentConfig.templateFileName}" gồm 2 sheet: Mau_Nhap_Lieu (dòng tiêu đề chuẩn Text '@') + Huong_Dan (diễn giải chi tiết từng trường)!`
     );
     setStatusType('success');
   };
@@ -1440,6 +1444,24 @@ export default function ChungTuTt12Module() {
 
           <button
             type="button"
+            onClick={() => {
+              setGuideTabId(selectedTableCode as Tt12GuideId);
+              setSubTab('GUIDE_TT12');
+            }}
+            className={cn(
+              'px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition cursor-pointer border',
+              subTab === 'GUIDE_TT12'
+                ? 'bg-sky-400 text-slate-950 border-sky-300 shadow-xs'
+                : 'bg-white/10 text-sky-200 border-white/20 hover:bg-white/20'
+            )}
+            title="Xem hướng dẫn chi tiết diễn giải từng trường, định dạng, kích thước, điều kiện bắt buộc & ghi chú BS của Mẫu 01/DM–06/DM và Mẫu 01/BH"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            3. HƯỚNG DẪN &amp; DIỄN GIẢI TT12
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowConfigModal(true)}
             className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/40 flex items-center gap-1 shadow-xs transition cursor-pointer"
           >
@@ -1521,11 +1543,24 @@ export default function ChungTuTt12Module() {
                   type="button"
                   disabled={isBusy}
                   onClick={handleDownloadExcelTemplate}
-                  className="px-2.5 py-1 rounded-lg bg-slate-600 hover:bg-slate-700 text-white text-[11px] font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                  title={`Tải file Excel mẫu trống (${currentConfig.templateFileName})`}
+                  className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-[11px] font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer"
+                  title={`Tải file Excel mẫu "${currentConfig.templateFileName}" gồm 2 sheet: Mau_Nhap_Lieu (mẫu nhập liệu chuẩn Text '@') + Huong_Dan (diễn giải từng trường)`}
                 >
                   <Download className="w-3 h-3" />
-                  Mẫu Trống
+                  Tải Mẫu Excel
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGuideTabId(selectedTableCode as Tt12GuideId);
+                    setSubTab('GUIDE_TT12');
+                  }}
+                  className="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-300 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                  title={`Xem trực tiếp diễn giải từng trường của ${currentConfig.tableName}`}
+                >
+                  <BookOpen className="w-3 h-3" />
+                  Diễn giải trường
                 </button>
 
                 <label className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer">
@@ -2768,6 +2803,22 @@ export default function ChungTuTt12Module() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* ========================================================================== */}
+      {/* TAB 3: HƯỚNG DẪN & DIỄN GIẢI TỪNG TRƯỜNG THÔNG TƯ 12 (01/DM–06/DM & 01/BH) */}
+      {/* ========================================================================== */}
+      {subTab === 'GUIDE_TT12' && (
+        <Tt12GuideView
+          initialGuideId={guideTabId}
+          onDownloadTemplate={gId => {
+            const { fileName } = downloadTt12GuideExcelTemplate(gId);
+            setStatusMsg(
+              `✅ Đã tải file Excel mẫu "${fileName}" gồm 2 sheet: Mau_Nhap_Lieu + Huong_Dan!`
+            );
+            setStatusType('success');
+          }}
+        />
       )}
 
       {/* MODAL CẤU HÌNH CHỮ KÝ SỐ SẴN CÓ CỦA WEB APP */}

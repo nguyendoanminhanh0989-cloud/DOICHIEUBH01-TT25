@@ -16,6 +16,7 @@ import {
 import { signXmlWithUsbToken } from './localTokenSignerService';
 import { prepareXmlForSigning } from './xmlBuilder';
 import { normalizeBh01RawMoney, parseLocaleNumber } from './data-utils';
+import { buildTt12TemplateWorkbookWithGuide, Tt12GuideId } from '../data/tt12FieldGuides';
 
 export interface TT12TableConfig {
   tableCode: string;
@@ -1105,6 +1106,22 @@ export function ensureWorksheetFullRange(ws: XLSX.WorkSheet): void {
  * - Tự động nhận diện biểu mẫu nếu người dùng đang đứng ở tab bảng khác
  * - Tự động sắp xếp lại toàn bộ các cột về đúng mẫu quy định (targetXmlColumns)
  */
+const IGNORED_TT12_SHEET_NAMES = new Set([
+  'huong_dan',
+  'huongdan',
+  'hdsd',
+  'guide',
+  'readme',
+  'dien_giai',
+  'diengiai',
+  'huong_dan_nhap_lieu',
+]);
+
+function isIgnoredTt12GuideSheet(sheetName: string): boolean {
+  const norm = toAsciiSlug(sheetName).toLowerCase();
+  return IGNORED_TT12_SHEET_NAMES.has(norm) || norm.startsWith('huong_dan');
+}
+
 export function parseTt12ExcelBufferWithMeta(
   buffer: ArrayBuffer,
   preferredConfig: TT12TableConfig
@@ -1114,7 +1131,7 @@ export function parseTt12ExcelBufferWithMeta(
     throw new Error('File Excel không có trang tính (Sheet) nào.');
   }
 
-  // Tìm dòng tiêu đề tốt nhất trên các Sheet (ưu tiên Sheet đầu tiên có tiêu đề hợp lệ)
+  // Tìm dòng tiêu đề tốt nhất trên các Sheet (ưu tiên Sheet đầu tiên có tiêu đề hợp lệ; bỏ qua sheet Huong_Dan)
   let primarySheetIdx = -1;
   let primaryHeaderRowIdx = -1;
   let bestHeaderScore = 0;
@@ -1128,6 +1145,7 @@ export function parseTt12ExcelBufferWithMeta(
   }
 
   for (let sIdx = 0; sIdx < sheetMatrices.length; sIdx++) {
+    if (isIgnoredTt12GuideSheet(wb.SheetNames[sIdx] || '')) continue;
     const matrix = sheetMatrices[sIdx];
     const maxSearchRow = Math.min(35, matrix.length);
     for (let r = 0; r < maxSearchRow; r++) {
@@ -1231,8 +1249,9 @@ export function parseTt12ExcelBufferWithMeta(
 
   const rows: Record<string, string>[] = [];
 
-  // Đọc dữ liệu từ tất cả các Sheet trong file Excel (hỗ trợ cả trường hợp file Excel lớn bị chia ra nhiều Sheet)
+  // Đọc dữ liệu từ tất cả các Sheet trong file Excel (hỗ trợ cả trường hợp file Excel lớn bị chia ra nhiều Sheet; bỏ qua sheet Huong_Dan)
   for (let sIdx = primarySheetIdx; sIdx < sheetMatrices.length; sIdx++) {
+    if (isIgnoredTt12GuideSheet(wb.SheetNames[sIdx] || '')) continue;
     const matrix = sheetMatrices[sIdx];
     if (!matrix || matrix.length === 0) continue;
 
@@ -1380,21 +1399,23 @@ export const MAU_7980A_TEMPLATE_COLUMNS: string[] = [
 ];
 
 /**
- * Tải về Biểu mẫu Excel trống (Chỉ gồm dòng tiêu đề cột chuẩn theo quy định, không chứa dữ liệu mẫu)
+ * Tải về Biểu mẫu Excel chuẩn gồm 2 sheet:
+ *  - Sheet 1 (`Mau_Nhap_Lieu`): chỉ gồm dòng tiêu đề cột chuẩn định dạng Text '@'
+ *  - Sheet 2 (`Huong_Dan`): bảng diễn giải chi tiết từng trường theo Thông tư 12/2026/TT-BTC
  */
 export function downloadBlankTt12ExcelTemplate(config: TT12TableConfig): void {
   const cols =
     config.tableCode === 'MAU_01BH_7980'
       ? MAU_7980A_TEMPLATE_COLUMNS
       : config.targetXmlColumns;
-  const ws = XLSX.utils.aoa_to_sheet([cols]);
-  ws['!cols'] = cols.map(c => ({ wch: Math.max(14, c.length + 4) }));
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, config.tableCode);
-  const outName = config.templateFileName.endsWith('.xlsx')
-    ? config.templateFileName
-    : `${config.tableCode}_MauChuan.xlsx`;
-  XLSX.writeFile(wb, outName);
+  const { wb, fileName } = buildTt12TemplateWorkbookWithGuide({
+    tableCode: config.tableCode,
+    tableName: config.tableName,
+    templateFileName: config.templateFileName,
+    inputColumns: cols,
+    guideId: config.tableCode as Tt12GuideId,
+  });
+  XLSX.writeFile(wb, fileName);
 }
 
 /**

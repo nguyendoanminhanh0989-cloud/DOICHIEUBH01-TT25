@@ -506,15 +506,18 @@ export function extractDistinctDvkts(rows: Xml3MachineRow[]): DvktSummaryItem[] 
 
 /**
  * Kiểm tra 2 khoảng thời gian [s1, e1] và [s2, e2] có trùng/chạm giờ nhau hay không.
- * Áp dụng khoảng đóng (s2 <= e1 && s1 <= e2): kết thúc phút này KHÔNG được trùng với bắt đầu phút kia
- * (phải cách nhau tối thiểu 1 phút: start2 > end1).
+ * Áp dụng khoảng đóng (s2 <= e1 && s1 <= e2): KHÔNG trùng phút bắt đầu, KHÔNG trùng phút kết quả
+ * và KHÔNG chồng chéo bất kỳ phút nào trong suốt khoảng thời gian sử dụng máy.
+ * VD: nếu ca trước dùng máy từ 07:00–07:20 (gồm cả phút 07:00 và 07:20) thì ca trước nữa phải
+ * kết thúc chậm nhất 06:59 và ca sau phải bắt đầu sớm nhất từ 07:21.
  */
 export function intervalsOverlap(s1: number, e1: number, s2: number, e2: number): boolean {
   return s2 <= e1 && s1 <= e2;
 }
 
 /**
- * Đếm số dòng đang bị trùng/chồng giờ trên cùng 1 mã máy (khác MA_LK, khớp quy tắc TRUNG_MAY của Bảng lỗi)
+ * Đếm số dòng đang bị trùng/chạm giờ trên cùng 1 mã máy (đồng nhất 100% với isMachineFree:
+ * kiểm tra mọi dịch vụ trên cùng máy theo khoảng đóng [NGAY_TH_YL, NGAY_KQ], VD 07:00–07:20).
  */
 export function countMachineOverlaps(rows: Xml3MachineRow[], useAssigned: boolean): number {
   const byMachine = new Map<string, Xml3MachineRow[]>();
@@ -536,7 +539,6 @@ export function countMachineOverlaps(rows: Xml3MachineRow[], useAssigned: boolea
       for (let j = i + 1; j < list.length; j++) {
         const r2 = list[j];
         if (r2.startMin! > r1.endMin!) break;
-        if (r1.maLk && r2.maLk && r1.maLk === r2.maLk) continue;
         if (intervalsOverlap(r1.startMin!, r1.endMin!, r2.startMin!, r2.endMin!)) {
           hasConflict[i] = true;
           hasConflict[j] = true;

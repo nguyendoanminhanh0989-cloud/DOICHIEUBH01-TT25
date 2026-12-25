@@ -135,9 +135,12 @@ BƯỚC 3 — Chọn đầu ra phù hợp nhu cầu:
 ================================================================================
 PHẦN 2: CHỨNG TỪ TT12 – MẪU 01/BH (XML) – KÝ SỐ PDF MẪU 02/BH
 ================================================================================
-Khi vào phân hệ "CHỨNG TỪ TT12 - BH01 - BH02", nhìn góc trên phải có 2 Tab:
+Khi vào phân hệ "CHỨNG TỪ TT12 - BH01 - BH02", nhìn góc trên phải có 3 Tab:
   - Tab 1: "1. DANH MỤC TT12 & MẪU 01/BH (XML)"  -> Lập & Ký số XML nộp Cổng.
   - Tab 2: "2. KÝ SỐ PDF (MẪU 02/BH)"            -> Chèn chữ ký tay & Ký PDF.
+  - Tab 3: "3. HƯỚNG DẪN & DIỄN GIẢI TT12"       -> Tra cứu trực tiếp diễn giải
+                                                    từng trường của các mẫu
+                                                    01/DM–06/DM & Mẫu 01/BH.
 
 --------------------------------------------------------------------------------
 2A. CHI TIẾT TỪNG BƯỚC Ở TAB 1 — "1. DANH MỤC TT12 & MẪU 01/BH (XML)"
@@ -153,8 +156,15 @@ BƯỚC 1 — Chọn biểu mẫu cần làm (hàng nút ngang phía trên):
 
 BƯỚC 2 — Nạp dữ liệu vào bảng (khi chưa có dữ liệu):
   - Cách 1 (Nhập từ Excel):
-    1) Chưa có file mẫu: Bấm nút xám "Mẫu Trống" -> tải `.xlsx` đúng tên cột ->
-       điền dữ liệu rồi lưu.
+    1) Chưa có file mẫu: Bấm nút xám "Tải Mẫu Excel" -> tải file `.xlsx` gồm
+       2 sheet: Sheet 1 `Mau_Nhap_Lieu` (ép định dạng Text `@` để giữ nguyên số
+       `0` đầu, mã thẻ, ngày tháng) và Sheet 2 `Huong_Dan` (diễn giải chi tiết
+       từng trường của mẫu đang chọn). Điền dữ liệu vào Sheet 1 rồi lưu (khi
+       bấm "Nhập Excel", phần mềm TỰ ĐỘNG bỏ qua sheet `Huong_Dan`).
+       + Muốn xem nhanh diễn giải ngay trên màn hình: bấm nút "Diễn giải
+         trường" để mở thẳng Tab 3 (`3. HƯỚNG DẪN & DIỄN GIẢI TT12`) đúng mẫu
+         đang chọn (xem định dạng, kích thước, bắt buộc, kiểm tra trùng, ghi
+         chú bổ sung, tìm kiếm và lọc nhanh).
     2) Bấm nút xanh dương "Nhập Excel (.xlsx/.xls)" -> chọn 1 hoặc nhiều file
        Excel vừa điền (hoặc file 7980a/C79 xuất từ HIS).
   - Cách 2 (Nhập từ XML sẵn có):
@@ -371,13 +381,25 @@ máy, Hồng ngoại có 4 máy...) sao cho không bị trùng hoặc chạm gi�
   - BƯỚC 2 — Nạp dữ liệu XML3:
     + Bấm **`Import Excel XML3`** (chọn file Excel XML3 đã xuất) HOẶC bấm
       **`Lấy từ XML3 đang mở`** để nạp trực tiếp từ bộ XML đang mở trên màn hình.
-  - BƯỚC 3 — Nạp Danh mục Mã máy:
+  - BƯỚC 3 — Nạp, xem & xóa Danh mục Mã máy:
     + Bấm **`Import Danh mục Mã máy`** -> chọn file Excel danh mục máy bệnh
       viện theo đúng chuẩn cột: `STT`, `TEN_TB`, `KY_HIEU`, `CONGTY_SX`,
       `NUOC_SX`, `NAM_SX`, `NAM_SD`, `MA_MAY`, `SO_LUU_HANH`, `HD_TU`, `HD_DEN`,
       `TU_NGAY`, `DEN_NGAY`.
     + Danh mục máy được tự lưu lại (`localStorage`) cho các lần sau.
     + [LƯU Ý] Phần mềm **KHÔNG** kiểm tra/ràng buộc cột `TU_NGAY – DEN_NGAY`.
+    + Mở **Tab `3. Danh mục Mã máy đã import`** để:
+      * Xem toàn bộ danh sách mã máy đã import (`STT`, `MA_MAY`, `TEN_TB`,
+        `KY_HIEU`, `CONGTY_SX`, `NUOC_SX`, `NAM_SX`, `NAM_SD`, `SO_LUU_HANH`
+        và các `DVKT đang móc` với từng máy).
+      * Gõ ô tìm kiếm để lọc nhanh theo mã máy, tên TB, ký hiệu, hãng/nước SX
+        hoặc số lưu hành.
+      * Bấm biểu tượng thùng rác ở từng dòng để xóa lẻ 1 mã máy (tự gỡ khỏi
+        các liên kết DVKT liên quan).
+      * Bấm **`Xóa toàn bộ bảng Mã máy`** (hoặc nút **`Xóa bảng máy`** ngay
+        trên thanh công cụ phía trên) để xóa sạch toàn bộ bảng cũ và đặt lại
+        liên kết DVKT ↔ Mã máy về trống, sau đó bấm **`Import bảng Mã máy
+        mới`** để nạp bảng danh mục máy khác.
   - BƯỚC 4 — Móc nối DVKT với nhóm Mã máy (Tab `1. Bàn móc DVKT ↔ Mã máy`):
     + Bên trái là danh sách duy nhất các **DVKT** có trong XML3 đã nạp (kèm số
       lượt và số dòng đang thiếu mã máy).
@@ -396,11 +418,20 @@ máy, Hồng ngoại có 4 máy...) sao cho không bị trùng hoặc chạm gi�
       * Phần mềm **chỉ điều chỉnh hoặc bổ sung** cho các dòng bị **thiếu mã
         máy**, **sai mã máy** (không thuộc nhóm), hoặc **bị trùng/chạm giờ**.
       * (Bỏ tích nếu bạn muốn chia đều lại từ đầu cho toàn bộ dòng của DVKT.)
-    + Quy tắc **KHÔNG TRÙNG & KHÔNG CHẠM ĐẦU–ĐUÔI** (khoảng đóng):
-      * Trên cùng 1 mã máy, phút kết thúc ca này **KHÔNG được trùng với phút bắt
-        đầu** ca khác (phải cách nhau tối thiểu **1 phút**: VD ca trước kết thúc
-        `08:30` thì ca sau trên cùng máy phải bắt đầu từ `08:31` trở đi).
-      * Nếu 2 dòng cùng máy hợp lệ chạm/trùng giờ: dòng trước giữ nguyên, dòng
+    + Quy tắc **KHÔNG TRÙNG GIỜ BẮT ĐẦU, GIỜ KẾT QUẢ & KHÔNG CHỒNG CHÉO**
+      (khoảng đóng — áp dụng cho **MỌI** dịch vụ trên cùng 1 mã máy, kể cả cùng
+      một bệnh nhân):
+      * Nguyên tắc bất di bất dịch trên cùng 1 mã máy: KHÔNG trùng thời điểm
+        bắt đầu (`NGAY_TH_YL`), KHÔNG trùng thời điểm kết quả (`NGAY_KQ`) và
+        KHÔNG chồng chéo bất kỳ phút nào trong suốt khoảng thời gian thực hiện
+        `[NGAY_TH_YL → NGAY_KQ]`.
+      * **Ví dụ cụ thể:** Nếu 1 DVKT sử dụng máy A từ **`07:00` đến `07:20`**
+        (20 phút), thì trong trọn khoảng 20 phút này (bao gồm cả đúng mốc
+        `07:00` và đúng mốc `07:20`), máy A **tuyệt đối KHÔNG được sử dụng**
+        cho bất kỳ dịch vụ nào khác — ca trước trên máy A phải kết thúc chậm
+        nhất lúc **`06:59`**, và ca tiếp theo trên máy A chỉ được bắt đầu sớm
+        nhất từ **`07:21`** trở đi.
+      * Nếu 2 dòng cùng máy hợp lệ trùng/chồng giờ: dòng trước giữ nguyên, dòng
         sau tự chuyển sang máy trống tiếp theo theo vòng lặp (round-robin).
       * Nếu khung giờ cao điểm cả nhóm đều bận hết máy -> dòng đó giữ nguyên và
         đánh dấu đỏ **`Xung đột / Thiếu máy`** để bạn dễ lọc xử lý.
